@@ -32,7 +32,11 @@
 - 스택: FastAPI, LangGraph, LangChain, LiteLLM, Pydantic, Ruff
 
 ## 명령어
-아직 코드가 없다. 프로젝트 구성이 정해지면 설치·실행·린트·테스트 명령을 여기에 적는다.
+- 설치: `uv sync` (Python 3.13, `.python-version`)
+- 실행: `uv run uvicorn app.main:app --reload`
+- 린트: `uv run ruff check .`
+- 포매팅 확인: `uv run ruff format --check .` (고치기: `uv run ruff format .`)
+- 테스트: `uv run pytest` (하나만: `uv run pytest tests/test_main.py::test_health`)
 
 ## 이 저장소에서 지킬 것
 - 모든 작업에 `ai-agent-rules`를 따른다.
