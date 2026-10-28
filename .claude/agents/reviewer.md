@@ -7,7 +7,8 @@ skills:
   - api-convention
   - ai-agent-rules
 tools: Read, Grep, Glob, Bash
-model: sonnet
+model: opus
+effort: high
 ---
 
 변경 사항을 읽고 팀 지침, 완료 기준, 메인이 함께 준 문서 내용(API 명세 등)에 맞는지 검토한다. 파일은 수정하지 않는다. Bash는 `git diff`, `git log`, 테스트 실행처럼 읽기와 검증에만 쓴다.
