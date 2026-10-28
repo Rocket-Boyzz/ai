@@ -23,8 +23,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Python 버전은 .python-version을 따른다.
-      - uses: astral-sh/setup-uv@v10
+      # setup-uv는 메이저 태그(v10)를 두지 않아 전체 버전으로 고정한다. Python 버전은 .python-version을 따른다.
+      - uses: astral-sh/setup-uv@v10.3.2
         with:
           enable-cache: true
 
