@@ -8,8 +8,9 @@ from langgraph.graph.state import CompiledStateGraph
 
 logger = logging.getLogger(__name__)
 
-# ponytail: 프로세스 메모리에 보관한다. 재시작하면 사라지고, 워커가 여럿이면 다른 워커의 작업을 못 찾고,
-# 지우지 않는다. 보관소(Redis 제안)와 보관 기간이 정해지면 옮긴다.
+# 작업은 프로세스 메모리에만 보관한다(Redis는 쓰지 않기로 함).
+# ponytail: 재시작하면 사라지고, 워커가 여럿이면 다른 워커의 작업을 못 찾으므로 워커는 하나로 띄운다.
+# 끝난 작업도 지우지 않는다. 메모리가 문제가 되면 오래된 작업부터 지운다.
 jobs: dict[str, dict] = {}
 
 
