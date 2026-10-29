@@ -11,10 +11,14 @@ dependencies = [
 [dependency-groups]
 dev = [
     "httpx>=0.28.1",
-    "pytest>=9.1.1",
+    "pytest>=9.1.1,<9.2",
+    "pytest-bdd>=9.0.0",
     "ruff>=0.17.3",
 ]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+# @todo 시나리오는 아직 구현 전이라 기본 실행에서 뺀다 (ADR-024)
+addopts = "-m 'not todo'"
+markers = ["todo: 아직 구현하지 않은 시나리오 (ADR-024)"]

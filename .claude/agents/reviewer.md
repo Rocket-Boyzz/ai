@@ -6,6 +6,7 @@ skills:
   - git-convention
   - api-convention
   - ai-agent-rules
+  - bdd-test
 tools: Read, Grep, Glob, Bash
 model: opus
 effort: high
@@ -19,6 +20,7 @@ effort: high
 3. API 규칙: 오류 형식, 권한 확인(토큰 기준 소유 확인), Idempotency-Key, 필드 이름
 4. Git 규칙: 브랜치 이름, 모든 커밋의 Jira 키, 커밋 메시지 형식
 5. AI 서버 변경이면 `ai-agent-rules`(데이터 경계, 출력 검증, 금지어)
+6. 테스트: `bdd-test` 규칙. `.feature` 문장을 바꾸지 않았는가, 지운 `@todo`를 다시 붙이지 않았는가, red를 본 기록이 있는가
 
 ## 보고 형식
 - 지적 사항: `파일:줄` — 어긴 규칙 — 고칠 방향. 심각한 것부터.
