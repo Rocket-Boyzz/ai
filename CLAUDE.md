@@ -23,6 +23,7 @@
 | `api-convention` | API 설계·구현·연동 |
 | `ai-agent-rules` | AI 서버·에이전트·프롬프트 작업 |
 | `adr` | 결정을 기록하거나, 이미 정해진 결정이 있는지 찾을 때 |
+| `bdd-test` | 기능 구현·테스트 작성(.feature에서 시작하는 TDD), 테스트 규칙 점검(`/bdd-test check`) |
 
 ---
 
@@ -36,7 +37,7 @@
 - 실행: `uv run uvicorn app.main:app --reload`
 - 린트: `uv run ruff check .`
 - 포매팅 확인: `uv run ruff format --check .` (고치기: `uv run ruff format .`)
-- 테스트: `uv run pytest` (하나만: `uv run pytest tests/test_main.py::test_health`)
+- 테스트: `uv run pytest` (하나만: `uv run pytest tests/test_main.py::test_health`, `@todo` 시나리오만: `uv run pytest -m todo`)
 
 ## 이 저장소에서 지킬 것
 - 모든 작업에 `ai-agent-rules`를 따른다.
