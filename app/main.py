@@ -1,12 +1,13 @@
 import uuid
 
-from fastapi import FastAPI, Request
+from fastapi import BackgroundTasks, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException
 
 from app.graphs.ping import ping_graph
+from app.jobs import jobs, start_job
 
 app = FastAPI(title="내일의 장 AI 서버")
 
@@ -63,16 +64,21 @@ class PingRequest(BaseModel):
     message: str
 
 
-class PingResponse(BaseModel):
-    reply: str
-
-
 @app.get("/health")
 async def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.post("/ai/v1/ping")
-async def ping(body: PingRequest) -> PingResponse:
-    state = await ping_graph.ainvoke({"message": body.message})
-    return PingResponse(reply=state["reply"])
+@app.post("/ai/v1/ping", status_code=202)
+async def ping(body: PingRequest, background_tasks: BackgroundTasks) -> dict:
+    return start_job(background_tasks, "ping", ping_graph, {"message": body.message})
+
+
+@app.get("/ai/v1/jobs/{job_id}", response_model=None)
+async def get_job(job_id: str, request: Request) -> dict | JSONResponse:
+    job = jobs.get(job_id)
+    if job is None:
+        return error_response(
+            request, 404, "JOB_NOT_FOUND", "작업이 없거나 보관 기간이 지났습니다."
+        )
+    return job
