@@ -1,0 +1,9 @@
+{
+  "productId": "0b1c2d3e-4f5a-4b6c-8d7e-8f9a0b1c2d3e",
+  "range": {"from": "2026-10-19", "to": "2026-11-01", "unit": "week", "timezone": "Asia/Seoul"},
+  "collection": {"listedAt": "2026-10-19T00:00:00Z", "basis": "로그인한 소비자의 상세 조회·가상 구매"},
+  "core": {"views": 0, "purchases": 0, "uniqueViewers": 0, "uniqueBuyers": 0},
+  "conversionRate": null,
+  "trend": [],
+  "segments": {"ageGroup": [], "gender": [], "ageGroupGender": []}
+}

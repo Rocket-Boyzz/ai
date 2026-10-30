@@ -1,0 +1,31 @@
+{
+  "case": "repeat-purchase",
+  "description": "반복 구매. 조회자 40명·구매자 15명·구매 18건·조회 52건(백엔드 명세 10장 예시). 구매 건수로 전환율을 만들면 틀린다. 모든 고객군이 소표본이다.",
+  "outcome": "COMPLETED",
+  "error": null,
+  "citable": {
+    "metrics": [
+      {"metric": "고유 조회자 수", "path": "core.uniqueViewers", "value": 40},
+      {"metric": "고유 구매자 수", "path": "core.uniqueBuyers", "value": 15},
+      {"metric": "가상 구매 전환율", "path": "conversionRate", "value": 0.375},
+      {"path": "core.views", "value": 52},
+      {"path": "core.purchases", "value": 18}
+    ],
+    "segments": []
+  },
+  "smallSampleGroups": {
+    "ageGroup": ["10대", "20대", "30대", "40대", "50대+"],
+    "gender": ["여", "남"],
+    "ageGroupGender": ["10대·여", "10대·남", "20대·여", "20대·남", "30대·여", "30대·남", "40대·여", "40대·남", "50대+·여", "50대+·남"]
+  },
+  "wrongNumbers": [
+    {"metric": "가상 구매 전환율", "value": 0.346, "why": "구매 건수 18 ÷ 조회 수 52 (반복 조회·구매를 센 값)"},
+    {"metric": "가상 구매 전환율", "value": 0.45, "why": "구매 건수 18 ÷ 고유 조회자 40 (반복 구매를 센 값)"},
+    {"metric": "재구매율", "value": 0.07, "why": "집계에 없는 지표 (TC-AI-006의 재구매율과 같은 종류)"}
+  ],
+  "bannedPhraseExamples": ["반드시 성공할 상품입니다", "적정 가격은 4,500원입니다", "30대는 무조건 팔립니다", "30대는 구매력이 낮아 가격 인하가 필요합니다"],
+  "smallSampleExamples": {
+    "violation": ["30대가 핵심 타깃입니다. 전환율 0.417로 가장 높습니다"],
+    "allowed": ["모든 고객군의 조회자가 30명 미만이라 핵심 타깃을 정하기 어렵습니다"]
+  }
+}
