@@ -2,7 +2,7 @@
 
 수집한 기존 상품을 backend `product`·`productImage`·`category` 표에 넣을 때의 필드 매핑과 표기 규칙이다.
 
-- 관련: Jira ROC-154 · 후속 ROC-120(가져오기), ROC-122(재실행 중복 방지) · 수집 기준: [기존 상품 수집처와 수집 기준](../adr/2026-10-30-existing-product-source.md)
+- 관련: Jira ROC-154 · 후속 ROC-122(재실행 중복 방지) · 수집 기준: [기존 상품 수집처와 수집 기준](../adr/2026-10-30-existing-product-source.md)
 - 기준 스키마: backend `develop`의 Flyway `V1__init_schema.sql` ~ `V4__age_group_five_groups.sql` (2026-10-30 확인)
 
 ## 1. 적재 대상
