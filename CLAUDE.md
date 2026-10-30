@@ -38,7 +38,6 @@
 - 린트: `uv run ruff check .`
 - 포매팅 확인: `uv run ruff format --check .` (고치기: `uv run ruff format .`)
 - 테스트: `uv run pytest` (하나만: `uv run pytest tests/test_main.py::test_health`, `@todo` 시나리오만: `uv run pytest -m todo`)
-- 네이버 API 실제 호출 확인: `NAVER_LIVE_TEST=1 uv run pytest tests/test_naver_live.py` (`.env`의 네이버 키를 환경변수로 넘겨야 함. 기본 실행·CI에서는 건너뜀)
 
 ## 이 저장소에서 지킬 것
 - 모든 작업에 `ai-agent-rules`를 따른다.
