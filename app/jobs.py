@@ -5,6 +5,9 @@ import uuid
 
 from fastapi import BackgroundTasks
 from langgraph.graph.state import CompiledStateGraph
+from langsmith import tracing_context
+
+from app.tracing import run_config, tracing_enabled
 
 logger = logging.getLogger(__name__)
 
@@ -38,8 +41,9 @@ async def run_job(
 ) -> None:
     job["status"] = "RUNNING"
     try:
-        # run_id를 traceId로 주면 실행 추적 도구의 실행 ID가 traceId와 같아진다.
-        job["result"] = await graph.ainvoke(graph_input, {"run_id": trace_id})
+        # 추적은 tracing_enabled()일 때만 켠다. 꺼져 있거나 키가 없으면 LangSmith로 보내지 않는다.
+        with tracing_context(enabled=tracing_enabled()):
+            job["result"] = await graph.ainvoke(graph_input, run_config(job, trace_id))
         job["status"] = "COMPLETED"
     except Exception:
         logger.exception("작업 실패 jobId=%s", job["jobId"])
