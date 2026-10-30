@@ -1,0 +1,123 @@
+"""ROC-92: POST /ai/v1/insights가 202로 접수하고, 고정 집계로 7개 항목 인사이트를 만든다."""
+
+import json
+from types import SimpleNamespace
+
+import litellm
+import pytest
+from fastapi.testclient import TestClient
+
+from app import settings
+from app.agents.insight import SYSTEM_PROMPT
+from app.main import app
+
+client = TestClient(app)
+
+REQUEST = {
+    "productId": "3f2b8c1e-7d4a-4c9e-9b1a-2e6f5d8c0a17",
+    "from": "2026-10-20",
+    "to": "2026-11-02",
+    "unit": "week",
+}
+INSIGHT = {
+    "summary": "고유 조회자 100명 중 15명이 가상 구매했습니다.",
+    "evidence": [
+        {"metric": "고유 조회자 수", "value": 100},
+        {"metric": "가상 구매 전환율(%)", "value": 15},
+    ],
+    "target": "연령대 20대의 가상 구매 전환율이 상대적으로 높습니다.",
+    "improve": "이 집계에는 가격 정보가 없어 가격 반응을 판단할 수 없습니다.",
+    "limit": "연령대 40대는 고유 조회자가 30명 미만이라 해석에 한계가 있습니다.",
+    "risk": "같은 카테고리 출시 예정 상품 평균보다 전환율이 낮습니다.",
+    "next": "고객군별 표본을 더 모아 전환율을 다시 확인합니다.",
+}
+
+
+@pytest.fixture
+def llm(monkeypatch) -> SimpleNamespace:
+    """실제 LLM 대신 replies에 넣은 응답(없으면 INSIGHT)을 돌려주고, 호출 인자를 calls에 모은다."""
+    fake = SimpleNamespace(calls=[], replies=[])
+
+    async def fake_acompletion(**kwargs) -> SimpleNamespace:
+        fake.calls.append(kwargs)
+        content = fake.replies.pop(0) if fake.replies else json.dumps(INSIGHT)
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content=content))]
+        )
+
+    monkeypatch.setattr(litellm, "acompletion", fake_acompletion)
+    return fake
+
+
+def test_insight_request_returns_job_and_completes(llm) -> None:
+    accepted = client.post("/ai/v1/insights", json=REQUEST)
+    job_id = accepted.json()["jobId"]
+    job = client.get(f"/ai/v1/jobs/{job_id}").json()
+
+    assert accepted.status_code == 202
+    assert accepted.json() == {"jobId": job_id, "type": "insight", "status": "CREATED"}
+    assert job["status"] == "COMPLETED"
+    assert job["result"] == {"attempts": 1, "insight": INSIGHT}
+    assert len(llm.calls) == 1
+
+
+def test_insight_agent_gets_aggregates_in_json_mode(llm) -> None:
+    client.post("/ai/v1/insights", json=REQUEST)
+
+    call = llm.calls[0]
+    system, user = call["messages"]
+    assert call["model"] == settings.INSIGHT_MODEL
+    assert call["timeout"] == settings.LLM_TIMEOUT_SECONDS
+    assert call["response_format"] == {"type": "json_object"}
+    # 에이전트에는 도구를 주지 않는다.
+    assert "tools" not in call
+    assert system == {"role": "system", "content": SYSTEM_PROMPT}
+    assert user["role"] == "user"
+    assert "<집계>" in user["content"]
+    assert '"가상 구매 전환율(%)": 15' in user["content"]
+
+
+def test_unparsable_llm_reply_fails_job(llm) -> None:
+    # 재시도·INSIGHT_VALIDATION_FAILED는 ROC-97. 지금은 기존 작업 실패 처리를 따른다.
+    llm.replies.append('{"summary": "risk 항목이 없음"}')
+
+    job_id = client.post("/ai/v1/insights", json=REQUEST).json()["jobId"]
+    job = client.get(f"/ai/v1/jobs/{job_id}").json()
+
+    assert job["status"] == "FAILED"
+    assert job["error"]["code"] == "INTERNAL_ERROR"
+    assert "result" not in job
+
+
+def test_reversed_range_returns_invalid_range(llm) -> None:
+    response = client.post(
+        "/ai/v1/insights",
+        json={**REQUEST, "from": "2026-11-03", "to": "2026-11-02"},
+        headers={"X-Request-Id": "req_from_backend"},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "INVALID_RANGE"
+    assert response.json()["error"]["requestId"] == "req_from_backend"
+    assert llm.calls == []
+
+
+def test_same_day_range_is_accepted(llm) -> None:
+    response = client.post(
+        "/ai/v1/insights", json={**REQUEST, "from": "2026-11-02", "to": "2026-11-02"}
+    )
+
+    assert response.status_code == 202
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("unit", "month"), ("productId", "not-a-uuid"), ("from", "2026/10/20")],
+)
+def test_invalid_field_returns_invalid_input(llm, field, value) -> None:
+    response = client.post("/ai/v1/insights", json={**REQUEST, field: value})
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "INVALID_INPUT"
+    fields = response.json()["error"]["details"]["fields"]
+    assert [f["field"] for f in fields] == [field]
