@@ -2,14 +2,16 @@ import uuid
 
 from fastapi import BackgroundTasks, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException
 
 from app.graphs.ping import ping_graph
 from app.jobs import jobs, start_job
+from app.metrics import metrics_response, record_http_metrics
 
 app = FastAPI(title="내일의 장 AI 서버")
+app.middleware("http")(record_http_metrics)
 
 INVALID_INPUT = ("INVALID_INPUT", "입력 값을 확인해 주세요.")
 # 라우팅에서 나는 HTTP 오류. 코드·메시지는 백엔드 ErrorCode와 같게 둔다.
@@ -67,6 +69,11 @@ class PingRequest(BaseModel):
 @app.get("/health")
 async def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/metrics", include_in_schema=False)
+async def metrics() -> Response:
+    return metrics_response()
 
 
 @app.post("/ai/v1/ping", status_code=202)

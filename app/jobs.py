@@ -7,6 +7,7 @@ from fastapi import BackgroundTasks
 from langgraph.graph.state import CompiledStateGraph
 from langsmith import tracing_context
 
+from app.metrics import track_job
 from app.tracing import run_config, tracing_enabled
 
 logger = logging.getLogger(__name__)
@@ -36,6 +37,7 @@ def start_job(
     return {"jobId": job["jobId"], "type": job_type, "status": "CREATED"}
 
 
+@track_job
 async def run_job(
     job: dict, graph: CompiledStateGraph, graph_input: dict, trace_id: uuid.UUID
 ) -> None:

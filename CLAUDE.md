@@ -51,3 +51,18 @@
 - 켜기: 서버를 띄우는 셸에서 `LANGSMITH_TRACING=true`, `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT`를 `export`한다. 조직 단위 키면 `LANGSMITH_WORKSPACE_ID`도 넣는다(없으면 403으로 거절돼 기록이 남지 않는다). 앱은 `.env`를 자동으로 읽지 않는다. 스위치나 키가 하나라도 없으면 아무것도 보내지 않는다(`app/tracing.py`).
 - 보는 곳: LangSmith 웹(smith.langchain.com)의 해당 프로젝트. 작업 조회 응답의 `traceId`가 실행 ID이고, 메타데이터 `jobId`·`jobType`으로도 찾는다.
 - 테스트는 `tests/conftest.py`가 추적 환경변수를 비우므로 셸에 키가 있어도 전송하지 않는다.
+
+## 메트릭 (Prometheus)
+- 경로: `GET /metrics`(Prometheus 텍스트 형식). API와 같은 포트(8000)이고 인증은 없다. 내부망에서만 열려 있어야 한다(`app/metrics.py`).
+- 라벨에는 값이 정해진 항목만 넣는다. jobId·traceId·요청 값은 넣지 않고, 경로는 `/ai/v1/jobs/{job_id}`처럼 템플릿으로 묶는다(없는 경로는 `unmatched`).
+
+| 지표 | 종류 | 라벨 |
+|---|---|---|
+| `http_requests_total` | counter | `method`, `path`, `status` |
+| `http_request_duration_seconds` | histogram | `method`, `path` |
+| `ai_jobs_in_progress` | gauge | `type` |
+| `ai_jobs_total` | counter | `type`, `status`(`COMPLETED`·`FAILED`) |
+| `ai_job_duration_seconds` | histogram | `type` |
+
+- `http_request_duration_seconds`는 응답이 시작될 때까지라, 응답 뒤에 도는 작업 실행 시간은 `ai_job_duration_seconds`에만 잡힌다.
+- 시리즈는 처음 발생할 때 생긴다(예: `FAILED`는 첫 실패 뒤). 작업을 새로 만들 때 `jobs.py`의 `run_job` 데코레이터(`@track_job`)를 유지하면 자동으로 잡힌다.
