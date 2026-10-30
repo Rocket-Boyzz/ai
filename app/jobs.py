@@ -6,6 +6,8 @@ import uuid
 from fastapi import BackgroundTasks
 from langgraph.graph.state import CompiledStateGraph
 
+from app.metrics import track_job
+
 logger = logging.getLogger(__name__)
 
 # 작업은 프로세스 메모리에만 보관한다(Redis는 쓰지 않기로 함).
@@ -33,6 +35,7 @@ def start_job(
     return {"jobId": job["jobId"], "type": job_type, "status": "CREATED"}
 
 
+@track_job
 async def run_job(
     job: dict, graph: CompiledStateGraph, graph_input: dict, trace_id: uuid.UUID
 ) -> None:
