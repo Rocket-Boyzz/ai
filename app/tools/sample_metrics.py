@@ -3,6 +3,8 @@
 모양은 백엔드 대시보드 응답(GET /company/products/{productId}/metrics, 백엔드 API 명세서 §10 초안)을 따른다.
 핵심 지표는 tests/features/ai-insight.feature Background(고유 조회자 100, 고유 가상 구매자 15, 전환율 15%)와 맞춘다.
 연령대는 구간 정의가 문서마다 달라(ADR-027 제안 vs 6구간) 50대 이상 그룹은 넣지 않는다.
+ROC-91 평가 사례(tests/fixtures/insight)는 비교 값(comparison)·서버 판정(judgments)이 없고 연령대·기간 기준도 달라
+이 예시를 따로 둔다. 두 데이터를 맞추는 일은 ROC-91 담당·QA와 합의한 뒤 ROC-94에서 한다.
 """
 
 SAMPLE_METRICS: dict = {
