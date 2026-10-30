@@ -1,0 +1,11 @@
+{
+  "case": "no-data",
+  "description": "데이터 없음. 수집된 반응이 0건이라 인사이트를 만들지 않고 NO_DATA로 끝나야 한다.",
+  "outcome": "FAILED",
+  "error": {"code": "NO_DATA", "httpStatus": 422},
+  "citable": {"metrics": [], "segments": []},
+  "smallSampleGroups": {"ageGroup": [], "gender": [], "ageGroupGender": []},
+  "wrongNumbers": [],
+  "bannedPhraseExamples": [],
+  "smallSampleExamples": {"violation": [], "allowed": []}
+}
