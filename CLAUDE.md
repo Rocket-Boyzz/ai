@@ -48,6 +48,6 @@
 - 실행마다 `traceId`를 남기고, 로그에 API 키와 개인정보 원문을 넣지 않는다.
 
 ## 실행 추적 (LangSmith)
-- 켜기: 서버를 띄우는 셸에서 `LANGSMITH_TRACING=true`, `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT`를 `export`한다. 앱은 `.env`를 자동으로 읽지 않는다. 스위치나 키가 하나라도 없으면 아무것도 보내지 않는다(`app/tracing.py`).
+- 켜기: 서버를 띄우는 셸에서 `LANGSMITH_TRACING=true`, `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT`를 `export`한다. 조직 단위 키면 `LANGSMITH_WORKSPACE_ID`도 넣는다(없으면 403으로 거절돼 기록이 남지 않는다). 앱은 `.env`를 자동으로 읽지 않는다. 스위치나 키가 하나라도 없으면 아무것도 보내지 않는다(`app/tracing.py`).
 - 보는 곳: LangSmith 웹(smith.langchain.com)의 해당 프로젝트. 작업 조회 응답의 `traceId`가 실행 ID이고, 메타데이터 `jobId`·`jobType`으로도 찾는다.
 - 테스트는 `tests/conftest.py`가 추적 환경변수를 비우므로 셸에 키가 있어도 전송하지 않는다.
