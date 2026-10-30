@@ -114,3 +114,58 @@ def test_personal_level_fields_are_not_passed_to_agent() -> None:
     # 정한 집계 필드만 옮기므로 백엔드 응답에 다른 필드가 섞여도 에이전트로 가지 않는다.
     assert "user-1" not in text
     assert "VIEW" not in text
+
+
+JUDGMENT_ITEMS = [
+    "표본 충분도",
+    "카테고리 대비 반응",
+    "기간 추이",
+    "핵심 타깃",
+    "가격 검토 방향",
+]
+
+
+def test_fixed_example_has_five_server_judgments() -> None:
+    # ROC-92: 고정 예시(백엔드 응답 모양)에 대시보드 시안의 판정 5종이 행마다 {item, level, basis}로 있다.
+    judgments = SAMPLE_METRICS["judgments"]
+
+    assert [j["item"] for j in judgments] == JUDGMENT_ITEMS
+    assert all(set(j) == {"item", "level", "basis"} for j in judgments)
+
+
+def test_fixed_example_judgments_match_example_numbers() -> None:
+    # ROC-92: 예시 판정은 예시 수치에 ADR-029(제안) 규칙을 적용한 고정값이다.
+    # 고유 조회자 100명, 전환율 15%(기존 평균 20%가 구간 안), 첫·마지막 주 구간 겹침, 조건을 만족하는 고객군 없음.
+    levels = {item: value["level"] for item, value in run_tool()["서버 판정"].items()}
+
+    assert levels == {
+        "표본 충분도": "판정 가능",
+        "카테고리 대비 반응": "비슷함",
+        "기간 추이": "변화 판정 없음",
+        "핵심 타깃": "후보 없음",
+        "가격 검토 방향": "가격 조정 근거 없음",
+    }
+
+
+def test_server_judgments_pass_to_agent_unchanged() -> None:
+    # ROC-92: 판정은 백엔드가 계산하고(ADR-029) AI 서버는 값을 고치지 않고 에이전트 입력에 넘긴다.
+    raw = copy.deepcopy(SAMPLE_METRICS)
+    raw["judgments"] = [
+        {"item": "표본 충분도", "level": "예비", "basis": "고유 조회자가 45명입니다."},
+        {"item": "핵심 타깃", "level": "연령대 20대", "basis": "조건을 만족합니다."},
+    ]
+
+    assert to_agent_input(raw)["서버 판정"] == {
+        "표본 충분도": {"level": "예비", "basis": "고유 조회자가 45명입니다."},
+        "핵심 타깃": {"level": "연령대 20대", "basis": "조건을 만족합니다."},
+    }
+
+
+def test_server_judgments_drop_extra_fields() -> None:
+    # ROC-92: 판정 행에 다른 필드가 섞여도 item·level·basis만 넘긴다(개인 단위 데이터 차단).
+    raw = copy.deepcopy(SAMPLE_METRICS)
+    raw["judgments"][0]["userIds"] = ["user-1"]
+
+    text = str(to_agent_input(raw)["서버 판정"])
+
+    assert "user-1" not in text

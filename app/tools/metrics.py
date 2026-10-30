@@ -92,7 +92,16 @@ def to_agent_input(raw: dict) -> dict:
         "소표본 기준": f"고유 조회자 {SMALL_SAMPLE_MIN_VIEWERS}명 미만",
         "지표": metrics,
         "소표본 고객군": small_sample_groups,
+        "서버 판정": to_judgments(raw["judgments"]),
     }
+
+
+def to_judgments(judgments: list[dict]) -> dict[str, dict[str, str]]:
+    """백엔드 판정 행을 '판정 항목 → {level, basis}'로 옮긴다.
+
+    판정은 백엔드가 계산한다(ADR-029 제안). 여기서는 다시 계산하거나 값을 바꾸지 않고 정한 필드만 옮긴다.
+    """
+    return {j["item"]: {"level": j["level"], "basis": j["basis"]} for j in judgments}
 
 
 def to_percent(rate: float) -> int | float:
