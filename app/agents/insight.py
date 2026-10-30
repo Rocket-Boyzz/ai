@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from string import Template
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app import settings
 from app.llm import complete_json
@@ -46,9 +46,21 @@ def build_user_prompt(agent_input: dict) -> str:
     )
 
 
+class InsightOutputError(ValueError):
+    """LLM 응답이 Insight 스키마에 맞지 않음. 메시지에는 실패한 필드 위치와 오류 종류만 담는다."""
+
+
 async def generate_insight(agent_input: dict) -> Insight:
-    """LLM을 한 번 불러 응답을 Insight로 파싱한다. 파싱에 실패하면 ValidationError를 그대로 올린다."""
+    """LLM을 한 번 불러 응답을 Insight로 파싱한다. 파싱에 실패하면 InsightOutputError를 올린다."""
     content = await complete_json(
         settings.INSIGHT_MODEL, SYSTEM_PROMPT, build_user_prompt(agent_input)
     )
-    return Insight.model_validate_json(content or "")
+    try:
+        return Insight.model_validate_json(content or "")
+    except ValidationError as exc:
+        # ValidationError 메시지에는 응답 원문(input_value)이 들어가 로그에 남으므로 위치·종류만 옮긴다.
+        errors = exc.errors(include_input=False, include_url=False)
+        detail = ", ".join(
+            f"{'.'.join(map(str, e['loc'])) or '(root)'}:{e['type']}" for e in errors
+        )
+        raise InsightOutputError(f"인사이트 출력 스키마 불일치: {detail}") from None

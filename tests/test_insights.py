@@ -108,6 +108,18 @@ def test_unparsable_llm_reply_fails_job(llm) -> None:
     assert "result" not in job
 
 
+def test_invalid_llm_reply_is_not_logged_verbatim(llm, caplog) -> None:
+    # 스키마 검증 오류에는 응답 원문(input_value)이 들어가므로, 실패한 필드 위치만 로그에 남아야 한다.
+    llm.replies.append('{"summary": "응답원문표식", "evidence": "응답원문표식"}')
+
+    job_id = client.post("/ai/v1/insights", json=REQUEST).json()["jobId"]
+    job = client.get(f"/ai/v1/jobs/{job_id}").json()
+
+    assert job["status"] == "FAILED"
+    assert "응답원문표식" not in caplog.text
+    assert "evidence" in caplog.text
+
+
 def test_reversed_range_returns_invalid_range(llm) -> None:
     response = client.post(
         "/ai/v1/insights",
