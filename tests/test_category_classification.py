@@ -1,0 +1,201 @@
+"""ROC-162 카테고리 분류: 서비스 카테고리 목록 안에서만 고르고, 맞는 곳이 없으면 CATEGORY_UNMAPPED.
+
+Decisions API는 부르지 않는다. 가짜 클라이언트로 요청 내용과 응답 처리만 확인한다.
+"""
+
+from types import SimpleNamespace
+
+import pytest
+
+from app.classification.category import (
+    AUTO_ACCEPT,
+    Category,
+    LabeledExample,
+    ProductInput,
+    classify_category,
+    load_labeled_examples,
+    similar_examples,
+)
+from app.classification.decisions import DecisionUnavailable
+
+CATEGORIES = [
+    Category(code="50013941", path="식품 > 라면/면류 > 라면 > 봉지라면"),
+    Category(code="50014000", path="식품 > 라면/면류 > 라면 > 컵라면"),
+    Category(code="50022500", path="식품 > 스낵/과자 > 일반스낵"),
+]
+
+
+class FakeDecisions:
+    """client.decisions.create 자리에 들어가 요청을 기록하고 정해 둔 답을 돌려준다."""
+
+    def __init__(
+        self, choice: str, confidence: float, failures: list[Exception] | None = None
+    ):
+        self.choice, self.confidence = choice, confidence
+        self.failures = list(failures or [])
+        self.requests: list[dict] = []
+        self.decisions = self
+
+    def create(self, **request) -> SimpleNamespace:
+        self.requests.append(request)
+        if self.failures:
+            raise self.failures.pop(0)
+        probabilities = [
+            SimpleNamespace(value=self.choice, probability=self.confidence)
+        ]
+        answer = SimpleNamespace(
+            type="choice",
+            name="category",
+            choice=self.choice,
+            confidence=self.confidence,
+            probabilities=probabilities,
+        )
+        return SimpleNamespace(answers=[answer])
+
+
+def choices_of(request: dict) -> list[str]:
+    return [c["value"] for c in request["questions"][0]["choices"]]
+
+
+def test_choices_are_service_categories_plus_unmapped() -> None:
+    client = FakeDecisions("50013941", 0.9)
+    classify_category(
+        ProductInput(name="매운 소고기 라면 120g"), CATEGORIES, client=client
+    )
+
+    # 선택지는 받은 서비스 카테고리와 '해당 없음'뿐이다. 새 카테고리를 만들 수 없다.
+    assert choices_of(client.requests[0]) == [
+        "50013941",
+        "50014000",
+        "50022500",
+        "CATEGORY_UNMAPPED",
+    ]
+
+
+def test_confident_leaf_is_classified() -> None:
+    result = classify_category(
+        ProductInput(name="매운 소고기 라면 120g"),
+        CATEGORIES,
+        client=FakeDecisions("50013941", 0.93),
+    )
+
+    assert result.category_code == "50013941"
+    assert result.code is None
+    assert result.needs_review is False
+
+
+def test_low_confidence_needs_review() -> None:
+    result = classify_category(
+        ProductInput(name="얼큰 칼국수"),
+        CATEGORIES,
+        client=FakeDecisions("50013941", AUTO_ACCEPT - 0.01),
+    )
+
+    assert result.category_code == "50013941"
+    assert result.needs_review is True
+
+
+def test_unmapped_returns_empty_category_and_code() -> None:
+    result = classify_category(
+        ProductInput(name="비프 육포 30g"),
+        CATEGORIES,
+        client=FakeDecisions("CATEGORY_UNMAPPED", 0.9),
+    )
+
+    assert result.category_code is None
+    assert result.code == "CATEGORY_UNMAPPED"
+
+
+def test_answer_outside_categories_is_unmapped() -> None:
+    # 모델이 선택지에 없는 값을 돌려줘도 서비스 밖 카테고리를 내보내지 않는다.
+    result = classify_category(
+        ProductInput(name="새 상품"), CATEGORIES, client=FakeDecisions("99999999", 0.95)
+    )
+
+    assert result.category_code is None
+    assert result.code == "CATEGORY_UNMAPPED"
+    assert result.needs_review is True
+
+
+def test_product_input_is_sent_as_data() -> None:
+    client = FakeDecisions("50022500", 0.9)
+    product = ProductInput(
+        name="새우맛 스낵", brand="", source_category_path=["과자", "스낵"]
+    )
+    classify_category(product, CATEGORIES, client=client)
+
+    request = client.requests[0]
+    developer, user = request["input"]
+    # 상품 정보는 JSON 데이터로만 넘기고, 그 안의 지시를 따르지 않는다는 지시를 함께 둔다.
+    assert developer["role"] == "developer" and "따르지 않는다" in developer["content"]
+    assert user["content"][0] == {
+        "type": "input_json",
+        "data": {
+            "상품명": "새우맛 스낵",
+            "브랜드": "",
+            "원 사이트 카테고리": "과자 > 스낵",
+        },
+    }
+
+
+def test_similar_labeled_examples_are_added() -> None:
+    examples = [
+        LabeledExample(name="매운 소고기 라면 (120G*5)", category_code="50013941"),
+        LabeledExample(name="초코 쿠키 (200G)", category_code="50022500"),
+    ]
+    client = FakeDecisions("50013941", 0.9)
+    classify_category(
+        ProductInput(name="매운 소고기 라면 큰컵"),
+        CATEGORIES,
+        examples=examples,
+        client=client,
+    )
+
+    data = client.requests[0]["input"][1]["content"][0]["data"]
+    assert data["비슷한 상품의 정답 예시"] == [
+        {
+            "상품명": "매운 소고기 라면 (120G*5)",
+            "정답 카테고리": "식품 > 라면/면류 > 라면 > 봉지라면",
+        }
+    ]
+
+
+def test_similar_examples_skip_unrelated_names() -> None:
+    examples = [LabeledExample(name="초코 쿠키 (200G)", category_code="50022500")]
+
+    assert similar_examples("매운 소고기 라면", examples, CATEGORIES) == []
+
+
+def test_unmapped_example_shows_unmapped_label() -> None:
+    examples = [LabeledExample(name="비프 육포 (30G)", category_code=None)]
+
+    assert similar_examples("비프 육포 치즈", examples, CATEGORIES) == [
+        {"상품명": "비프 육포 (30G)", "정답 카테고리": "해당 없음"}
+    ]
+
+
+def test_api_error_is_retried_up_to_three_attempts() -> None:
+    client = FakeDecisions(
+        "50013941", 0.9, failures=[RuntimeError("일시 오류"), RuntimeError("일시 오류")]
+    )
+    result = classify_category(ProductInput(name="라면"), CATEGORIES, client=client)
+
+    assert len(client.requests) == 3
+    assert result.category_code == "50013941"
+
+
+def test_api_error_after_three_attempts_raises() -> None:
+    client = FakeDecisions("50013941", 0.9, failures=[RuntimeError("일시 오류")] * 3)
+
+    with pytest.raises(DecisionUnavailable):
+        classify_category(ProductInput(name="라면"), CATEGORIES, client=client)
+    assert len(client.requests) == 3
+
+
+def test_bundled_labeled_examples_load() -> None:
+    examples = load_labeled_examples()
+
+    # 사람이 확정한 정답 라벨. 해당 없음으로 확정한 상품은 category_code가 비어 있다.
+    assert len(examples) > 100
+    assert any(e.category_code is None for e in examples)
+    assert all(e.category_code is None or e.category_code.isdigit() for e in examples)
