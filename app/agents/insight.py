@@ -1,10 +1,10 @@
-"""인사이트 에이전트. 서버 집계만 받아 7개 항목 인사이트를 JSON 객체 하나로 만든다. 도구는 주지 않는다."""
+"""인사이트 에이전트. 서버 집계와 서버 판정만 받아 8개 항목 인사이트를 JSON 객체 하나로 만든다. 도구는 주지 않는다."""
 
 import json
 from pathlib import Path
 from string import Template
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app import settings
 from app.llm import complete_json
@@ -23,17 +23,21 @@ class Evidence(BaseModel):
 
 
 class Insight(BaseModel):
-    """인사이트 출력. 필드 이름은 AI 서버 API 명세 예시를 따른다(정식 정의는 미정)."""
+    """인사이트 출력. 필드 이름은 AI 서버 API 명세 예시를 따른다(정식 정의는 미정).
+
+    필드 순서는 대시보드 시안의 표시 순서(한 줄 결론이 맨 앞)를 따른다.
+    """
 
     model_config = ConfigDict(strict=True)
 
+    conclusion: str  # 한 줄 결론. 서버 판정과 어긋나지 않게 쓴다.
     summary: str  # 반응 요약
     evidence: list[Evidence]  # 근거 지표
     target: str  # 핵심 타깃
     improve: str  # 가격 개선 방향
     limit: str  # 표본 한계
     risk: str  # 위험 요인
-    next: str  # 추가 검증 사항
+    next: list[str] = Field(min_length=1)  # 추가 검증 사항 목록
 
 
 def build_user_prompt(agent_input: dict) -> str:

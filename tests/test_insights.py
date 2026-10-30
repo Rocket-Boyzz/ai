@@ -1,4 +1,4 @@
-"""ROC-92: POST /ai/v1/insights가 202로 접수하고, 고정 집계로 7개 항목 인사이트를 만든다."""
+"""ROC-92: POST /ai/v1/insights가 202로 접수하고, 고정 집계와 서버 판정으로 8개 항목 인사이트를 만든다."""
 
 import json
 from types import SimpleNamespace
@@ -6,10 +6,12 @@ from types import SimpleNamespace
 import litellm
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from app import settings
-from app.agents.insight import SYSTEM_PROMPT
+from app.agents.insight import SYSTEM_PROMPT, Insight
 from app.main import app
+from app.tools.sample_metrics import SAMPLE_METRICS
 
 client = TestClient(app)
 
@@ -20,16 +22,20 @@ REQUEST = {
     "unit": "week",
 }
 INSIGHT = {
+    "conclusion": "기존 상품과 비슷한 반응으로, 출시 여부를 정하려면 추가 검증이 필요합니다.",
     "summary": "고유 조회자 100명 중 15명이 가상 구매했습니다.",
     "evidence": [
         {"metric": "고유 조회자 수", "value": 100},
         {"metric": "가상 구매 전환율(%)", "value": 15},
     ],
-    "target": "연령대 20대의 가상 구매 전환율이 상대적으로 높습니다.",
-    "improve": "이 집계에는 가격 정보가 없어 가격 반응을 판단할 수 없습니다.",
+    "target": "서버 판정에 핵심 타깃 후보가 없어 핵심 타깃을 정하기 어렵습니다.",
+    "improve": "카테고리 대비 반응이 낮지 않아 가격을 먼저 점검할 근거는 없습니다.",
     "limit": "연령대 40대는 고유 조회자가 30명 미만이라 해석에 한계가 있습니다.",
     "risk": "같은 카테고리 출시 예정 상품 평균보다 전환율이 낮습니다.",
-    "next": "고객군별 표본을 더 모아 전환율을 다시 확인합니다.",
+    "next": [
+        "고객군별 표본을 더 모아 전환율을 다시 확인합니다.",
+        "기간을 늘려 주별 추이를 다시 봅니다.",
+    ],
 }
 
 
@@ -77,6 +83,19 @@ def test_insight_agent_gets_aggregates_in_json_mode(llm) -> None:
     assert '"가상 구매 전환율(%)": 15' in user["content"]
 
 
+def test_insight_agent_gets_server_judgments_unchanged(llm) -> None:
+    # ROC-92: 백엔드 판정(ADR-029 제안)이 고치지 않은 값으로 에이전트 입력에 들어간다.
+    client.post("/ai/v1/insights", json=REQUEST)
+
+    user = llm.calls[0]["messages"][1]["content"]
+    sent = json.loads(user.split("<집계>")[1].split("</집계>")[0])
+    expected = {
+        j["item"]: {"level": j["level"], "basis": j["basis"]}
+        for j in SAMPLE_METRICS["judgments"]
+    }
+    assert sent["서버 판정"] == expected
+
+
 def test_unparsable_llm_reply_fails_job(llm) -> None:
     # 재시도·INSIGHT_VALIDATION_FAILED는 ROC-97. 지금은 기존 작업 실패 처리를 따른다.
     llm.replies.append('{"summary": "risk 항목이 없음"}')
@@ -121,3 +140,38 @@ def test_invalid_field_returns_invalid_input(llm, field, value) -> None:
     assert response.json()["error"]["code"] == "INVALID_INPUT"
     fields = response.json()["error"]["details"]["fields"]
     assert [f["field"] for f in fields] == [field]
+
+
+def test_insight_fields_start_with_conclusion() -> None:
+    # ROC-92: 대시보드 시안 순서대로 한 줄 결론(conclusion)이 맨 앞인 8개 항목이다.
+    assert list(Insight.model_fields) == [
+        "conclusion",
+        "summary",
+        "evidence",
+        "target",
+        "improve",
+        "limit",
+        "risk",
+        "next",
+    ]
+
+
+def test_insight_schema_accepts_eight_fields_with_next_list() -> None:
+    insight = Insight.model_validate_json(json.dumps(INSIGHT))
+
+    assert insight.model_dump() == INSIGHT
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        {k: v for k, v in INSIGHT.items() if k != "conclusion"},
+        {**INSIGHT, "next": "추가 검증 사항을 문자열 하나로 씀"},
+        {**INSIGHT, "next": []},
+    ],
+    ids=["no-conclusion", "next-not-list", "next-empty"],
+)
+def test_insight_schema_rejects_missing_conclusion_or_bad_next(reply) -> None:
+    # ROC-92: conclusion이 없거나 next가 1개 이상의 목록이 아니면 스키마에 맞지 않는다.
+    with pytest.raises(ValidationError):
+        Insight.model_validate_json(json.dumps(reply))
