@@ -1,7 +1,7 @@
 Feature: AI 인사이트 검증
-  인사이트는 서버 집계 결과만 근거로 7개 항목을 만들고, 네 가지 검사(schema·numbers·bannedPhrases·smallSample)를
+  인사이트는 서버 집계 결과만 근거로 8개 항목을 만들고, 네 가지 검사(schema·numbers·bannedPhrases·smallSample)를
   모두 통과해야 기업에게 보인다. 실패하면 최초 포함 3번까지 다시 만들고, 모두 실패하면 보여주지 않는다.
-  근거: ADR-014, ADR-016, ADR-017, AI 서버 API 명세(POST /insights)
+  근거: ADR-014, ADR-016, ADR-017, ADR-030(한 줄 결론 추가), AI 서버 API 명세(POST /insights)
 
   Background:
     Given 상품 A의 집계 결과가 다음과 같고
@@ -11,26 +11,27 @@ Feature: AI 인사이트 검증
       | 가상 구매 전환율(%) | 15  |
 
   # 설계 기법: 동등 분할 (항목 하나씩 빠진 경우)
-  # 7개 항목: summary, evidence, target, improve, limit, risk, next
+  # 8개 항목: conclusion, summary, evidence, target, improve, limit, risk, next
   @TC-AI-003 @P0 @FR-042 @AIR-006 @AC-11 @AI @API @todo
-  Scenario Outline: 7개 항목 중 하나라도 비어 있으면 스키마 검사에 실패한다
+  Scenario Outline: 8개 항목 중 하나라도 비어 있으면 스키마 검사에 실패한다
     Given 생성된 인사이트의 <항목> 항목이 비어 있고
     When 인사이트 검증을 실행하면
     Then schema 검사 결과는 실패다
 
     Examples:
-      | 항목     |
-      | summary  |
-      | evidence |
-      | target   |
-      | improve  |
-      | limit    |
-      | risk     |
-      | next     |
+      | 항목       |
+      | conclusion |
+      | summary    |
+      | evidence   |
+      | target     |
+      | improve    |
+      | limit      |
+      | risk       |
+      | next       |
 
   @TC-AI-003 @P0 @FR-042 @AIR-006 @AC-11 @AI @API @todo
-  Scenario: 7개 항목이 모두 채워지고 근거 지표가 있으면 스키마 검사를 통과한다
-    Given 생성된 인사이트의 7개 항목이 모두 채워져 있고
+  Scenario: 8개 항목이 모두 채워지고 근거 지표가 있으면 스키마 검사를 통과한다
+    Given 생성된 인사이트의 8개 항목이 모두 채워져 있고
     And 근거 지표에 가상 구매 전환율 15%가 있고
     When 인사이트 검증을 실행하면
     Then schema 검사 결과는 통과다
@@ -108,7 +109,7 @@ Feature: AI 인사이트 검증
   # 설계 기법: 상태 변화 (3번 모두 실패)
   @TC-AI-014 @P0 @AIR-006 @AC-11 @AI @API @todo
   Scenario: 3번 모두 검증에 실패하면 인사이트를 보여주지 않고 작업을 실패로 끝낸다
-    Given LLM이 세 번 모두 7개 항목 중 risk 항목이 빠진 응답을 주고
+    Given LLM이 세 번 모두 8개 항목 중 risk 항목이 빠진 응답을 주고
     When 기업이 상품 A의 인사이트를 요청하면
     Then 인사이트 작업 상태는 FAILED다
     And 작업 오류 코드는 INSIGHT_VALIDATION_FAILED다
