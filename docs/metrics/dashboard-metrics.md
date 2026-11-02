@@ -100,16 +100,12 @@
 | 고유 조회자 수 | `uniqueViewers` | T 안에 `product_view`가 있는 소비자 수 |
 | 전환한 조회자 수 | `uniqueBuyers` | T의 고유 조회자 중, **T 안 첫 조회 시각부터 7일(168시간) 안에** `virtual_purchase`가 있는 소비자 수. 구매는 T 밖(다음 칸, R의 끝 뒤)이어도 된다 |
 | 전환율 | `conversionRate` | `uniqueBuyers ÷ uniqueViewers`. 항상 0~1 |
-| 집계 완료 | `complete` | 지금이 T의 끝 + 7일 이후이거나, 상품을 내렸으면 `true` |
 
 - 전환 기간 7일은 설정값으로 둔다. 바꾸면 이 문서를 고친다.
 - 첫 조회보다 앞선 구매는 그 칸의 전환이 아니다.
 - 한 소비자가 여러 칸에서 조회했으면 칸마다 따로 판단한다. 그래서 같은 구매가 두 칸의 전환으로 잡힐 수 있다.
 - 칸별 고유 수를 더하면 전체 값(`core`)보다 클 수 있다. 화면·AI는 추이를 더해 전체 값으로 쓰지 않는다. 조회 수·가상 구매 수는 더하면 전체 값과 같다.
-- `complete`가 `false`인 칸은 값이 아직 오를 수 있다.
-  - 화면: "집계 중"으로 표시한다.
-  - 서버 판정: 기간 추이(첫 주·마지막 주 비교, ADR-029)는 `complete`인 칸만 쓴다.
-  - AI: 그 칸을 결론 근거로 쓰지 않는다.
+- 끝난 지 7일이 안 된 칸(진행 중인 칸 포함)은 그 뒤 구매로 전환율이 조금 오를 수 있다. 따로 표시하지 않고, 서버 판정(첫 주·마지막 주 비교, ADR-029)과 AI도 모든 칸을 그대로 쓴다. 가상 쇼핑몰에서는 대부분 조회한 그날 사거나 사지 않으므로 차이가 작다고 본다(8절에서 데이터로 확인).
 
 #### 예 (전환 기간 7일, 주 단위)
 
@@ -132,7 +128,7 @@
 
 - 주를 넘긴 C2는 조회한 1주차의 전환으로 잡힌다.
 - C6은 두 주 모두 조회했으므로 두 칸 모두에서 전환이다.
-- 2주차는 11-15 00:00 KST 전까지 `complete: false`다. 그 사이 C5가 사면 2주차 전환율은 1.0이 된다.
+- 2주차 값은 11-15 00:00 KST까지 오를 수 있다. 그 사이 C5가 사면 2주차 전환율은 1.0이 된다.
 
 ## 4. 고객군
 
@@ -189,7 +185,7 @@
 
 ## 7. 응답 예
 
-백엔드 `GET /company/products/{productId}/metrics` 응답 모양(백엔드 API 명세서 §10)에 이 문서의 규칙을 적용한 예다. `core.smallSample`, `trend[].days`, `trend[].complete`는 이 문서가 더하는 필드다.
+백엔드 `GET /company/products/{productId}/metrics` 응답 모양(백엔드 API 명세서 §10)에 이 문서의 규칙을 적용한 예다. `core.smallSample`, `trend[].days`는 이 문서가 더하는 필드다.
 
 ```json
 {
@@ -199,8 +195,8 @@
   "core": {"views": 128, "purchases": 19, "uniqueViewers": 100, "uniqueBuyers": 15, "smallSample": false},
   "conversionRate": 0.15,
   "trend": [
-    {"period": "2026-10-26", "days": 7, "complete": true, "views": 78, "purchases": 11, "uniqueViewers": 60, "uniqueBuyers": 9, "conversionRate": 0.15},
-    {"period": "2026-11-02", "days": 7, "complete": false, "views": 50, "purchases": 8, "uniqueViewers": 50, "uniqueBuyers": 8, "conversionRate": 0.16}
+    {"period": "2026-10-26", "days": 7, "views": 78, "purchases": 11, "uniqueViewers": 60, "uniqueBuyers": 9, "conversionRate": 0.15},
+    {"period": "2026-11-02", "days": 7, "views": 50, "purchases": 8, "uniqueViewers": 50, "uniqueBuyers": 8, "conversionRate": 0.16}
   ],
   "segments": {
     "ageGroup": [{"group": "30대", "uniqueViewers": 41, "uniqueBuyers": 11, "rate": 0.268, "smallSample": false}],
@@ -214,7 +210,8 @@
 
 ## 8. 확인 필요
 
-- 3.4 추이의 전환 귀속(조회 칸 기준, 7일)과 `trend[].complete` — BE(ROC-135)·FE(ROC-55·56) 확인. 추이의 `uniqueBuyers`는 `core`와 뜻이 다르다(전환한 조회자)
+- 3.4 추이의 전환 귀속(조회 칸 기준, 7일) — BE(ROC-135)·FE(ROC-55·56) 확인. 추이의 `uniqueBuyers`는 `core`와 뜻이 다르다(전환한 조회자)
+- 3.4 실제 데이터가 쌓이면 조회 → 구매 간격 분포를 확인한다. 하루 넘게 걸려 사는 비율이 높으면 최근 칸 표시나 판정 제외를 다시 정한다
 - 2.3 기업이 운영 기간 중간부터 조회 범위를 고르면, 범위 시작 전에 조회하고 범위 안에서 산 소비자가 `core` 구매자에 들어가 드물게 전환율이 1을 넘을 수 있다. 운영 기간 전체를 보면 생기지 않는다
 - 3.1 `product."hiddenAt"` 추가(Flyway 마이그레이션·내리기 API) — BE 담당 확인
 - 3.3 `trend[].days`, 5.1 `core.smallSample` 응답 필드 추가 — BE·FE 확인
