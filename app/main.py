@@ -1,11 +1,14 @@
 import uuid
+from datetime import date
+from typing import Literal
 
 from fastapi import BackgroundTasks, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException
 
+from app.graphs.insight import insight_graph
 from app.graphs.ping import ping_graph
 from app.jobs import jobs, start_job
 from app.metrics import metrics_response, record_http_metrics
@@ -14,6 +17,7 @@ app = FastAPI(title="내일의 장 AI 서버")
 app.middleware("http")(record_http_metrics)
 
 INVALID_INPUT = ("INVALID_INPUT", "입력 값을 확인해 주세요.")
+INVALID_RANGE = ("INVALID_RANGE", "조회 시작일이 종료일보다 늦습니다.")
 # 라우팅에서 나는 HTTP 오류. 코드·메시지는 백엔드 ErrorCode와 같게 둔다.
 HTTP_ERRORS = {
     404: ("NOT_FOUND", "요청한 대상을 찾을 수 없습니다."),
@@ -66,6 +70,13 @@ class PingRequest(BaseModel):
     message: str
 
 
+class InsightRequest(BaseModel):
+    product_id: uuid.UUID = Field(alias="productId")
+    date_from: date = Field(alias="from")
+    date_to: date = Field(alias="to")
+    unit: Literal["day", "week"]
+
+
 @app.get("/health")
 async def health() -> dict[str, str]:
     return {"status": "ok"}
@@ -79,6 +90,21 @@ async def metrics() -> Response:
 @app.post("/ai/v1/ping", status_code=202)
 async def ping(body: PingRequest, background_tasks: BackgroundTasks) -> dict:
     return start_job(background_tasks, "ping", ping_graph, {"message": body.message})
+
+
+@app.post("/ai/v1/insights", status_code=202, response_model=None)
+async def create_insight(
+    body: InsightRequest, request: Request, background_tasks: BackgroundTasks
+) -> dict | JSONResponse:
+    if body.date_from > body.date_to:
+        return error_response(request, 400, *INVALID_RANGE)
+    graph_input = {
+        "product_id": str(body.product_id),
+        "date_from": body.date_from,
+        "date_to": body.date_to,
+        "unit": body.unit,
+    }
+    return start_job(background_tasks, "insight", insight_graph, graph_input)
 
 
 @app.get("/ai/v1/jobs/{job_id}", response_model=None)
