@@ -63,7 +63,11 @@ def test_insight_request_returns_job_and_completes(llm) -> None:
     assert accepted.status_code == 202
     assert accepted.json() == {"jobId": job_id, "type": "insight", "status": "CREATED"}
     assert job["status"] == "COMPLETED"
-    assert job["result"] == {"attempts": 1, "insight": INSIGHT}
+    assert job["result"] == {
+        "attempts": 1,
+        "insight": INSIGHT,
+        "checks": {"schema": "pass", "numbers": "pass"},
+    }
     assert len(llm.calls) == 1
 
 
@@ -96,15 +100,48 @@ def test_insight_agent_gets_server_judgments_unchanged(llm) -> None:
     assert sent["서버 판정"] == expected
 
 
-def test_unparsable_llm_reply_fails_job(llm) -> None:
-    # 재시도·INSIGHT_VALIDATION_FAILED는 ROC-97. 지금은 기존 작업 실패 처리를 따른다.
-    llm.replies.append('{"summary": "risk 항목이 없음"}')
+@pytest.mark.parametrize(
+    "reply",
+    ["JSON이 아닌 응답", '{"summary": "risk 항목이 없음"}'],
+    ids=["not-json", "missing-fields"],
+)
+def test_schema_failure_is_not_exposed(llm, reply) -> None:
+    # ROC-93: 형식 오류 결과는 노출하지 않는다. 재시도는 ROC-97이라 지금은 한 번 실패하면 작업이 끝난다.
+    llm.replies.append(reply)
 
     job_id = client.post("/ai/v1/insights", json=REQUEST).json()["jobId"]
     job = client.get(f"/ai/v1/jobs/{job_id}").json()
 
     assert job["status"] == "FAILED"
-    assert job["error"]["code"] == "INTERNAL_ERROR"
+    assert job["error"]["code"] == "INSIGHT_VALIDATION_FAILED"
+    assert job["error"]["details"]["attempts"] == 1
+    [failed] = job["error"]["details"]["failedAttempts"]
+    assert failed["attempt"] == 1
+    assert failed["reasons"][0].startswith("schema: ")
+    assert "result" not in job
+
+
+def test_number_mismatch_is_not_exposed(llm) -> None:
+    # ROC-93: 근거 지표 값이 집계와 다르거나 문장 속 수치가 집계에 없으면 노출하지 않는다.
+    llm.replies.append(
+        json.dumps(
+            {
+                **INSIGHT,
+                "summary": "고유 조회자 100명 중 1,234명이 가상 구매했습니다.",
+                "evidence": [{"metric": "가상 구매 전환율(%)", "value": 20}],
+            }
+        )
+    )
+
+    job_id = client.post("/ai/v1/insights", json=REQUEST).json()["jobId"]
+    job = client.get(f"/ai/v1/jobs/{job_id}").json()
+
+    assert job["status"] == "FAILED"
+    assert job["error"]["code"] == "INSIGHT_VALIDATION_FAILED"
+    assert job["error"]["details"]["failedAttempts"][0]["reasons"] == [
+        "numbers: 근거 지표 '가상 구매 전환율(%)' 값 다름(인용 20, 집계 15)",
+        "numbers: summary에 집계에 없는 수치 '1,234명'",
+    ]
     assert "result" not in job
 
 

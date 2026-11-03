@@ -18,6 +18,19 @@ logger = logging.getLogger(__name__)
 jobs: dict[str, dict] = {}
 
 
+class JobFailed(Exception):
+    """정해진 오류 코드로 작업을 끝낸다(예: INSIGHT_VALIDATION_FAILED). 그 밖의 예외는 INTERNAL_ERROR다.
+
+    message와 details는 작업 조회 응답에 그대로 나가므로 응답 원문·개인정보를 넣지 않는다.
+    """
+
+    def __init__(self, code: str, message: str, details: dict) -> None:
+        super().__init__(code)
+        self.code = code
+        self.message = message
+        self.details = details
+
+
 def start_job(
     background_tasks: BackgroundTasks,
     job_type: str,
@@ -47,6 +60,16 @@ async def run_job(
         with tracing_context(enabled=tracing_enabled()):
             job["result"] = await graph.ainvoke(graph_input, run_config(job, trace_id))
         job["status"] = "COMPLETED"
+    except JobFailed as exc:
+        logger.warning(
+            "작업 실패 jobId=%s code=%s details=%s", job["jobId"], exc.code, exc.details
+        )
+        job["error"] = {
+            "code": exc.code,
+            "message": exc.message,
+            "details": exc.details,
+        }
+        job["status"] = "FAILED"
     except Exception:
         logger.exception("작업 실패 jobId=%s", job["jobId"])
         job["error"] = {
