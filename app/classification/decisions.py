@@ -12,11 +12,12 @@ from dataclasses import dataclass
 
 import httpx
 
+from app import settings
+
 DEFAULT_MODEL = "gpt-6-luna"
 # LLM 오류는 최대 2회 재시도한다(최초 포함 3번, ai-agent-rules)
 MAX_ATTEMPTS = 3
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
-TIMEOUT_SECONDS = 30.0
 # 인증·권한 오류는 다시 해도 같으므로 재시도하지 않는다
 NO_RETRY_STATUS = (401, 403)
 
@@ -57,7 +58,9 @@ class DecisionsClient:
         self._transport = transport
 
     def create(self, **request) -> dict:
-        with httpx.Client(timeout=TIMEOUT_SECONDS, transport=self._transport) as http:
+        with httpx.Client(
+            timeout=settings.LLM_TIMEOUT_SECONDS, transport=self._transport
+        ) as http:
             response = http.post(
                 self._url,
                 headers={"Authorization": f"Bearer {self._api_key}"},
@@ -120,15 +123,23 @@ def ask_choice(
             f"결정 모델 호출이 {MAX_ATTEMPTS}번 모두 실패했습니다"
         ) from last_error
 
-    answer = {a["name"]: a for a in response["answers"]}["category"]
-    if answer["type"] == "refusal":
+    try:
+        answers = {a.get("name"): a for a in response["answers"]}
+        answer = answers["category"]
+        if answer["type"] == "refusal":
+            return ChoiceAnswer(
+                choice=None, confidence=None, probabilities={}, refused=True
+            )
         return ChoiceAnswer(
-            choice=None, confidence=None, probabilities={}, refused=True
+            choice=str(answer["choice"]),
+            confidence=float(answer["confidence"]),
+            probabilities={
+                str(p["value"]): float(p["probability"])
+                for p in answer["probabilities"]
+            },
         )
-    return ChoiceAnswer(
-        choice=str(answer["choice"]),
-        confidence=answer["confidence"],
-        probabilities={
-            str(p["value"]): p["probability"] for p in answer["probabilities"]
-        },
-    )
+    except (KeyError, TypeError, ValueError, AttributeError) as e:
+        # 응답 원문은 메시지에 넣지 않는다
+        raise DecisionUnavailable(
+            f"결정 모델 응답 형식이 올바르지 않습니다: {type(e).__name__}"
+        ) from None

@@ -8,6 +8,7 @@ import json
 import httpx
 import pytest
 
+from app import settings
 from app.classification.category import (
     AUTO_ACCEPT,
     Category,
@@ -304,3 +305,44 @@ def test_default_client_requires_api_key(monkeypatch: pytest.MonkeyPatch) -> Non
 
     with pytest.raises(DecisionUnavailable):
         default_client()
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"answers": []},
+        {},
+        {"answers": [{"type": "choice", "choice": "a"}]},
+        {"answers": [{"type": "choice", "name": "category", "choice": "a"}]},
+        {
+            "answers": [
+                {
+                    "type": "choice",
+                    "name": "category",
+                    "choice": "a",
+                    "confidence": 0.9,
+                }
+            ]
+        },
+    ],
+)
+def test_malformed_response_raises_decision_unavailable(body: dict) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=body)
+
+    with pytest.raises(DecisionUnavailable) as info:
+        ask_choice(http_client(handler), "규칙", {}, QUESTION)
+    assert "answers" not in str(info.value)
+
+
+def test_http_timeout_comes_from_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "LLM_TIMEOUT_SECONDS", 7.0)
+    seen: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.extensions["timeout"])
+        return httpx.Response(200, json=choice_response("a", 0.9))
+
+    ask_choice(http_client(handler), "규칙", {}, QUESTION)
+
+    assert seen[0]["read"] == 7.0 and seen[0]["connect"] == 7.0
