@@ -7,6 +7,7 @@ dependencies = [
     "langgraph>=1.2.18",
     "langsmith>=0.14.12",
     "litellm>=1.106.6",
+    "openai>=2.54.0",
     "prometheus-client>=0.26.0",
     "uvicorn>=0.54.0",
 ]
