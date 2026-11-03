@@ -94,7 +94,11 @@ BRAND_BANNED_WORDS = (
 FALLBACK_TYPE = "unknown"
 WHITESPACE = re.compile(r"\s+")
 # 소개 안의 입력 태그. 남겨 두면 소개가 <입력> 밖으로 빠져나가 지시처럼 읽힐 수 있다(ADR-017).
-INPUT_TAG = re.compile(r"</?\s*입력\s*>")
+INPUT_TAG = re.compile(r"<\s*/?\s*입력\s*>")
+# 태그 모양을 숨기는 데 쓰는 글자: 제로폭 문자(U+200B~U+200D, U+FEFF, U+2060)는 지우고,
+# 전각·작은 꺾쇠는 반각 꺾쇠로 바꾼 뒤 태그를 찾는다.
+ZERO_WIDTH = dict.fromkeys(map(ord, "\u200b\u200c\u200d\ufeff\u2060"))
+ANGLE_BRACKETS = str.maketrans({"＜": "<", "＞": ">", "﹤": "<", "﹥": ">"})
 
 
 # 문자열 자리에 숫자가 오는 등 형식이 다르면 바꾸지 않고 실패시키려고 strict로 둔다.
@@ -119,8 +123,10 @@ class ElementsOutputError(ValueError):
 
 
 def strip_input_tags(text: str) -> str:
-    """NFC로 맞춘 뒤 입력 태그를 더 바뀌지 않을 때까지 지운다(<입<입력>력>처럼 겹친 태그도 지운다)."""
+    """NFC로 맞추고 제로폭 문자를 지우고 전각 꺾쇠를 반각으로 바꾼 뒤, 입력 태그를 더 바뀌지 않을 때까지 지운다
+    (< /입력>, ＜/입력＞, <입<입력>력>처럼 숨기거나 겹친 태그도 지운다)."""
     text = unicodedata.normalize("NFC", text)
+    text = text.translate(ZERO_WIDTH).translate(ANGLE_BRACKETS)
     while True:
         stripped = INPUT_TAG.sub("", text)
         if stripped == text:
