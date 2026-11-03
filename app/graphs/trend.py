@@ -2,7 +2,7 @@
 
 규칙은 1차 분석 흐름 ADR 초안(2026-11-03) 4절을 따른다.
 - ok 항목이 하나도 없으면(모두 조회 실패 등) LLM을 부르지 않고 고정 문장으로 끝낸다.
-- 해석이 검사(schema·numbers·direction·style·bannedPhrases)에 실패하면 문장만 다시 만든다(최초 포함 3번).
+- 해석이 검사(validate.py)에 실패하면 문장만 다시 만든다(최초 포함 3번).
   3번 모두 실패하면 작업을 실패시키지 않고 서버 문장 틀로 채운다(summarySource: template).
 """
 
@@ -16,8 +16,15 @@ from langgraph.graph import END, START, StateGraph
 from openai import APIError
 
 from app.agents.trend import prompt_key, request_interpretation
-from app.trends.facts import ItemFacts, build_facts, monthly_searches, to_decimal
-from app.trends.schemas import SearchVolume, TrendRequest
+from app.trends.facts import (
+    ItemFacts,
+    build_facts,
+    monthly_searches,
+    overview_evidence,
+    searches_number,
+    to_decimal,
+)
+from app.trends.schemas import TrendRequest
 from app.trends.sentences import (
     LIMITS,
     SOURCE,
@@ -49,6 +56,7 @@ class TrendOutput(TypedDict):
 class TrendState(TrendOutput, total=False):
     request: TrendRequest
     items: list[ItemFacts]
+    evidence: dict  # 종합 근거(facts.overview_evidence)
     summaries: dict[int, str]  # items의 위치 → ok 항목 해석
     summary_source: str
 
@@ -80,13 +88,14 @@ def logged(name: str, node: Node) -> Node:
 
 
 async def compute_facts(state: TrendState) -> dict:
-    items = build_facts(state["request"])
+    request = state["request"]
+    items = build_facts(request)
     logger.info(
         "서버 계산 items=%d ok=%d",
         len(items),
         sum(1 for item in items if item.facts is not None),
     )
-    return {"items": items}
+    return {"items": items, "evidence": overview_evidence(items, request)}
 
 
 def has_ok_item(state: TrendState) -> str:
@@ -103,13 +112,14 @@ async def skip_llm(state: TrendState) -> dict:
 
 
 async def interpret(state: TrendState) -> dict:
-    request, items = state["request"], state["items"]
+    request, items, evidence = state["request"], state["items"], state["evidence"]
     ok_items = {index: i for index, i in enumerate(items) if i.facts is not None}
-    rules = [item_rule(request, item) for item in ok_items.values()]
-    overview_allowed = allowed_numbers(request, items)
+    rules = [item_rule(item) for item in ok_items.values()]
+    # 종합 문단은 종합 근거만 인용한다(항목별 변화율·지수는 종합 근거에 없다).
+    overview_allowed = numbers_in(evidence)
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
-            reply = await request_interpretation(request, items)
+            reply = await request_interpretation(request, items, evidence)
         except APIError as exc:
             # LLM 호출 오류(시간 초과, 한도 초과 등)도 시도 한 번으로 센다. 메시지는 남기지 않고 종류만 남긴다.
             # LiteLLM의 호출 오류는 모두 openai.APIError를 상속한다(openai는 LiteLLM 의존성).
@@ -142,42 +152,41 @@ async def interpret(state: TrendState) -> dict:
             index: template_summary(item) for index, item in ok_items.items()
         },
         "summary_source": "template",
-        "overview": template_overview(items),
+        "overview": template_overview(evidence),
         "attempts": MAX_ATTEMPTS,
     }
 
 
-def item_rule(request: TrendRequest, item: ItemFacts) -> ItemRule:
-    """항목 해석의 검사 기준. 수치는 그 항목의 서버 계산값과 그 항목의 검색 수만 허용한다."""
-    volumes = [
-        v for v in request.search_volume if v.kind == "element" and v.term == item.term
-    ]
-    allowed = numbers_in(item.facts) | numbers_in(volumes)
+def item_rule(item: ItemFacts) -> ItemRule:
+    """항목 해석의 검사 기준. 수치는 그 항목의 서버 계산값(월 검색 수 합계 포함)만 허용한다."""
     scope, term = prompt_key(item)
-    return ItemRule(scope, term, item.facts["direction"], frozenset(allowed))
-
-
-def allowed_numbers(request: TrendRequest, items: list[ItemFacts]) -> set[Decimal]:
-    """전체 요약에 쓸 수 있는 수치: 모든 항목의 서버 계산값과 그 요청의 검색 수(조합 합계 포함)."""
-    return numbers_in([item.facts for item in items]) | numbers_in(
-        request.search_volume
+    facts = item.facts
+    return ItemRule(
+        scope,
+        term,
+        facts["direction"],
+        frozenset(numbers_in(facts)),
+        low_interest=facts["lowInterest"],
+        comparable=facts["rankInGroup"] is not None,
     )
 
 
 def numbers_in(value: object) -> set[Decimal]:
-    """facts·검색 수에 들어 있는 수치를 모은다. 문자열("< 10", 날짜)과 bool은 수치로 보지 않는다."""
+    """facts·종합 근거에 들어 있는 수치를 모은다.
+
+    월 검색 수 표기("175회 이상")는 그 숫자를 넣는다. 그 밖의 문자열(날짜, 연령, term)과 bool은 수치로 보지 않는다.
+    """
     if isinstance(value, bool):
         return set()
     if isinstance(value, int | float):
         return {to_decimal(value)}
+    if isinstance(value, str):
+        number = searches_number(value)
+        return {number} if number is not None else set()
     if isinstance(value, dict):
         return set().union(*map(numbers_in, value.values()))
     if isinstance(value, list):
         return set().union(*map(numbers_in, value))
-    if isinstance(value, SearchVolume):
-        return numbers_in(
-            [value.monthly_pc, value.monthly_mobile, monthly_searches(value)]
-        )
     return set()
 
 

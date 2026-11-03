@@ -1,4 +1,4 @@
-"""트렌드 해석 에이전트(ROC-88). 서버 계산값만 받아 ok 항목별 해석과 전체 요약을 JSON 객체 하나로 쓴다. 도구는 주지 않는다.
+"""트렌드 해석 에이전트(ROC-88). 서버 계산값만 받아 ok 항목별 해석과 종합 문단을 JSON 객체 하나로 쓴다. 도구는 주지 않는다.
 
 원래 주별·성별·연령 수치 목록은 넣지 않는다. 에이전트가 수치를 계산하지 않게 하기 위해서다(ai-agent-rules, AIR-013).
 facts는 필드 이름 대신 한국어 이름으로 넣는다. 영어 필드 이름을 주면 문장에 그대로 섞여 나왔다(gpt-5-mini 실측).
@@ -12,11 +12,15 @@ from string import Template
 
 from app import settings
 from app.llm import complete_json
-from app.trends.facts import ItemFacts
+from app.trends.facts import MIN_ITEMS_FOR_RANK, ItemFacts
 from app.trends.schemas import TrendRequest
+from app.trends.validate import BANNED_PHRASES
 
 PROMPT_DIR = Path(__file__).resolve().parent.parent / "prompts"
-SYSTEM_PROMPT = (PROMPT_DIR / "trend_system.md").read_text(encoding="utf-8")
+# 금지 표현은 검사 코드와 같은 목록을 넣는다(목록이 두 곳에 따로 있으면 어긋난다).
+SYSTEM_PROMPT = Template(
+    (PROMPT_DIR / "trend_system.md").read_text(encoding="utf-8")
+).substitute(banned_phrases=", ".join(f'"{p}"' for p in BANNED_PHRASES))
 USER_PROMPT = Template((PROMPT_DIR / "trend_user.md").read_text(encoding="utf-8"))
 # 프롬프트가 쓰는 태그. 입력 값에 이 태그가 있으면 태그 밖으로 지시를 넣을 수 있다(ADR-017).
 PROMPT_TAG = re.compile(r"<\s*/?\s*(?:입력|자료)\s*>")
@@ -31,6 +35,7 @@ FACT_LABELS = {
     "lastAvg": "최근 4주 평균 지수",
     "peakPeriod": "지수가 가장 높은 주",
     "peakRatio": "가장 높은 주의 지수",
+    "lowInterest": "관심이 적음",
     "genderShare": "성별 클릭 비중(%)",
     "ageShare": "연령별 클릭 비중(%)",
     "ageTop": "비중이 큰 연령",
@@ -44,6 +49,16 @@ DIRECTION_LABELS = {
     "undetermined": "값이 있는 주가 적어 판단하지 않음",
 }
 STATUS_LABELS = {"no_data": "분석 데이터 없음", "failed": "조회 실패"}
+SINGLE_ITEM_NOTE = "이 그룹에는 항목이 하나뿐이라 다른 요소와 비교하지 않는다."
+# 종합 근거(facts.overview_evidence)의 한국어 이름
+EVIDENCE_LABELS = {
+    "up": "관심이 오르는 요소",
+    "down": "관심이 내리는 요소",
+    "flat": "관심이 비슷한 요소",
+    "sharedAgeTop": "비중이 큰 연령이 겹치는 요소",
+    "lowInterest": "관심이 적은 요소",
+    "combinations": "조합 월 검색 수",
+}
 
 
 def strip_tags(text: str) -> str:
@@ -62,11 +77,11 @@ def prompt_key(item: ItemFacts) -> tuple[str, str]:
 
 
 def labeled_facts(facts: dict) -> dict:
-    """facts를 한국어 이름으로 바꾼다. 값이 없는(null) 항목은 넣지 않는다."""
+    """facts를 한국어 이름으로 바꾼다. 값이 없는(null) 항목과 관심 적음이 아닌 표시(false)는 넣지 않는다."""
     labeled = {}
     for name, label in FACT_LABELS.items():
         value = facts.get(name)
-        if value is None:
+        if value is None or value is False:
             continue
         labeled[label] = DIRECTION_LABELS[value] if name == "direction" else value
     return labeled
@@ -92,24 +107,57 @@ def build_agent_input(items: list[ItemFacts]) -> list[dict]:
             )
         else:
             group["항목"].append({"term": term, "facts": labeled_facts(item.facts)})
+    for group in groups.values():
+        if len(group["항목"]) < MIN_ITEMS_FOR_RANK:
+            group["비교"] = SINGLE_ITEM_NOTE
     return list(groups.values())
 
 
-def build_user_prompt(request: TrendRequest, items: list[ItemFacts]) -> str:
+def labeled_evidence(evidence: dict) -> dict:
+    """종합 근거를 한국어 이름으로 바꾼다. term은 태그를 지운다."""
+
+    def terms(values: list[str]) -> list[str]:
+        return [strip_tags(term) for term in values]
+
+    return {
+        EVIDENCE_LABELS["up"]: terms(evidence["up"]),
+        EVIDENCE_LABELS["down"]: terms(evidence["down"]),
+        EVIDENCE_LABELS["flat"]: terms(evidence["flat"]),
+        EVIDENCE_LABELS["sharedAgeTop"]: [
+            {"연령": shared["age"], "요소": terms(shared["terms"])}
+            for shared in evidence["sharedAgeTop"]
+        ],
+        EVIDENCE_LABELS["lowInterest"]: terms(evidence["lowInterest"]),
+        EVIDENCE_LABELS["combinations"]: [
+            {
+                "조합": strip_tags(combination["term"]),
+                FACT_LABELS["monthlySearches"]: combination["monthlySearches"],
+            }
+            for combination in evidence["combinations"]
+        ],
+    }
+
+
+def build_user_prompt(
+    request: TrendRequest, items: list[ItemFacts], evidence: dict
+) -> str:
+    data = {"그룹": build_agent_input(items), "종합 근거": labeled_evidence(evidence)}
     return USER_PROMPT.substitute(
         one_liner=strip_tags(request.one_liner),
         category=" > ".join(strip_tags(name) for name in request.category.path),
         start_date=request.period.start_date.isoformat(),
         end_date=request.period.end_date.isoformat(),
-        facts=json.dumps(
-            {"그룹": build_agent_input(items)}, ensure_ascii=False, indent=2
-        ),
+        facts=json.dumps(data, ensure_ascii=False, indent=2),
     )
 
 
-async def request_interpretation(request: TrendRequest, items: list[ItemFacts]) -> str:
+async def request_interpretation(
+    request: TrendRequest, items: list[ItemFacts], evidence: dict
+) -> str:
     """LLM을 한 번 불러 응답 본문(JSON 문자열)을 돌려준다. 검사는 그래프가 한다."""
     content = await complete_json(
-        settings.TREND_MODEL, SYSTEM_PROMPT, build_user_prompt(request, items)
+        settings.TREND_MODEL,
+        SYSTEM_PROMPT,
+        build_user_prompt(request, items, evidence),
     )
     return content or ""

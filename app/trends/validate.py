@@ -1,9 +1,15 @@
 """트렌드 해석 문장 검사(ADR 초안 2026-11-03 4절 4단계).
 
-schema → numbers → direction → style → bannedPhrases 순서로 본다. schema가 실패하면 나머지는 보지 않는다.
-- numbers: 항목 해석(summary)은 그 항목의 서버 계산값·검색 수로만, 전체 요약(overview)은 요청 전체 값으로 대조한다.
+schema → numbers → direction → comparison → lowInterest → style → bannedPhrases 순서로 본다.
+schema가 실패하면 나머지는 보지 않는다.
+- schema: ok 항목마다 1~2문장 해석 하나, 종합 문단(overview) 2~4문장.
+- numbers: 항목 해석(summary)은 그 항목의 서버 계산값·검색 수로만, 종합 문단은 종합 근거의 값으로만 대조한다.
+  서버 계산값은 소수 둘째 자리라 첫째 자리로 줄여 인용하면 다른 값이다.
 - direction: 항목 해석의 상승·하락 표현이 그 항목의 서버 판정(direction)과 맞는지 본다.
+- comparison: 그룹에 ok 항목이 하나뿐인(순위 없음) 항목 해석에 다른 요소와 비교하는 표현이 없는지 본다.
+- lowInterest: 관심이 적은 항목 해석에 "변화 폭이 크게 보일 수 있다"는 주의가 있는지 본다.
 - style: 필드 이름(rankInGroup, lastAvg 등)이나 영어 낱말이 문장에 섞이지 않았는지 본다.
+- bannedPhrases: 판매·매출·수요·보장 같은 금지 표현. LLM이 쓴 문장만 본다(서버 고정 문장 limits는 보지 않는다).
 
 수치 뽑기는 인사이트 검사(ROC-93 validate_insight)와 비슷하지만 단위 대조 없이 값만 본다.
 트렌드 문장의 수치는 지수·%·검색 수가 섞여 있고, 서버 계산값 목록에 없는 값이면 단위와 상관없이 틀린 값이기 때문이다.
@@ -20,16 +26,32 @@ PASS = "pass"
 FAIL = "fail"
 
 MAX_SUMMARY_SENTENCES = 2
+OVERVIEW_SENTENCES = (2, 4)
 
+# 금지 표현(ADR 초안 4절 4단계). 어간으로 적어 활용형("팔리는", "팔릴")과 띄어쓰기 변형을 함께 잡는다.
+# 외부 관심도를 판매·수요로 바꿔 말하거나, 출시 성공을 단정하는 표현이다(AIR-013·014, ADR-017).
+# 프롬프트도 이 목록을 그대로 넣어 쓴다(app/agents/trend.py).
 BANNED_PHRASES = (
-    "판매량",
+    "판매",
+    "팔리",
+    "팔릴",
+    "매출",
+    "시장 규모",
+    "수요",
     "구매자",
     "구매력",
-    "수요가 없",
+    "출시하면",
     "성공을 보장",
+    "보장",
     "반드시",
     "확실히",
+    "무조건",
 )
+# 그룹에 ok 항목이 하나뿐일 때 쓰면 안 되는 비교 표현. 공백을 지우고 찾는다.
+# "50대 비중이 가장 큽니다"(항목 안 비중), "지수가 가장 높았던 주"(항목 안 최고 주)는 비교가 아니라 허용한다.
+COMPARISON_WORDS = ("관심이 가장", "가장 관심", "1위", "순위", "제일", "다른 요소보다")
+# 관심이 적은 항목 해석에 있어야 하는 주의 표현(공백을 지우고 찾는다)
+LOW_INTEREST_WARNING = "변화 폭"
 
 # 2026-10-05, 2026.10.05, 2026/10/05 같은 날짜는 수치로 보지 않는다.
 DATE = re.compile(r"\d{4}[-./]\d{1,2}[-./]\d{1,2}")
@@ -71,6 +93,8 @@ class ItemRule:
     term: str  # 프롬프트에 넣은 term(태그를 지운 값)
     direction: str
     allowed: frozenset[Decimal]  # 이 항목 해석에 쓸 수 있는 수치
+    low_interest: bool = False  # 같은 그룹 최고 평균의 1% 미만
+    comparable: bool = True  # 그룹에 ok 항목이 둘 이상이라 순위가 있다
 
     @property
     def key(self) -> Key:
@@ -134,6 +158,8 @@ def validate_reply(
     checks = {
         "numbers": check_numbers(output, by_key, overview_allowed),
         "direction": check_direction(output, by_key),
+        "comparison": check_comparison(output, by_key),
+        "lowInterest": check_low_interest(output, by_key),
         "style": check_style(texts),
         "bannedPhrases": check_banned_phrases(texts),
     }
@@ -171,6 +197,9 @@ def check_schema(
         for index, item in enumerate(output.interpretations)
         if sentence_count(item.summary) > MAX_SUMMARY_SENTENCES
     )
+    low, high = OVERVIEW_SENTENCES
+    if output.overview.strip() and not (low <= sentence_count(output.overview) <= high):
+        reasons.append(f"schema: overview {low}~{high}문장 아님")
     if not reasons:
         result.output = output
     return reasons
@@ -232,6 +261,31 @@ def check_direction(output: TrendReply, rules: dict[Key, ItemRule]) -> list[str]
     return reasons
 
 
+def check_comparison(output: TrendReply, rules: dict[Key, ItemRule]) -> list[str]:
+    """그룹에 ok 항목이 하나뿐이면 비교할 요소가 없으므로 "관심이 가장 큽니다" 같은 비교 표현은 실패다."""
+    reasons = []
+    for index, item in enumerate(output.interpretations):
+        if rules[(item.group_scope, item.term)].comparable:
+            continue
+        text = compact(item.summary)
+        reasons.extend(
+            f"comparison: summary[{index}]에 비교할 요소가 없는데 비교 표현 '{word}'"
+            for word in COMPARISON_WORDS
+            if compact(word) in text
+        )
+    return reasons
+
+
+def check_low_interest(output: TrendReply, rules: dict[Key, ItemRule]) -> list[str]:
+    """관심이 적은 항목 해석에 변화 폭이 크게 보일 수 있다는 주의가 없으면 실패다."""
+    return [
+        f"lowInterest: summary[{index}]에 관심이 적다는 주의 없음"
+        for index, item in enumerate(output.interpretations)
+        if rules[(item.group_scope, item.term)].low_interest
+        and compact(LOW_INTEREST_WARNING) not in compact(item.summary)
+    ]
+
+
 def check_style(texts: list[tuple[str, str]]) -> list[str]:
     """영문자 3자 이상이 이어지면 실패다. 필드 이름이 그대로 문장에 들어간 경우를 잡는다."""
     return [
@@ -245,14 +299,19 @@ def check_banned_phrases(texts: list[tuple[str, str]]) -> list[str]:
     """금지 표현이 있는지 본다. 띄어쓰기를 바꿔 피하지 않게 공백을 모두 지우고 비교한다."""
     reasons = []
     for name, text in texts:
-        compact = re.sub(r"\s+", "", normalize(text))
+        squeezed = compact(text)
         reasons.extend(
             f"bannedPhrases: {name}에 금지 표현 '{phrase}'"
             for phrase in BANNED_PHRASES
-            if phrase.replace(" ", "") in compact
+            if compact(phrase) in squeezed
         )
     return reasons
 
 
 def normalize(text: str) -> str:
     return unicodedata.normalize("NFC", text)
+
+
+def compact(text: str) -> str:
+    """NFC로 맞추고 공백 문자를 모두 지운다. 띄어쓰기를 바꿔 표현 검사를 피하지 못하게 한다."""
+    return re.sub(r"\s+", "", normalize(text))

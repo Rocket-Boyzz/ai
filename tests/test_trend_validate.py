@@ -1,4 +1,7 @@
-"""ROC-88: 트렌드 해석 문장 검사(ADR 초안 4절 4단계). schema → numbers → direction → style → bannedPhrases."""
+"""ROC-88: 트렌드 해석 문장 검사(ADR 초안 4절 4단계).
+
+schema → numbers → direction → comparison → lowInterest → style → bannedPhrases.
+"""
 
 import json
 from decimal import Decimal
@@ -22,9 +25,12 @@ RULES = [
 OVERVIEW_ALLOWED = set().union(*(r.allowed for r in RULES)) | {Decimal(175)}
 
 
+OVERVIEW = "트러플은 관심이 오르는 중이고 짜장은 내려가는 중입니다. 두 요소를 합친 검색은 아직 적습니다."
+
+
 def reply(
     summaries: dict[str, str],
-    overview: str = "식품 분야 안에서 비교했습니다.",
+    overview: str = OVERVIEW,
     scope: str = "elements",
 ) -> str:
     return json.dumps(
@@ -56,11 +62,25 @@ def test_valid_reply_passes_all_checks() -> None:
         "schema": "pass",
         "numbers": "pass",
         "direction": "pass",
+        "comparison": "pass",
+        "lowInterest": "pass",
         "style": "pass",
         "bannedPhrases": "pass",
     }
     assert result.passed
-    assert result.output.overview == "식품 분야 안에서 비교했습니다."
+    assert result.output.overview == OVERVIEW
+
+
+@pytest.mark.parametrize(
+    "overview",
+    [
+        "트러플은 관심이 오르는 중입니다.",
+        "하나입니다. 둘입니다. 셋입니다. 넷입니다. 다섯입니다.",
+    ],
+)
+def test_overview_must_be_two_to_four_sentences(overview) -> None:
+    # ROC-88: 종합 문단(overview)은 2~4문장이다.
+    assert check(VALID, overview=overview).checks == {"schema": "fail"}
 
 
 @pytest.mark.parametrize(
@@ -119,7 +139,7 @@ def test_same_term_in_two_groups_is_keyed_by_group_scope() -> None:
                     "summary": "지수 10, 올랐습니다.",
                 },
             ],
-            "overview": "분야별로 봤습니다.",
+            "overview": "분야별로 봤습니다. 그룹끼리 비교하지 않았습니다.",
         },
         ensure_ascii=False,
     )
@@ -141,7 +161,7 @@ def test_duplicate_term_fails_schema() -> None:
                 {"groupScope": "elements", "term": "트러플", "summary": "b"},
                 {"groupScope": "elements", "term": "짜장", "summary": "c"},
             ],
-            "overview": "요약",
+            "overview": "요약입니다. 둘째 문장입니다.",
         },
         ensure_ascii=False,
     )
@@ -171,9 +191,9 @@ def test_number_not_in_item_facts_fails_numbers(summary) -> None:
     assert not result.passed
 
 
-def test_overview_is_checked_against_whole_request() -> None:
-    passed = check(VALID, overview="트러플 74.1, 짜장 10.5로 트러플이 큽니다.")
-    failed = check(VALID, overview="두 요소의 차이는 63.6입니다.")
+def test_overview_is_checked_against_its_allowed_numbers() -> None:
+    passed = check(VALID, overview="트러플 74.1, 짜장 10.5입니다. 트러플이 큽니다.")
+    failed = check(VALID, overview="두 요소의 차이는 63.6입니다. 차이가 큽니다.")
 
     assert passed.checks["numbers"] == "pass"
     assert failed.checks["numbers"] == "fail"
@@ -181,7 +201,9 @@ def test_overview_is_checked_against_whole_request() -> None:
 
 def test_under_ten_search_count_is_not_a_number() -> None:
     # ROC-88: 검색광고의 "< 10" 표기를 인용해도 수치 검사가 실패하지 않는다.
-    overview = "조합 트러플짜장의 월 검색 수는 PC < 10, 모바일 175입니다."
+    overview = (
+        "조합 트러플짜장의 월 검색 수는 PC < 10, 모바일 175입니다. 아직 적습니다."
+    )
 
     assert check(VALID, overview=overview).checks["numbers"] == "pass"
 
@@ -251,9 +273,9 @@ def test_flat_item_must_not_be_described_as_rising() -> None:
 @pytest.mark.parametrize(
     ("term", "summary", "overview"),
     [
-        ("트러플", "트러플은 rankInGroup 1이고 25.6% 올랐습니다.", "요약입니다."),
-        ("짜장", "짜장은 direction이 down이고 15.2% 내렸습니다.", "요약입니다."),
-        ("트러플", VALID["트러플"], "식품 그룹에서 lastAvg가 가장 큽니다."),
+        ("트러플", "트러플은 rankInGroup 1이고 25.6% 올랐습니다.", OVERVIEW),
+        ("짜장", "짜장은 direction이 down이고 15.2% 내렸습니다.", OVERVIEW),
+        ("트러플", VALID["트러플"], "식품 그룹에서 lastAvg가 가장 큽니다. 끝입니다."),
     ],
 )
 def test_field_names_or_english_words_fail_style(term, summary, overview) -> None:
@@ -266,7 +288,7 @@ def test_field_names_or_english_words_fail_style(term, summary, overview) -> Non
 
 def test_short_latin_abbreviation_passes_style() -> None:
     # PC처럼 두 글자 약어는 허용한다.
-    overview = "트러플 월 검색 수는 PC보다 모바일이 많습니다."
+    overview = "트러플 월 검색 수는 PC보다 모바일이 많습니다. 끝입니다."
 
     assert check(VALID, overview=overview).checks["style"] == "pass"
 
@@ -275,21 +297,33 @@ def test_short_latin_abbreviation_passes_style() -> None:
     "phrase",
     [
         "판매량이 늘 것입니다.",
+        "판매가 기대됩니다.",
+        "잘 팔리는 재료입니다.",
+        "잘 팔릴 것입니다.",
+        "매출이 오를 것입니다.",
+        "시장 규모가 큽니다.",
+        "시장규모가 큽니다.",
+        "수요가 있습니다.",
+        "수요가없습니다.",
         "구매자가 많습니다.",
         "구매력이 높습니다.",
-        "수요가 없습니다.",
-        "수요가없습니다.",
+        "출시하면 관심을 받습니다.",
         "성공을 보장합니다.",
+        "관심이 보장됩니다.",
         "반드시 관심을 받습니다.",
         "확실히 관심을 받습니다.",
+        "무조건 관심을 받습니다.",
     ],
 )
 def test_banned_phrase_fails(phrase) -> None:
-    result = check({**VALID, "짜장": f"짜장은 15.2% 내렸고 {phrase}"})
+    # ROC-88: 금지 표현은 항목 해석과 종합 문단 모두 검사한다. 공백을 지우고 어간으로 찾는다.
+    in_summary = check({**VALID, "짜장": f"짜장은 15.2% 내렸고 {phrase}"})
+    in_overview = check(VALID, overview=f"트러플은 오르는 중입니다. {phrase}")
 
-    assert result.checks["bannedPhrases"] == "fail"
-    assert result.checks["numbers"] == "pass"
-    assert not result.passed
+    for result in (in_summary, in_overview):
+        assert result.checks["bannedPhrases"] == "fail"
+        assert result.checks["numbers"] == "pass"
+        assert not result.passed
 
 
 def test_reasons_do_not_contain_reply_text() -> None:
@@ -298,3 +332,72 @@ def test_reasons_do_not_contain_reply_text() -> None:
 
     assert result.failed_checks == ["numbers", "bannedPhrases"]
     assert all("판매량이 99" not in reason for reason in result.reasons)
+
+
+def test_numbers_are_checked_to_two_decimals() -> None:
+    # ROC-88: 서버 계산값은 소수 둘째 자리다. 첫째 자리로 줄여 인용하면 다른 값이다.
+    rules = [ItemRule("elements", "트러플", "up", decimals("25.62", "74.14", "100.0"))]
+
+    def numbers(summary: str) -> str:
+        return validate_reply(reply({"트러플": summary}), rules, set()).checks[
+            "numbers"
+        ]
+
+    assert numbers("트러플은 25.62% 올랐고 평균 지수는 74.14입니다.") == "pass"
+    assert numbers("트러플은 지수 100으로 가장 높았고 25.62% 올랐습니다.") == "pass"
+    assert numbers("트러플은 25.6% 올랐습니다.") == "fail"
+    assert numbers("트러플은 25.620% 올랐습니다.") == "pass"
+
+
+@pytest.mark.parametrize(
+    "summary",
+    [
+        "봉지라면은 봉지라면 분야에서 관심이 가장 큽니다.",
+        "봉지라면은 분야 1위입니다.",
+        "봉지라면은 그룹 안 순위가 높습니다.",
+        "봉지라면은 관심이 제일 큽니다.",
+    ],
+)
+def test_single_item_group_must_not_compare(summary) -> None:
+    # ROC-88: 그룹에 ok 항목이 하나뿐이면(순위 없음) 다른 요소와 비교하는 문장을 쓰지 않는다.
+    rules = [ItemRule("product", "봉지라면", "up", decimals("21.73"), comparable=False)]
+
+    result = validate_reply(reply({"봉지라면": summary}, scope="product"), rules, set())
+
+    assert result.checks["comparison"] == "fail"
+    assert not result.passed
+
+
+def test_single_item_group_may_describe_its_own_peak_and_age() -> None:
+    rules = [ItemRule("product", "봉지라면", "up", decimals("21.73"), comparable=False)]
+    summary = "봉지라면은 최근 4주 지수가 21.73% 올랐고, 50대 비중이 가장 큽니다."
+
+    result = validate_reply(reply({"봉지라면": summary}, scope="product"), rules, set())
+
+    assert result.checks["comparison"] == "pass"
+
+
+def test_comparison_allowed_when_group_has_rank() -> None:
+    summary = "트러플은 식품 분야에서 관심이 가장 크고 25.6% 올랐습니다."
+
+    assert check({**VALID, "트러플": summary}).checks["comparison"] == "pass"
+
+
+@pytest.mark.parametrize(
+    ("summary", "expected"),
+    [
+        ("냉동은 최근 4주 지수가 46.98% 올랐습니다.", "fail"),
+        (
+            "냉동은 최근 4주 지수가 46.98% 올랐지만, 관심이 적어 변화 폭이 크게 보일 수 있습니다.",
+            "pass",
+        ),
+        ("냉동은 관심이 적어 변화폭이 크게 보일 수 있습니다.", "pass"),
+    ],
+)
+def test_low_interest_summary_must_warn_about_change_size(summary, expected) -> None:
+    # ROC-88: lowInterest 항목의 해석에는 관심이 적어 변화 폭이 크게 보일 수 있다는 점을 덧붙인다.
+    rules = [ItemRule("elements", "냉동", "up", decimals("46.98"), low_interest=True)]
+
+    result = validate_reply(reply({"냉동": summary}), rules, set())
+
+    assert result.checks["lowInterest"] == expected
