@@ -7,21 +7,25 @@ from app import settings
 
 def test_empty_env_values_fall_back_to_defaults(monkeypatch) -> None:
     monkeypatch.setenv("INSIGHT_MODEL", "")
+    monkeypatch.setenv("IDEA_MODEL", "")
     monkeypatch.setenv("LLM_TIMEOUT_SECONDS", "")
 
     reloaded = importlib.reload(settings)
 
     assert reloaded.INSIGHT_MODEL == "openai/gpt-5-mini"
+    assert reloaded.IDEA_MODEL == "openai/gpt-5-mini"
     assert reloaded.LLM_TIMEOUT_SECONDS == 60
 
 
 def test_env_values_override_defaults(monkeypatch) -> None:
     monkeypatch.setenv("INSIGHT_MODEL", "openai/gpt-5")
+    monkeypatch.setenv("IDEA_MODEL", "openai/gpt-5-nano")
     monkeypatch.setenv("LLM_TIMEOUT_SECONDS", "30")
 
     reloaded = importlib.reload(settings)
 
     assert reloaded.INSIGHT_MODEL == "openai/gpt-5"
+    assert reloaded.IDEA_MODEL == "openai/gpt-5-nano"
     assert reloaded.LLM_TIMEOUT_SECONDS == 30
 
 
