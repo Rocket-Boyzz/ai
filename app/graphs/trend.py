@@ -2,7 +2,7 @@
 
 규칙은 1차 분석 흐름 ADR 초안(2026-11-03) 4절을 따른다.
 - ok 항목이 하나도 없으면(모두 조회 실패 등) LLM을 부르지 않고 고정 문장으로 끝낸다.
-- 해석이 검사(schema·numbers·bannedPhrases)에 실패하면 문장만 다시 만든다(최초 포함 3번).
+- 해석이 검사(schema·numbers·direction·style·bannedPhrases)에 실패하면 문장만 다시 만든다(최초 포함 3번).
   3번 모두 실패하면 작업을 실패시키지 않고 서버 문장 틀로 채운다(summarySource: template).
 """
 
@@ -15,9 +15,9 @@ from typing import TypedDict
 from langgraph.graph import END, START, StateGraph
 from openai import APIError
 
-from app.agents.trend import request_interpretation
+from app.agents.trend import prompt_key, request_interpretation
 from app.trends.facts import ItemFacts, build_facts, monthly_searches, to_decimal
-from app.trends.schemas import TrendRequest
+from app.trends.schemas import SearchVolume, TrendRequest
 from app.trends.sentences import (
     LIMITS,
     SOURCE,
@@ -26,7 +26,7 @@ from app.trends.sentences import (
     template_overview,
     template_summary,
 )
-from app.trends.validate import validate_reply
+from app.trends.validate import ItemRule, validate_reply
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +49,7 @@ class TrendOutput(TypedDict):
 class TrendState(TrendOutput, total=False):
     request: TrendRequest
     items: list[ItemFacts]
-    summaries: dict[str, str]
+    summaries: dict[int, str]  # items의 위치 → ok 항목 해석
     summary_source: str
 
 
@@ -104,9 +104,9 @@ async def skip_llm(state: TrendState) -> dict:
 
 async def interpret(state: TrendState) -> dict:
     request, items = state["request"], state["items"]
-    ok_items = [i for i in items if i.facts is not None]
-    ok_terms = [i.term for i in ok_items]
-    allowed = allowed_numbers(request, items)
+    ok_items = {index: i for index, i in enumerate(items) if i.facts is not None}
+    rules = [item_rule(request, item) for item in ok_items.values()]
+    overview_allowed = allowed_numbers(request, items)
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
             reply = await request_interpretation(request, items)
@@ -118,14 +118,16 @@ async def interpret(state: TrendState) -> dict:
                 "트렌드 해석 LLM 오류 attempt=%d error=%s", attempt, type(exc).__name__
             )
             continue
-        validation = validate_reply(reply, ok_terms, allowed)
+        validation = validate_reply(reply, rules, overview_allowed)
         if validation.passed:
             logger.info("트렌드 해석 검사 통과 attempt=%d", attempt)
-            output = validation.output
+            by_key = validation.summaries
             return {
-                "summaries": {i.term: i.summary for i in output.interpretations},
+                "summaries": {
+                    index: by_key[prompt_key(item)] for index, item in ok_items.items()
+                },
                 "summary_source": "llm",
-                "overview": output.overview,
+                "overview": validation.output.overview,
                 "attempts": attempt,
             }
         logger.warning(
@@ -136,32 +138,47 @@ async def interpret(state: TrendState) -> dict:
         )
     logger.warning("트렌드 해석 %d번 모두 실패, 서버 문장 틀로 대신함", MAX_ATTEMPTS)
     return {
-        "summaries": {i.term: template_summary(i) for i in ok_items},
+        "summaries": {
+            index: template_summary(item) for index, item in ok_items.items()
+        },
         "summary_source": "template",
         "overview": template_overview(items),
         "attempts": MAX_ATTEMPTS,
     }
 
 
+def item_rule(request: TrendRequest, item: ItemFacts) -> ItemRule:
+    """항목 해석의 검사 기준. 수치는 그 항목의 서버 계산값과 그 항목의 검색 수만 허용한다."""
+    volumes = [
+        v for v in request.search_volume if v.kind == "element" and v.term == item.term
+    ]
+    allowed = numbers_in(item.facts) | numbers_in(volumes)
+    scope, term = prompt_key(item)
+    return ItemRule(scope, term, item.facts["direction"], frozenset(allowed))
+
+
 def allowed_numbers(request: TrendRequest, items: list[ItemFacts]) -> set[Decimal]:
-    """문장에 쓸 수 있는 수치: 모든 항목의 서버 계산값과 그 요청의 검색 수(조합 합계 포함)."""
-    allowed: set[Decimal] = set()
+    """전체 요약에 쓸 수 있는 수치: 모든 항목의 서버 계산값과 그 요청의 검색 수(조합 합계 포함)."""
+    return numbers_in([item.facts for item in items]) | numbers_in(
+        request.search_volume
+    )
 
-    def add(value: object) -> None:
-        # bool은 int의 하위 형이지만 수치가 아니다. 문자열("< 10" 등)은 수치로 보지 않는다.
-        if isinstance(value, int | float) and not isinstance(value, bool):
-            allowed.add(to_decimal(value))
-        elif isinstance(value, dict):
-            for nested in value.values():
-                add(nested)
 
-    for item in items:
-        add(item.facts or {})
-    for volume in request.search_volume:
-        add(volume.monthly_pc)
-        add(volume.monthly_mobile)
-        add(monthly_searches(volume))
-    return allowed
+def numbers_in(value: object) -> set[Decimal]:
+    """facts·검색 수에 들어 있는 수치를 모은다. 문자열("< 10", 날짜)과 bool은 수치로 보지 않는다."""
+    if isinstance(value, bool):
+        return set()
+    if isinstance(value, int | float):
+        return {to_decimal(value)}
+    if isinstance(value, dict):
+        return set().union(*map(numbers_in, value.values()))
+    if isinstance(value, list):
+        return set().union(*map(numbers_in, value))
+    if isinstance(value, SearchVolume):
+        return numbers_in(
+            [value.monthly_pc, value.monthly_mobile, monthly_searches(value)]
+        )
+    return set()
 
 
 async def assemble(state: TrendState) -> dict:
@@ -172,14 +189,14 @@ async def assemble(state: TrendState) -> dict:
             "groupScope": item.group_scope,
             "status": item.status,
             "facts": item.facts,
-            "summary": state["summaries"][item.term]
+            "summary": state["summaries"][index]
             if item.facts is not None
             else fixed_summary(item.status),
             "summarySource": state["summary_source"]
             if item.facts is not None
             else "fixed",
         }
-        for item in state["items"]
+        for index, item in enumerate(state["items"])
     ]
     combinations = [
         {"term": v.term, "monthlySearches": monthly_searches(v)}
