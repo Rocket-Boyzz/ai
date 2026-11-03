@@ -17,6 +17,7 @@ from typing import Annotated, TypedDict
 from langgraph.graph import END, START, StateGraph
 from openai import OpenAIError
 
+from app import settings
 from app.agents.elements import (
     MAX_ATTEMPTS,
     ElementsOutputError,
@@ -24,6 +25,9 @@ from app.agents.elements import (
     combine,
     fallback_elements,
     generate_elements,
+)
+from app.agents.elements import (
+    PROMPT_VERSION as ELEMENTS_PROMPT_VERSION,
 )
 from app.classification.category import (
     Category,
@@ -198,6 +202,12 @@ async def split_elements(state: IdeaAnalysisState) -> dict:
     로그에는 횟수·개수·오류 종류만 남긴다. 한 줄 소개와 LLM 응답 원문은 남기지 않는다.
     """
     one_liner = state["one_liner"]
+    # 모델·프롬프트 버전을 남긴다(ai-agent-rules). 한 줄 소개 원문은 남기지 않는다.
+    logger.info(
+        "요소 분해 호출 model=%s promptVersion=%s",
+        settings.IDEA_MODEL,
+        ELEMENTS_PROMPT_VERSION,
+    )
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
             raw = await generate_elements(one_liner)
@@ -247,6 +257,7 @@ builder.add_node(
 builder.add_node(
     "split_elements",
     collect_failure("split_elements", logged("split_elements", split_elements)),
+    metadata={"model": settings.IDEA_MODEL, "promptVersion": ELEMENTS_PROMPT_VERSION},
 )
 builder.add_node("finish", finish)
 builder.add_edge(START, "classify")

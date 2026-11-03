@@ -22,6 +22,8 @@ USER_PROMPT = Template(
     (PROMPT_DIR / "idea_elements_user.md").read_text(encoding="utf-8")
 )
 
+# 프롬프트 파일(idea_elements_*.md)을 바꾸면 날짜를 고친다. 노드 로그와 LangSmith 메타데이터에 남는다(ai-agent-rules).
+PROMPT_VERSION = "idea-elements-2026-11-03"
 # LLM 오류·출력 형식 오류·남은 요소 없음은 최대 2회 다시 생성한다(최초 포함 3번, ai-agent-rules).
 MAX_ATTEMPTS = 3
 MAX_ELEMENTS = 5

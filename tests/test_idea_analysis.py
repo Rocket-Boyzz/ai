@@ -15,7 +15,9 @@ import pytest
 from fastapi.testclient import TestClient
 from langchain_core.tracers.base import BaseTracer
 
+from app import settings
 from app.agents import elements as elements_module
+from app.agents.elements import PROMPT_VERSION as ELEMENTS_PROMPT_VERSION
 from app.classification import category as category_module
 from app.classification import decisions as decisions_module
 from app.classification.decisions import DecisionUnavailable
@@ -506,3 +508,32 @@ def test_classify_run_metadata_has_model_and_prompt_version(decisions) -> None:
     classify_run = next(r for r in recorder.runs if r.name == "classify")
     assert classify_run.metadata["model"] == decisions_module.decision_model()
     assert classify_run.metadata["promptVersion"] == PROMPT_VERSION
+
+
+def test_elements_node_logs_model_and_prompt_version(decisions, caplog) -> None:
+    decisions("50013941")
+    caplog.set_level("INFO", logger="app.graphs.idea_analysis")
+
+    run()
+
+    assert (
+        f"model={settings.IDEA_MODEL} promptVersion={ELEMENTS_PROMPT_VERSION}"
+        in caplog.text
+    )
+    assert REQUEST["oneLiner"] not in caplog.text
+
+
+def test_elements_run_metadata_has_model_and_prompt_version(decisions) -> None:
+    decisions("50013941")
+    recorder = RunRecorder()
+    graph_input = {"one_liner": REQUEST["oneLiner"], "categories": CATEGORIES}
+
+    asyncio.run(
+        idea_analysis_module.idea_analysis_graph.ainvoke(
+            graph_input, {"callbacks": [recorder]}
+        )
+    )
+
+    elements_run = next(r for r in recorder.runs if r.name == "split_elements")
+    assert elements_run.metadata["model"] == settings.IDEA_MODEL
+    assert elements_run.metadata["promptVersion"] == ELEMENTS_PROMPT_VERSION
