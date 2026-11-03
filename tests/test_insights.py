@@ -1,0 +1,189 @@
+"""ROC-92: POST /ai/v1/insights가 202로 접수하고, 고정 집계와 서버 판정으로 8개 항목 인사이트를 만든다."""
+
+import json
+from types import SimpleNamespace
+
+import litellm
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
+
+from app import settings
+from app.agents.insight import SYSTEM_PROMPT, Insight
+from app.main import app
+from app.tools.sample_metrics import SAMPLE_METRICS
+
+client = TestClient(app)
+
+REQUEST = {
+    "productId": "3f2b8c1e-7d4a-4c9e-9b1a-2e6f5d8c0a17",
+    "from": "2026-10-20",
+    "to": "2026-11-02",
+    "unit": "week",
+}
+INSIGHT = {
+    "conclusion": "기존 상품과 비슷한 반응으로, 출시 여부를 정하려면 추가 검증이 필요합니다.",
+    "summary": "고유 조회자 100명 중 15명이 가상 구매했습니다.",
+    "evidence": [
+        {"metric": "고유 조회자 수", "value": 100},
+        {"metric": "가상 구매 전환율(%)", "value": 15},
+    ],
+    "target": "서버 판정에 핵심 타깃 후보가 없어 핵심 타깃을 정하기 어렵습니다.",
+    "improve": "카테고리 대비 반응이 낮지 않아 가격을 먼저 점검할 근거는 없습니다.",
+    "limit": "연령대 40대는 고유 조회자가 30명 미만이라 해석에 한계가 있습니다.",
+    "risk": "고객군별 반응 차이는 아직 확인되지 않아 특정 고객층에 맞춘 판단은 이릅니다.",
+    "next": [
+        "고객군별 표본을 더 모아 전환율을 다시 확인합니다.",
+        "기간을 늘려 주별 추이를 다시 봅니다.",
+    ],
+}
+
+
+@pytest.fixture
+def llm(monkeypatch) -> SimpleNamespace:
+    """실제 LLM 대신 replies에 넣은 응답(없으면 INSIGHT)을 돌려주고, 호출 인자를 calls에 모은다."""
+    fake = SimpleNamespace(calls=[], replies=[])
+
+    async def fake_acompletion(**kwargs) -> SimpleNamespace:
+        fake.calls.append(kwargs)
+        content = fake.replies.pop(0) if fake.replies else json.dumps(INSIGHT)
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content=content))]
+        )
+
+    monkeypatch.setattr(litellm, "acompletion", fake_acompletion)
+    return fake
+
+
+def test_insight_request_returns_job_and_completes(llm) -> None:
+    accepted = client.post("/ai/v1/insights", json=REQUEST)
+    job_id = accepted.json()["jobId"]
+    job = client.get(f"/ai/v1/jobs/{job_id}").json()
+
+    assert accepted.status_code == 202
+    assert accepted.json() == {"jobId": job_id, "type": "insight", "status": "CREATED"}
+    assert job["status"] == "COMPLETED"
+    assert job["result"] == {"attempts": 1, "insight": INSIGHT}
+    assert len(llm.calls) == 1
+
+
+def test_insight_agent_gets_aggregates_in_json_mode(llm) -> None:
+    client.post("/ai/v1/insights", json=REQUEST)
+
+    call = llm.calls[0]
+    system, user = call["messages"]
+    assert call["model"] == settings.INSIGHT_MODEL
+    assert call["timeout"] == settings.LLM_TIMEOUT_SECONDS
+    assert call["response_format"] == {"type": "json_object"}
+    # 에이전트에는 도구를 주지 않는다.
+    assert "tools" not in call
+    assert system == {"role": "system", "content": SYSTEM_PROMPT}
+    assert user["role"] == "user"
+    assert "<집계>" in user["content"]
+    assert '"가상 구매 전환율(%)": 15' in user["content"]
+
+
+def test_insight_agent_gets_server_judgments_unchanged(llm) -> None:
+    # ROC-92: 백엔드 판정(ADR-029 제안)이 고치지 않은 값으로 에이전트 입력에 들어간다.
+    client.post("/ai/v1/insights", json=REQUEST)
+
+    user = llm.calls[0]["messages"][1]["content"]
+    sent = json.loads(user.split("<집계>")[1].split("</집계>")[0])
+    expected = {
+        j["item"]: {"level": j["level"], "basis": j["basis"]}
+        for j in SAMPLE_METRICS["judgments"]
+    }
+    assert sent["서버 판정"] == expected
+
+
+def test_unparsable_llm_reply_fails_job(llm) -> None:
+    # 재시도·INSIGHT_VALIDATION_FAILED는 ROC-97. 지금은 기존 작업 실패 처리를 따른다.
+    llm.replies.append('{"summary": "risk 항목이 없음"}')
+
+    job_id = client.post("/ai/v1/insights", json=REQUEST).json()["jobId"]
+    job = client.get(f"/ai/v1/jobs/{job_id}").json()
+
+    assert job["status"] == "FAILED"
+    assert job["error"]["code"] == "INTERNAL_ERROR"
+    assert "result" not in job
+
+
+def test_invalid_llm_reply_is_not_logged_verbatim(llm, caplog) -> None:
+    # 스키마 검증 오류에는 응답 원문(input_value)이 들어가므로, 실패한 필드 위치만 로그에 남아야 한다.
+    llm.replies.append('{"summary": "응답원문표식", "evidence": "응답원문표식"}')
+
+    job_id = client.post("/ai/v1/insights", json=REQUEST).json()["jobId"]
+    job = client.get(f"/ai/v1/jobs/{job_id}").json()
+
+    assert job["status"] == "FAILED"
+    assert "응답원문표식" not in caplog.text
+    assert "evidence" in caplog.text
+
+
+def test_reversed_range_returns_invalid_range(llm) -> None:
+    response = client.post(
+        "/ai/v1/insights",
+        json={**REQUEST, "from": "2026-11-03", "to": "2026-11-02"},
+        headers={"X-Request-Id": "req_from_backend"},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "INVALID_RANGE"
+    assert response.json()["error"]["requestId"] == "req_from_backend"
+    assert llm.calls == []
+
+
+def test_same_day_range_is_accepted(llm) -> None:
+    response = client.post(
+        "/ai/v1/insights", json={**REQUEST, "from": "2026-11-02", "to": "2026-11-02"}
+    )
+
+    assert response.status_code == 202
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("unit", "month"), ("productId", "not-a-uuid"), ("from", "2026/10/20")],
+)
+def test_invalid_field_returns_invalid_input(llm, field, value) -> None:
+    response = client.post("/ai/v1/insights", json={**REQUEST, field: value})
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "INVALID_INPUT"
+    fields = response.json()["error"]["details"]["fields"]
+    assert [f["field"] for f in fields] == [field]
+
+
+def test_insight_fields_start_with_conclusion() -> None:
+    # ROC-92: 대시보드 시안 순서대로 한 줄 결론(conclusion)이 맨 앞인 8개 항목이다.
+    assert list(Insight.model_fields) == [
+        "conclusion",
+        "summary",
+        "evidence",
+        "target",
+        "improve",
+        "limit",
+        "risk",
+        "next",
+    ]
+
+
+def test_insight_schema_accepts_eight_fields_with_next_list() -> None:
+    insight = Insight.model_validate_json(json.dumps(INSIGHT))
+
+    assert insight.model_dump() == INSIGHT
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        {k: v for k, v in INSIGHT.items() if k != "conclusion"},
+        {**INSIGHT, "next": "추가 검증 사항을 문자열 하나로 씀"},
+        {**INSIGHT, "next": []},
+    ],
+    ids=["no-conclusion", "next-not-list", "next-empty"],
+)
+def test_insight_schema_rejects_missing_conclusion_or_bad_next(reply) -> None:
+    # ROC-92: conclusion이 없거나 next가 1개 이상의 목록이 아니면 스키마에 맞지 않는다.
+    with pytest.raises(ValidationError):
+        Insight.model_validate_json(json.dumps(reply))
