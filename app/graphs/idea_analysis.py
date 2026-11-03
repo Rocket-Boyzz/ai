@@ -22,8 +22,6 @@ from app.jobs import JobFailed
 
 logger = logging.getLogger(__name__)
 
-# 결정 모델 응답이 예상한 모양이 아닐 때 분류 코드에서 나는 오류(답 없음, 필드 없음, 신뢰도가 숫자 아님)
-RESPONSE_ERRORS = (KeyError, AttributeError, TypeError, ValueError)
 # 기존 상품 정답 라벨. 이름이 비슷한 상품을 분류 예시로 넘긴다(ROC-162와 같은 방식).
 LABELED_EXAMPLES = load_labeled_examples()
 
@@ -80,12 +78,8 @@ async def classify(state: IdeaAnalysisState) -> dict:
             LABELED_EXAMPLES,
         )
     except DecisionUnavailable:
-        raise JobFailed(
-            "AI_UNAVAILABLE", "AI 응답 오류로 카테고리를 분류하지 못했습니다.", {}
-        ) from None
-    except RESPONSE_ERRORS as exc:
-        # 응답 원문이 오류 메시지에 섞일 수 있어 종류만 남긴다.
-        logger.warning("결정 모델 응답 형식 오류 error=%s", type(exc).__name__)
+        # 키·권한 오류, 3번 실패, 응답 형식 오류는 모두 DecisionUnavailable로만 올라온다(ROC-162).
+        # 그 밖의 예외(코드 버그)는 가리지 않고 올려 INTERNAL_ERROR로 끝낸다.
         raise JobFailed(
             "AI_UNAVAILABLE", "AI 응답 오류로 카테고리를 분류하지 못했습니다.", {}
         ) from None

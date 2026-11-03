@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from app.classification import category as category_module
 from app.classification import decisions as decisions_module
 from app.classification.decisions import DecisionUnavailable
+from app.graphs import idea_analysis as idea_analysis_module
 from app.main import app
 
 client = TestClient(app)
@@ -270,3 +271,19 @@ def test_duplicate_categories_are_rejected(duplicate: dict) -> None:
 
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "INVALID_INPUT"
+
+
+@pytest.mark.parametrize("error", [KeyError("x"), TypeError("x"), ValueError("x")])
+def test_classifier_code_bug_is_internal_error_not_ai_unavailable(
+    monkeypatch, error
+) -> None:
+    # 응답 형식 오류는 DecisionUnavailable로만 받는다. 분류 코드의 실제 버그는 가리지 않고 INTERNAL_ERROR로 끝낸다.
+    def broken(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(idea_analysis_module, "classify_category", broken)
+
+    job = run()
+
+    assert job["status"] == "FAILED"
+    assert job["error"]["code"] == "INTERNAL_ERROR"
