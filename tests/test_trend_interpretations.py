@@ -247,7 +247,7 @@ def test_agent_gets_facts_not_raw_weekly_values(llm) -> None:
     assert "따르지 않는다" in user
     assert "식품 > 라면/면류 > 봉지라면" in user
     # facts는 필드 이름 대신 한국어 이름으로 넣는다(문장에 필드 이름이 섞이지 않게).
-    assert '"최근 4주 변화율(%)": 25.62' in user
+    assert '"최근 4주 추이": "상승"' in user
     assert "changePct" not in user
     assert "rankInGroup" not in user
     # 원래 주별·성별·연령 값은 넣지 않는다.
@@ -1390,3 +1390,49 @@ def test_caution_that_does_not_name_its_target_is_regenerated(llm) -> None:
     )
 
     assert run(REALISTIC)["result"]["attempts"] == 2
+
+
+# 시험 입력의 요소 이름. 프롬프트 예시가 실제 입력과 겹치면 LLM이 예시를 베낀다(실측).
+TEST_INPUT_TERMS = ("트러플", "짜장", "봉지라면", "닭가슴살", "냉동", "피자")
+
+
+def test_prompts_have_no_concrete_examples_from_test_inputs() -> None:
+    for term in TEST_INPUT_TERMS:
+        assert term not in SYSTEM_PROMPT
+        assert term not in trend_agent.USER_PROMPT.template
+
+
+def test_prompt_examples_use_placeholders_and_note_is_one_thing() -> None:
+    assert "○○" in SYSTEM_PROMPT
+    assert "한 가지만" in SYSTEM_PROMPT
+
+
+def test_agent_gets_only_the_facts_that_sentences_need(llm) -> None:
+    # 평균·최고 주·이전/최근 평균·변화율 같은 나열용 값은 넘기지 않는다(note가 값을 나열했다).
+    run(REALISTIC)
+
+    data = prompt_data(llm.calls[0]["user"])
+    for group in data["그룹"]:
+        for item in group["항목"]:
+            assert set(item["facts"]) <= {
+                "최근 4주 추이",
+                "관심이 적음",
+                "성별 클릭 비중(%)",
+                "비중이 큰 연령",
+                "그룹 안 평균 지수 순위",
+            }
+    first = data["그룹"][0]["항목"][0]["facts"]
+    assert set(first) == {
+        "최근 4주 추이",
+        "성별 클릭 비중(%)",
+        "비중이 큰 연령",
+        "그룹 안 평균 지수 순위",
+    }
+    text = llm.calls[0]["user"]
+    for label in (
+        "기간 평균 지수",
+        "이전 4주 평균",
+        "최근 4주 변화율",
+        "연령별 클릭 비중",
+    ):
+        assert label not in text

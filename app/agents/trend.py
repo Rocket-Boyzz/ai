@@ -39,23 +39,20 @@ USER_PROMPT = Template((PROMPT_DIR / "trend_user.md").read_text(encoding="utf-8"
 # 프롬프트가 쓰는 태그. 입력 값에 이 태그가 있으면 태그 밖으로 지시를 넣을 수 있다(ADR-017).
 PROMPT_TAG = re.compile(r"<\s*/?\s*(?:입력|자료)\s*>")
 
-# facts 필드의 한국어 이름. 순서도 이대로 넣는다.
+# 에이전트에 넘기는 facts 필드의 한국어 이름. 순서도 이대로 넣는다.
+# note가 쓰는 값(같은 그룹 안 순위, 성별 쏠림, 비중이 큰 연령)과 추이 방향·관심 적음 표시만 넘긴다.
+# 평균·최고 주·이전/최근 평균·값이 있는 주 수·변화율·연령별 전체 비중·항목별 월 검색 수는 넘기지 않는다.
+# 있으면 note가 값을 이것저것 나열했다(실측). 변화율은 서버가 trend 문장에 쓰고, 월 검색 수는 화면이 따로 보여 준다.
+# 검증의 허용 수치(validate)는 이 목록과 상관없이 facts 전체로 만든다.
 FACT_LABELS = {
-    "weeksWithData": "값이 있는 주 수",
-    "average": "기간 평균 지수",
     "direction": "최근 4주 추이",
-    "changePct": "최근 4주 변화율(%)",
-    "prevAvg": "이전 4주 평균 지수",
-    "lastAvg": "최근 4주 평균 지수",
-    "peakPeriod": "지수가 가장 높은 주",
-    "peakRatio": "가장 높은 주의 지수",
     "lowInterest": "관심이 적음",
     "genderShare": "성별 클릭 비중(%)",
-    "ageShare": "연령별 클릭 비중(%)",
     "ageTop": "비중이 큰 연령",
     "rankInGroup": "그룹 안 평균 지수 순위",
-    "monthlySearches": "월 검색 수(PC+모바일)",
 }
+# 조합 월 검색 수(종합 근거·유의할 점 코드)의 한국어 이름. 항목 facts에는 넣지 않는다.
+SEARCHES_LABEL = "월 검색 수(PC+모바일)"
 DIRECTION_LABELS = {
     "up": "상승",
     "down": "하락",
@@ -145,7 +142,7 @@ def labeled_evidence(evidence: dict) -> dict:
         EVIDENCE_LABELS["combinations"]: [
             {
                 "조합": strip_tags(combination["term"]),
-                FACT_LABELS["monthlySearches"]: combination["monthlySearches"],
+                SEARCHES_LABEL: combination["monthlySearches"],
             }
             for combination in evidence["combinations"]
         ],
@@ -168,7 +165,7 @@ def labeled_cautions(cautions: list[ServerCaution]) -> list[dict]:
             return [
                 {
                     "조합": strip_tags(term),
-                    FACT_LABELS["monthlySearches"]: searches,
+                    SEARCHES_LABEL: searches,
                 }
                 for term, searches in caution.searches
             ]
