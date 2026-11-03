@@ -1,0 +1,106 @@
+{
+  "oneLiner": "닭가슴살을 올린 냉동피자",
+  "category": {
+    "path": [
+      "식품",
+      "냉동/간편조리식품",
+      "피자"
+    ]
+  },
+  "period": {
+    "startDate": "2026-09-07",
+    "endDate": "2026-11-01",
+    "timeUnit": "week"
+  },
+  "groups": [
+    {
+      "scope": "elements",
+      "categoryName": "냉동/간편조리식품",
+      "items": [
+        {
+          "term": "닭",
+          "queriedTerm": "닭",
+          "type": "ingredient",
+          "status": "no_data"
+        },
+        {
+          "term": "닭가슴살",
+          "queriedTerm": "닭가슴살",
+          "type": "ingredient",
+          "status": "ok",
+          "weekly": [
+            {"period": "2026-09-07", "ratio": 0.92165},
+            {"period": "2026-09-14", "ratio": 0.92165},
+            {"period": "2026-09-21", "ratio": 0.46082},
+            {"period": "2026-09-28", "ratio": 0.92165},
+            {"period": "2026-10-05", "ratio": 3.68663},
+            {"period": "2026-10-19", "ratio": 0.92165}
+          ]
+        },
+        {
+          "term": "닭가슴살피자",
+          "queriedTerm": "닭가슴살피자",
+          "type": "ingredient",
+          "status": "ok",
+          "weekly": [
+            {"period": "2026-09-21", "ratio": 0.46082},
+            {"period": "2026-10-05", "ratio": 0.92165}
+          ]
+        },
+        {
+          "term": "피자",
+          "queriedTerm": "피자",
+          "type": "product",
+          "status": "ok",
+          "weekly": [
+            {"period": "2026-09-07", "ratio": 83.41013},
+            {"period": "2026-09-14", "ratio": 100},
+            {"period": "2026-09-21", "ratio": 78.80184},
+            {"period": "2026-09-28", "ratio": 77.88018},
+            {"period": "2026-10-05", "ratio": 92.62672},
+            {"period": "2026-10-12", "ratio": 85.25345},
+            {"period": "2026-10-19", "ratio": 88.01843},
+            {"period": "2026-10-26", "ratio": 76.95852}
+          ]
+        }
+      ]
+    }
+  ],
+  "searchVolume": [
+    {
+      "term": "닭가슴살",
+      "kind": "element",
+      "status": "ok",
+      "monthlyPc": 36400,
+      "monthlyMobile": 115600
+    },
+    {
+      "term": "닭가슴살피자",
+      "kind": "element",
+      "status": "ok",
+      "monthlyPc": 20,
+      "monthlyMobile": 70
+    },
+    {
+      "term": "피자",
+      "kind": "element",
+      "status": "ok",
+      "monthlyPc": 10100,
+      "monthlyMobile": 102300
+    },
+    {
+      "term": "바베큐피자",
+      "kind": "combination",
+      "status": "ok",
+      "monthlyPc": "< 10",
+      "monthlyMobile": "< 10"
+    },
+    {
+      "term": "매운피자",
+      "kind": "combination",
+      "status": "ok",
+      "monthlyPc": 10,
+      "monthlyMobile": 140
+    }
+  ]
+}

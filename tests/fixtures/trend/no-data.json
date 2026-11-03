@@ -1,0 +1,47 @@
+{
+  "oneLiner": "매콤한 치즈맛 냉동피자",
+  "category": {
+    "path": [
+      "식품",
+      "냉동/간편조리식품",
+      "피자"
+    ]
+  },
+  "period": {
+    "startDate": "2026-09-07",
+    "endDate": "2026-11-01",
+    "timeUnit": "week"
+  },
+  "groups": [
+    {
+      "scope": "elements",
+      "categoryName": "식품",
+      "items": [
+        {
+          "term": "치즈맛",
+          "queriedTerm": "치즈맛",
+          "type": "flavor",
+          "status": "no_data"
+        },
+        {
+          "term": "매콤한",
+          "queriedTerm": "매콤한",
+          "type": "flavor",
+          "status": "no_data"
+        }
+      ]
+    }
+  ],
+  "searchVolume": [
+    {
+      "term": "치즈맛",
+      "kind": "element",
+      "status": "no_data"
+    },
+    {
+      "term": "매콤한",
+      "kind": "element",
+      "status": "no_data"
+    }
+  ]
+}
