@@ -1,0 +1,111 @@
+"""트렌드 해석(AI 작업 2) 요청 스키마. 1차 분석 흐름 ADR 초안(2026-11-03) 4절 "요청"을 따른다.
+
+백엔드가 네이버 쇼핑인사이트·검색광고 응답으로 만든다. 원값(ratio, 검색 수)은 고치지 않고 그대로 받는다.
+"""
+
+from datetime import date
+from typing import Annotated, Literal
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictFloat,
+    StrictInt,
+    field_validator,
+    model_validator,
+)
+
+# 검색광고는 월 검색 수가 적으면 숫자 대신 이 문자열을 준다. 그대로 받는다.
+UNDER_TEN = "< 10"
+
+# 숫자 자리에 문자열("175")이 오면 바꾸지 않고 400으로 거절한다.
+Ratio = Annotated[StrictInt | StrictFloat, Field(ge=0)]
+MonthlyCount = Annotated[StrictInt, Field(ge=0)] | Literal["< 10"]
+ItemStatus = Literal["ok", "no_data", "failed"]
+
+
+class CamelModel(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+
+class Category(CamelModel):
+    path: list[str] = Field(min_length=1)
+
+
+class Period(CamelModel):
+    start_date: date = Field(alias="startDate")
+    end_date: date = Field(alias="endDate")
+    # 추이 계산(앞 4주·뒤 4주)이 주 단위를 전제로 하므로 주 단위만 받는다.
+    time_unit: Literal["week"] = Field(alias="timeUnit")
+
+
+class WeeklyPoint(CamelModel):
+    period: date
+    ratio: Ratio
+
+
+class GenderPoint(CamelModel):
+    period: date
+    group: Literal["f", "m"]
+    ratio: Ratio
+
+
+class AgePoint(CamelModel):
+    period: date
+    # 네이버 연령 6구간. 60은 60대 이상이다.
+    group: Literal["10", "20", "30", "40", "50", "60"]
+    ratio: Ratio
+
+
+class TrendItem(CamelModel):
+    term: str = Field(min_length=1)
+    queried_term: str = Field(alias="queriedTerm", min_length=1)
+    type: Literal["product", "ingredient", "flavor", "form", "unknown"]
+    status: ItemStatus
+    error_code: Literal["TIMEOUT", "AUTH", "RATE_LIMITED", "HTTP_ERROR"] | None = Field(
+        default=None, alias="errorCode"
+    )
+    # 값이 없는 주는 목록에서 빠진다. 0으로 채워 보내지 않는다.
+    weekly: list[WeeklyPoint] = []
+    gender: list[GenderPoint] = []
+    age: list[AgePoint] = []
+
+    @model_validator(mode="after")
+    def ok_has_weekly(self) -> "TrendItem":
+        # ok는 값 있는 주가 1주 이상이라는 뜻이다(ADR 초안 3절).
+        if self.status == "ok" and not self.weekly:
+            raise ValueError("status가 ok이면 weekly 값이 1개 이상 있어야 합니다.")
+        return self
+
+
+class TrendGroup(CamelModel):
+    """같은 쇼핑인사이트 요청으로 조회한 항목 묶음. 지수는 이 그룹 안에서만 비교할 수 있다."""
+
+    scope: Literal["elements", "product"]
+    category_name: str = Field(alias="categoryName", min_length=1)
+    items: list[TrendItem] = Field(min_length=1)
+
+
+class SearchVolume(CamelModel):
+    term: str = Field(min_length=1)
+    kind: Literal["element", "combination"]
+    status: ItemStatus
+    # 조회에 실패했거나 값이 없으면 비어 있다.
+    monthly_pc: MonthlyCount | None = Field(default=None, alias="monthlyPc")
+    monthly_mobile: MonthlyCount | None = Field(default=None, alias="monthlyMobile")
+
+
+class TrendRequest(CamelModel):
+    one_liner: str = Field(alias="oneLiner")
+    category: Category
+    period: Period
+    groups: list[TrendGroup] = Field(min_length=1)
+    search_volume: list[SearchVolume] = Field(default=[], alias="searchVolume")
+
+    @field_validator("one_liner")
+    @classmethod
+    def one_liner_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("한 줄 소개가 비어 있습니다.")
+        return value
