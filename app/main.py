@@ -10,8 +10,10 @@ from starlette.exceptions import HTTPException
 
 from app.graphs.insight import insight_graph
 from app.graphs.ping import ping_graph
+from app.graphs.trend import trend_graph
 from app.jobs import jobs, start_job
 from app.metrics import metrics_response, record_http_metrics
+from app.trends.schemas import TrendRequest
 
 app = FastAPI(title="내일의 장 AI 서버")
 app.middleware("http")(record_http_metrics)
@@ -105,6 +107,18 @@ async def create_insight(
         "unit": body.unit,
     }
     return start_job(background_tasks, "insight", insight_graph, graph_input)
+
+
+@app.post("/ai/v1/trend-interpretations", status_code=202, response_model=None)
+async def create_trend_interpretation(
+    body: TrendRequest, request: Request, background_tasks: BackgroundTasks
+) -> dict | JSONResponse:
+    """AI 작업 2: 백엔드가 조회한 네이버 값으로 서버 계산과 해석 문장을 만든다(ROC-88)."""
+    if body.period.start_date > body.period.end_date:
+        return error_response(request, 400, *INVALID_RANGE)
+    return start_job(
+        background_tasks, "trend_interpretation", trend_graph, {"request": body}
+    )
 
 
 @app.get("/ai/v1/jobs/{job_id}", response_model=None)
