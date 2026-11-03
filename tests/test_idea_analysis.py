@@ -22,6 +22,7 @@ from app.classification.prompts import PROMPT_VERSION
 from app.graphs import idea_analysis as idea_analysis_module
 from app.graphs.idea_analysis import idea_analysis_graph
 from app.main import app
+from tests.llm_errors import CONFIG_ERRORS
 
 client = TestClient(app)
 
@@ -100,13 +101,15 @@ def no_sleep(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def llm(monkeypatch) -> SimpleNamespace:
-    """요소 분해 LLM 대신 ELEMENTS_REPLY를 돌려준다. before_reply가 있으면 응답 전에 부른다."""
-    fake = SimpleNamespace(calls=0, before_reply=None)
+    """요소 분해 LLM 대신 ELEMENTS_REPLY를 돌려준다. before_reply가 있으면 응답 전에 부르고, error가 있으면 올린다."""
+    fake = SimpleNamespace(calls=0, before_reply=None, error=None)
 
     async def fake_complete_json(model: str, system_prompt: str, user_prompt: str):
         fake.calls += 1
         if fake.before_reply:
             await fake.before_reply()
+        if fake.error:
+            raise fake.error
         return json.dumps(ELEMENTS_REPLY)
 
     monkeypatch.setattr(elements_module, "complete_json", fake_complete_json)
@@ -404,6 +407,20 @@ def test_duplicate_categories_are_rejected(duplicate: dict) -> None:
 
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "INVALID_INPUT"
+
+
+def test_element_config_error_fails_job_even_if_classified(decisions, llm) -> None:
+    # 분류는 성공해도 요소 분해 LLM이 설정 오류(401 등)면 작업 전체를 AI_UNAVAILABLE로 끝낸다(사용자 결정).
+    decisions("50013941", 0.93)
+    llm.error = CONFIG_ERRORS["auth"]()
+
+    job = run()
+
+    assert job["status"] == "FAILED"
+    assert job["error"]["code"] == "AI_UNAVAILABLE"
+    assert job["error"]["details"] == {"attempts": 1}
+    assert llm.calls == 1
+    assert "result" not in job
 
 
 @pytest.mark.parametrize("error", [KeyError("x"), TypeError("x"), ValueError("x")])

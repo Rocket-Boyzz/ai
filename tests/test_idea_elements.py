@@ -23,6 +23,8 @@ from app.agents.elements import (
     parse_elements,
 )
 from app.graphs.idea_analysis import split_elements
+from app.jobs import JobFailed
+from tests.llm_errors import CONFIG_ERRORS, TRANSIENT_ERRORS
 
 ONE_LINER = "트러플 향을 더한 짜장 봉지라면"
 REPLY = {
@@ -381,6 +383,42 @@ def test_three_failures_fall_back_to_words(llm) -> None:
         "combinations": [],
         "attempts": 3,
     }
+
+
+@pytest.mark.parametrize("kind", CONFIG_ERRORS)
+def test_config_error_fails_job_without_retry(llm, kind) -> None:
+    # 사용자 결정(2026-11-03): 키·권한·잘못된 요청(400·401·403·404)은 다시 해도 같으므로
+    # 다시 시도하지 않고 작업을 AI_UNAVAILABLE로 끝낸다. 대체 낱말로 숨기면 설정 오류를 알아차리지 못한다.
+    llm.replies.append(CONFIG_ERRORS[kind]())
+
+    with pytest.raises(JobFailed) as failed:
+        split()
+
+    assert len(llm.calls) == 1
+    assert failed.value.code == "AI_UNAVAILABLE"
+    assert failed.value.details == {"attempts": 1}
+
+
+def test_config_error_after_transient_error_counts_attempts(llm) -> None:
+    llm.replies += [TRANSIENT_ERRORS["timeout"](), CONFIG_ERRORS["auth"]()]
+
+    with pytest.raises(JobFailed) as failed:
+        split()
+
+    assert len(llm.calls) == 2
+    assert failed.value.details == {"attempts": 2}
+
+
+@pytest.mark.parametrize("kind", TRANSIENT_ERRORS)
+def test_transient_errors_retry_then_fall_back(llm, kind) -> None:
+    llm.replies += [TRANSIENT_ERRORS[kind]() for _ in range(3)]
+
+    result = split()
+
+    assert len(llm.calls) == 3
+    assert result["elementSource"] == "fallback"
+    # 사용자 결정: 대체 낱말은 종류를 모르니 조합을 만들지 않는다.
+    assert result["combinations"] == []
 
 
 def test_no_fallback_word_still_completes_with_empty_elements(llm, caplog) -> None:

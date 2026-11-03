@@ -1,8 +1,9 @@
 """1차 분석 AI 작업 1 그래프. 카테고리 분류(ROC-86)와 요소 분해(ROC-87)를 병렬로 실행한다.
 
 맞는 카테고리가 없으면 CATEGORY_UNMAPPED, 결정 모델을 쓸 수 없으면 AI_UNAVAILABLE로 작업을 끝낸다.
-요소 분해는 작업을 실패시키지 않는다. 3번 모두 쓸 요소가 없으면 소개의 낱말로 대신한다.
-분류가 실패하면 요소 분해 결과와 상관없이 작업이 실패한다.
+요소 분해는 일시 오류(시간 초과·429·5xx·연결)나 쓸 요소가 없으면 다시 만들고, 3번 모두 안 되면 소개의 낱말로 대신한다.
+요소 분해 LLM 설정 오류(400·401·403·404)는 다시 시도하지 않고 AI_UNAVAILABLE로 작업을 끝낸다.
+분류나 요소 분해 중 하나라도 실패하면 다른 쪽 결과와 상관없이 작업이 실패한다.
 """
 
 import asyncio
@@ -31,6 +32,7 @@ from app.classification.category import (
 from app.classification.decisions import DecisionUnavailable, decision_model
 from app.classification.prompts import PROMPT_VERSION
 from app.jobs import JobFailed
+from app.llm import is_config_error
 
 logger = logging.getLogger(__name__)
 
@@ -141,7 +143,7 @@ def element_result(elements: list[dict], source: str, attempts: int) -> dict:
 
 async def split_elements(state: IdeaAnalysisState) -> dict:
     """요소를 만들고 서버 검사를 통과한 것만 남긴다. 남은 게 없으면 다시 만들고, 3번 모두 없으면 낱말로 대신한다.
-    쓸 낱말도 없으면 요소 없이(elements: []) 끝낸다. 작업은 실패시키지 않는다.
+    쓸 낱말도 없으면 요소 없이(elements: []) 끝낸다. LLM 설정 오류일 때만 작업을 실패시킨다(JobFailed).
 
     로그에는 횟수·개수·오류 종류만 남긴다. 한 줄 소개와 LLM 응답 원문은 남기지 않는다.
     """
@@ -153,7 +155,21 @@ async def split_elements(state: IdeaAnalysisState) -> dict:
             logger.warning("요소 출력 형식 오류 attempt=%d %s", attempt, exc)
             continue
         except OpenAIError as exc:
-            # LiteLLM 오류(시간 초과·한도·응답 오류)는 모두 openai 예외를 이어받는다. 이것도 다시 만든다.
+            # LiteLLM 오류는 모두 openai 예외를 이어받는다. 메시지에 키 일부·요청 원문이 섞일 수 있어 종류만 남긴다.
+            # 설정 오류(400·401·403·404)는 다시 해도 같으므로 바로 작업을 끝낸다. 대체 낱말로 숨기면
+            # 설정이 틀려도 아무도 알아차리지 못한다(2026-11-03 사용자 결정). 분류가 성공했어도 작업 전체가 실패한다.
+            if is_config_error(exc):
+                logger.warning(
+                    "요소 LLM 설정 오류, 다시 시도하지 않음 attempt=%d error=%s",
+                    attempt,
+                    type(exc).__name__,
+                )
+                raise JobFailed(
+                    "AI_UNAVAILABLE",
+                    "AI 호출 오류로 한 줄 소개를 요소로 나누지 못했습니다.",
+                    {"attempts": attempt},
+                ) from None
+            # 시간 초과·429·5xx·연결 오류는 다시 만든다.
             logger.warning(
                 "요소 LLM 호출 실패 attempt=%d error=%s", attempt, type(exc).__name__
             )
