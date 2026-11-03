@@ -1,7 +1,10 @@
-"""트렌드 해석 에이전트(ROC-88). 서버 계산값만 받아 ok 항목별 해석과 종합 문단을 JSON 객체 하나로 쓴다. 도구는 주지 않는다.
+"""트렌드 해석 에이전트(ROC-88). 서버 계산값만 받아 고정 틀(headline·signals·cautions·nextChecks·notes)의 문장을 JSON 객체 하나로 쓴다.
+도구는 주지 않는다.
 
 원래 주별·성별·연령 수치 목록은 넣지 않는다. 에이전트가 수치를 계산하지 않게 하기 위해서다(ai-agent-rules, AIR-013).
 facts는 필드 이름 대신 한국어 이름으로 넣는다. 영어 필드 이름을 주면 문장에 그대로 섞여 나왔다(gpt-5-mini 실측).
+출력은 구조화 출력(JSON 스키마, strict)이다. 스키마는 요청마다 만든다: cautions[].code는 이번에 서버가 고른 코드와 EXTRA만,
+notes[].id는 ok 항목에 서버가 붙인 번호만 허용한다. 개수와 짝은 서버 검증(validate.py)이 다시 본다.
 """
 
 import json
@@ -11,12 +14,14 @@ from pathlib import Path
 from string import Template
 
 from app import settings
-from app.llm import complete_json
+from app.llm import complete_json, json_schema_format
+from app.trends.cautions import EXTRA, ServerCaution, needs_extra
 from app.trends.facts import MIN_ITEMS_FOR_RANK, ItemFacts
 from app.trends.schemas import TrendRequest
 from app.trends.validate import BANNED_PHRASES, OVERVIEW_BANNED_PHRASES
 
 PROMPT_DIR = Path(__file__).resolve().parent.parent / "prompts"
+SCHEMA_NAME = "trend_interpretation"
 
 
 def quoted(phrases: tuple[str, ...]) -> str:
@@ -68,6 +73,9 @@ EVIDENCE_LABELS = {
     "lowInterest": "관심이 적은 요소",
     "combinations": "조합 월 검색 수",
 }
+# EXTRA 개수 안내(서버 코드가 없으면 1개 필수)
+EXTRA_REQUIRED = "정확히 1개"
+EXTRA_OPTIONAL = "0개 또는 1개"
 
 
 def strip_tags(text: str) -> str:
@@ -78,19 +86,6 @@ def strip_tags(text: str) -> str:
         if stripped == text:
             return text
         text = stripped
-
-
-def prompt_key(item: ItemFacts) -> tuple[str, str, str]:
-    """프롬프트와 LLM 응답에서 항목을 가리키는 키 (groupScope, categoryName, term).
-
-    같은 term이 다른 그룹에 있을 수 있고, product 그룹은 분야별로 여러 개일 수 있어 분야까지 쓴다.
-    categoryName은 프롬프트의 그룹 `분야` 값(태그를 지운 값)이다.
-    """
-    return (
-        item.group_scope,
-        strip_tags(item.category_name),
-        strip_tags(item.term),
-    )
 
 
 def labeled_facts(facts: dict) -> dict:
@@ -104,10 +99,10 @@ def labeled_facts(facts: dict) -> dict:
     return labeled
 
 
-def build_agent_input(items: list[ItemFacts]) -> list[dict]:
-    """그룹별로 ok 항목의 facts와, 따로 안내할 항목(값 없음·조회 실패)의 이름·상태만 묶는다."""
+def build_agent_input(items: list[ItemFacts], ids: dict[int, str]) -> list[dict]:
+    """그룹별로 ok 항목의 id·facts와, 따로 안내할 항목(값 없음·조회 실패)의 이름·상태만 묶는다."""
     groups: dict[tuple[str, str], dict] = {}
-    for item in items:
+    for index, item in enumerate(items):
         group = groups.setdefault(
             (item.group_scope, item.category_name),
             {
@@ -123,7 +118,9 @@ def build_agent_input(items: list[ItemFacts]) -> list[dict]:
                 {"term": term, "상태": STATUS_LABELS[item.status]}
             )
         else:
-            group["항목"].append({"term": term, "facts": labeled_facts(item.facts)})
+            group["항목"].append(
+                {"id": ids[index], "term": term, "facts": labeled_facts(item.facts)}
+            )
     for group in groups.values():
         if len(group["항목"]) < MIN_ITEMS_FOR_RANK:
             group["비교"] = SINGLE_ITEM_NOTE
@@ -155,10 +152,44 @@ def labeled_evidence(evidence: dict) -> dict:
     }
 
 
+def labeled_cautions(cautions: list[ServerCaution]) -> list[dict]:
+    """서버가 고른 유의할 점 코드와 해당 요소. LLM은 코드마다 문장 하나를 쓴다."""
+
+    def targets(caution: ServerCaution) -> list:
+        if caution.pairs:
+            return [
+                {
+                    "원래 카테고리": strip_tags(requested),
+                    "조회한 분야": strip_tags(queried),
+                }
+                for requested, queried in caution.pairs
+            ]
+        if caution.searches:
+            return [
+                {
+                    "조합": strip_tags(term),
+                    FACT_LABELS["monthlySearches"]: searches,
+                }
+                for term, searches in caution.searches
+            ]
+        return [strip_tags(term) for term in caution.terms]
+
+    return [{"code": c.code, "이름": c.label, "대상": targets(c)} for c in cautions]
+
+
 def build_user_prompt(
-    request: TrendRequest, items: list[ItemFacts], evidence: dict
+    request: TrendRequest,
+    items: list[ItemFacts],
+    evidence: dict,
+    ids: dict[int, str],
+    cautions: list[ServerCaution],
 ) -> str:
-    data = {"그룹": build_agent_input(items), "종합 근거": labeled_evidence(evidence)}
+    data = {
+        "그룹": build_agent_input(items, ids),
+        "종합 근거": labeled_evidence(evidence),
+        "유의할 점 코드": labeled_cautions(cautions),
+        "EXTRA 개수": EXTRA_REQUIRED if needs_extra(cautions) else EXTRA_OPTIONAL,
+    }
     return USER_PROMPT.substitute(
         one_liner=strip_tags(request.one_liner),
         category=" > ".join(strip_tags(name) for name in request.category.path),
@@ -168,13 +199,64 @@ def build_user_prompt(
     )
 
 
+def object_schema(properties: dict) -> dict:
+    """strict 구조화 출력 규칙: 모든 속성이 required이고 additionalProperties는 false다."""
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": list(properties),
+        "additionalProperties": False,
+    }
+
+
+def build_response_schema(ids: list[str], codes: list[str]) -> dict:
+    """요청마다 만드는 출력 스키마. code는 이번에 고른 코드와 EXTRA만, id는 ok 항목 번호만 허용한다.
+
+    개수(signals 1~3 등)는 공급사 strict 모드가 지원하는 범위가 모델마다 달라 스키마에 넣지 않고 서버 검증이 본다.
+    """
+    sentences = {"type": "array", "items": {"type": "string"}}
+    return object_schema(
+        {
+            "headline": {"type": "string"},
+            "signals": sentences,
+            "cautions": {
+                "type": "array",
+                "items": object_schema(
+                    {
+                        "code": {"type": "string", "enum": [*codes, EXTRA]},
+                        "text": {"type": "string"},
+                    }
+                ),
+            },
+            "nextChecks": sentences,
+            "notes": {
+                "type": "array",
+                "items": object_schema(
+                    {
+                        "id": {"type": "string", "enum": ids},
+                        "text": {"type": "string"},
+                    }
+                ),
+            },
+        }
+    )
+
+
 async def request_interpretation(
-    request: TrendRequest, items: list[ItemFacts], evidence: dict
+    request: TrendRequest,
+    items: list[ItemFacts],
+    evidence: dict,
+    ids: dict[int, str],
+    cautions: list[ServerCaution],
 ) -> str:
     """LLM을 한 번 불러 응답 본문(JSON 문자열)을 돌려준다. 검사는 그래프가 한다."""
+    schema = build_response_schema(
+        list(ids.values()), [caution.code for caution in cautions]
+    )
     content = await complete_json(
         settings.TREND_MODEL,
         SYSTEM_PROMPT,
-        build_user_prompt(request, items, evidence),
+        build_user_prompt(request, items, evidence, ids, cautions),
+        response_format=json_schema_format(SCHEMA_NAME, schema),
     )
     return content or ""

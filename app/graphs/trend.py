@@ -1,9 +1,11 @@
-"""트렌드 해석 그래프(AI 작업 2, ROC-88). 서버 계산 → 해석 문장(LLM, 검사·재시도) → 결과 조립 순서로 실행한다.
+"""트렌드 해석 그래프(AI 작업 2, ROC-88). 서버 계산 → 유의할 점 코드 → 해석 문장(LLM, 검사·재시도) → 결과 조립 순서로 실행한다.
 
 규칙은 1차 분석 흐름 ADR 초안(2026-11-03) 4절을 따른다.
-- ok 항목이 하나도 없으면(모두 조회 실패 등) LLM을 부르지 않고 고정 문장으로 끝낸다.
-- 해석이 검사(validate.py)에 실패하면 문장만 다시 만든다(최초 포함 3번).
-  3번 모두 실패하면 작업을 실패시키지 않고 서버 문장 틀로 채운다(summarySource: template).
+- 결과 틀은 고정이다. 서버가 trend·caution·limits와 유의할 점 코드·label을 쓰고, LLM은 headline·signals·
+  유의할 점 문장(cautions[].text)·nextChecks·항목 note만 채운다(구조화 출력).
+- ok 항목이 하나도 없으면(모두 조회 실패 등) LLM을 부르지 않고 고정 문장과 틀로 끝낸다.
+- 해석이 검사(validate.py)에 실패하면 LLM 칸만 다시 만든다(최초 포함 3번).
+  3번 모두 실패하면 작업을 실패시키지 않고 서버 문장 틀로 같은 칸을 채운다(textSource: template).
 - LLM 호출 오류는 종류로 나눈다.
   - 키 오류(401·403)·잘못된 요청(400·404, 모델 이름 오류 등): 다시 해도 안 되는 설정 문제라 다시 시도하지 않고
     작업을 FAILED(AI_UNAVAILABLE)로 끝낸다. 틀 문장으로 숨기면 설정이 틀려도 아무도 알아차리지 못한다.
@@ -20,8 +22,15 @@ import litellm
 import openai
 from langgraph.graph import END, START, StateGraph
 
-from app.agents.trend import prompt_key, request_interpretation, strip_tags
+from app.agents.trend import request_interpretation, strip_tags
 from app.jobs import JobFailed
+from app.trends.cautions import (
+    CAUTION_LABELS,
+    EXTRA,
+    ServerCaution,
+    assign_ids,
+    server_cautions,
+)
 from app.trends.facts import (
     ItemFacts,
     build_facts,
@@ -35,12 +44,12 @@ from app.trends.sentences import (
     LIMITS,
     SOURCE,
     category_notice,
-    fixed_summary,
-    no_result_overview,
-    template_overview,
-    template_summary,
+    fixed_trend,
+    item_caution,
+    template_texts,
+    trend_sentence,
 )
-from app.trends.validate import ItemRule, validate_reply
+from app.trends.validate import ItemRule, ReplyRules, validate_reply
 
 logger = logging.getLogger(__name__)
 
@@ -73,13 +82,14 @@ class TrendOutput(TypedDict):
     """작업 결과(result). 필드와 순서는 ADR 초안 4절 "결과"를 따른다.
 
     groups는 ADR 결과 예시에 없던 필드다. 그룹(분야)마다 실제 조회한 분야와, 상위 카테고리로 올라갔을 때의
-    안내 문장(notice)을 담는다. interpretations[].groupScope로 연결한다.
+    안내 문장(notice)을 담는다. interpretations[].groupScope·categoryName으로 연결한다.
     """
 
     interpretations: list[dict]
     groups: list[dict]
     combinations: list[dict]
-    overview: str
+    overview: dict
+    textSource: str
     limits: list[str]
     source: list[str]
     period: dict
@@ -90,8 +100,10 @@ class TrendState(TrendOutput, total=False):
     request: TrendRequest
     items: list[ItemFacts]
     evidence: dict  # 종합 근거(facts.overview_evidence)
-    summaries: dict[int, str]  # items의 위치 → ok 항목 해석
-    summary_source: str
+    ids: dict[int, str]  # ok 항목 위치 → id(e1, p1 …)
+    cautions: list[ServerCaution]  # 서버가 고른 유의할 점 코드
+    # 칸마다 쓴 문장. headline, signals, cautions(코드 → 문장), nextChecks, notes(항목 위치 → 문장)
+    texts: dict
 
 
 Node = Callable[[TrendState], Awaitable[dict]]
@@ -123,12 +135,19 @@ def logged(name: str, node: Node) -> Node:
 async def compute_facts(state: TrendState) -> dict:
     request = state["request"]
     items = build_facts(request)
+    cautions = server_cautions(items, request)
     logger.info(
-        "서버 계산 items=%d ok=%d",
+        "서버 계산 items=%d ok=%d cautions=%s",
         len(items),
         sum(1 for item in items if item.facts is not None),
+        ",".join(c.code for c in cautions),
     )
-    return {"items": items, "evidence": overview_evidence(items, request)}
+    return {
+        "items": items,
+        "evidence": overview_evidence(items, request),
+        "ids": assign_ids(items),
+        "cautions": cautions,
+    }
 
 
 def has_ok_item(state: TrendState) -> str:
@@ -137,23 +156,21 @@ def has_ok_item(state: TrendState) -> str:
 
 async def skip_llm(state: TrendState) -> dict:
     return {
-        "summaries": {},
-        "summary_source": "template",
-        "overview": no_result_overview(state["items"]),
+        "texts": template_texts(state["items"], state["evidence"], state["cautions"]),
+        "textSource": "template",
         "attempts": 0,
     }
 
 
 async def interpret(state: TrendState) -> dict:
     request, items, evidence = state["request"], state["items"], state["evidence"]
-    ok_items = {index: i for index, i in enumerate(items) if i.facts is not None}
-    rules = [item_rule(item) for item in ok_items.values()]
-    # 종합 문단은 종합 근거만 인용한다(항목별 변화율·지수는 종합 근거에 없다).
-    overview_allowed = numbers_in(evidence)
-    directions = overview_directions(evidence)
+    ids, cautions = state["ids"], state["cautions"]
+    rules = reply_rules(items, ids, evidence, cautions)
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
-            reply = await request_interpretation(request, items, evidence)
+            reply = await request_interpretation(
+                request, items, evidence, ids, cautions
+            )
         except LLM_ERRORS as exc:
             # 메시지에 키 일부나 요청 원문이 섞일 수 있어 종류만 남긴다.
             # 그 밖의 예외는 코드 오류이므로 잡지 않는다(작업이 INTERNAL_ERROR로 FAILED가 된다).
@@ -172,16 +189,22 @@ async def interpret(state: TrendState) -> dict:
                 "트렌드 해석 LLM 오류 attempt=%d error=%s", attempt, type(exc).__name__
             )
             continue
-        validation = validate_reply(reply, rules, overview_allowed, directions)
+        validation = validate_reply(reply, rules)
         if validation.passed:
             logger.info("트렌드 해석 검사 통과 attempt=%d", attempt)
-            by_key = validation.summaries
+            output = validation.output
             return {
-                "summaries": {
-                    index: by_key[prompt_key(item)] for index, item in ok_items.items()
+                "texts": {
+                    "headline": output.headline,
+                    "signals": output.signals,
+                    "cautions": validation.cautions,
+                    "nextChecks": output.next_checks,
+                    "notes": {
+                        index: validation.notes[item_id]
+                        for index, item_id in ids.items()
+                    },
                 },
-                "summary_source": "llm",
-                "overview": validation.output.overview,
+                "textSource": "llm",
                 "attempts": attempt,
             }
         logger.warning(
@@ -192,19 +215,33 @@ async def interpret(state: TrendState) -> dict:
         )
     logger.warning("트렌드 해석 %d번 모두 실패, 서버 문장 틀로 대신함", MAX_ATTEMPTS)
     return {
-        "summaries": {
-            index: template_summary(item) for index, item in ok_items.items()
-        },
-        "summary_source": "template",
-        "overview": template_overview(evidence),
+        "texts": template_texts(items, evidence, cautions),
+        "textSource": "template",
         "attempts": MAX_ATTEMPTS,
     }
+
+
+def reply_rules(
+    items: list[ItemFacts],
+    ids: dict[int, str],
+    evidence: dict,
+    cautions: list[ServerCaution],
+) -> ReplyRules:
+    """응답 검사 기준. note는 그 항목의 서버 계산값만, 종합 칸은 종합 근거의 값만 인용할 수 있다."""
+    return ReplyRules(
+        items=tuple(item_rule(items[index], item_id) for index, item_id in ids.items()),
+        cautions=tuple(c.code for c in cautions),
+        # 종합 칸은 종합 근거만 인용한다(항목별 변화율·지수는 종합 근거에 없다).
+        overview_allowed=frozenset(numbers_in(evidence)),
+        overview_directions=overview_directions(evidence),
+        other_terms=frozenset(strip_tags(item.term) for item in items),
+    )
 
 
 def overview_directions(evidence: dict) -> dict[str, str]:
     """종합 근거의 term(프롬프트에 넣은 태그 지운 이름) → 추이 방향.
 
-    같은 이름이 두 그룹에서 다른 방향이면 종합 문단에서 어느 쪽인지 알 수 없으므로 검사하지 않는다.
+    같은 이름이 두 그룹에서 다른 방향이면 종합 칸에서 어느 쪽인지 알 수 없으므로 검사하지 않는다.
     """
     directions: dict[str, str] = {}
     conflicts = set()
@@ -221,19 +258,17 @@ def is_config_error(exc: Exception) -> bool:
     )
 
 
-def item_rule(item: ItemFacts) -> ItemRule:
-    """항목 해석의 검사 기준. 수치는 그 항목의 서버 계산값(월 검색 수 합계 포함)만 허용한다."""
-    scope, category, term = prompt_key(item)
+def item_rule(item: ItemFacts, item_id: str) -> ItemRule:
+    """항목 note의 검사 기준. 수치는 그 항목의 서버 계산값(월 검색 수 합계 포함)만 허용한다."""
     facts = item.facts
+    requested = item.requested_category_name
     return ItemRule(
-        scope,
-        term,
+        item_id,
+        strip_tags(item.term),
         facts["direction"],
         frozenset(numbers_in(facts)),
-        low_interest=facts["lowInterest"],
         comparable=facts["rankInGroup"] is not None,
-        requested_category=item.requested_category_name,
-        category_name=category,
+        requested_category=strip_tags(requested) if requested else None,
     )
 
 
@@ -257,7 +292,7 @@ def numbers_in(value: object) -> set[Decimal]:
 
 
 async def assemble(state: TrendState) -> dict:
-    request = state["request"]
+    request, texts = state["request"], state["texts"]
     interpretations = [
         {
             "term": item.term,
@@ -266,12 +301,12 @@ async def assemble(state: TrendState) -> dict:
             "categoryName": item.category_name,
             "status": item.status,
             "facts": item.facts,
-            "summary": state["summaries"][index]
+            # trend·caution은 서버가 쓴다. no_data·failed는 고정 문장을 trend에 쓰고 note·caution은 null이다.
+            "trend": trend_sentence(item)
             if item.facts is not None
-            else fixed_summary(item.status),
-            "summarySource": state["summary_source"]
-            if item.facts is not None
-            else "fixed",
+            else fixed_trend(item.status),
+            "note": texts["notes"][index] if item.facts is not None else None,
+            "caution": item_caution(item),
         }
         for index, item in enumerate(state["items"])
     ]
@@ -295,9 +330,30 @@ async def assemble(state: TrendState) -> dict:
         "interpretations": interpretations,
         "groups": groups,
         "combinations": combinations,
+        "overview": overview_result(state["cautions"], texts),
         "limits": list(LIMITS),
         "source": list(SOURCE),
         "period": request.period.model_dump(mode="json", by_alias=True),
+    }
+
+
+def overview_result(cautions: list[ServerCaution], texts: dict) -> dict:
+    """종합 칸. 유의할 점은 서버 코드 순서(표) 뒤에 EXTRA를 붙이고, label은 서버가 코드로 붙인다."""
+    codes = [c.code for c in cautions]
+    if EXTRA in texts["cautions"]:
+        codes.append(EXTRA)
+    return {
+        "headline": texts["headline"],
+        "signals": list(texts["signals"]),
+        "cautions": [
+            {
+                "code": code,
+                "label": CAUTION_LABELS[code],
+                "text": texts["cautions"][code],
+            }
+            for code in codes
+        ],
+        "nextChecks": list(texts["nextChecks"]),
     }
 
 
