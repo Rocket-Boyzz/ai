@@ -7,6 +7,7 @@ Decisions API와 LLM은 부르지 않는다. 가짜 결정 클라이언트와 �
 import asyncio
 import json
 import threading
+import time
 from types import SimpleNamespace
 
 import httpx
@@ -233,7 +234,9 @@ def test_graph_starts_both_nodes_from_start() -> None:
     edges = {(e.source, e.target) for e in idea_analysis_graph.get_graph().edges}
 
     assert {("__start__", "classify"), ("__start__", "split_elements")} <= edges
-    assert {("classify", "__end__"), ("split_elements", "__end__")} <= edges
+    # 두 노드가 모두 끝난 뒤 한 곳(finish)에서 실패 여부를 정한다.
+    assert {("classify", "finish"), ("split_elements", "finish")} <= edges
+    assert ("finish", "__end__") in edges
 
 
 def test_low_confidence_category_needs_confirmation(decisions) -> None:
@@ -421,6 +424,42 @@ def test_element_config_error_fails_job_even_if_classified(decisions, llm) -> No
     assert job["error"]["details"] == {"attempts": 1}
     assert llm.calls == 1
     assert "result" not in job
+
+
+@pytest.mark.parametrize("first", ["classify", "split_elements"])
+def test_both_failures_pick_ai_unavailable_regardless_of_order(
+    decisions, llm, first
+) -> None:
+    # 분류는 CATEGORY_UNMAPPED, 요소 분해는 설정 오류로 둘 다 실패한다. 어느 쪽이 먼저 끝나도
+    # AI_UNAVAILABLE(설정·호출 오류)이 CATEGORY_UNMAPPED보다 앞선다. 시스템 오류는 운영자가 알아야 하고,
+    # 그 상태의 분류 결과도 믿기 어렵다(2026-11-03 사용자 결정).
+    classify_done, elements_done = threading.Event(), threading.Event()
+    fake = decisions("CATEGORY_UNMAPPED", 0.9)
+    create = fake.create
+
+    def create_in_order(**request) -> dict:
+        if first == "split_elements":
+            elements_done.wait(5)
+            time.sleep(0.2)  # 요소 노드가 실패를 올릴 시간
+        reply = create(**request)
+        classify_done.set()
+        return reply
+
+    async def reply_in_order() -> None:
+        if first == "classify":
+            await asyncio.to_thread(classify_done.wait, 5)
+            await asyncio.sleep(0.2)  # 분류 노드가 실패를 올릴 시간
+        elements_done.set()
+
+    fake.create = create_in_order
+    llm.before_reply = reply_in_order
+    llm.error = CONFIG_ERRORS["auth"]()
+
+    job = run()
+
+    assert job["status"] == "FAILED"
+    assert job["error"]["code"] == "AI_UNAVAILABLE"
+    assert job["error"]["details"] == {"attempts": 1}
 
 
 @pytest.mark.parametrize("error", [KeyError("x"), TypeError("x"), ValueError("x")])

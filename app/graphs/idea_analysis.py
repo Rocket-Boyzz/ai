@@ -3,14 +3,16 @@
 맞는 카테고리가 없으면 CATEGORY_UNMAPPED, 결정 모델을 쓸 수 없으면 AI_UNAVAILABLE로 작업을 끝낸다.
 요소 분해는 일시 오류(시간 초과·429·5xx·연결)나 쓸 요소가 없으면 다시 만들고, 3번 모두 안 되면 소개의 낱말로 대신한다.
 요소 분해 LLM 설정 오류(400·401·403·404)는 다시 시도하지 않고 AI_UNAVAILABLE로 작업을 끝낸다.
-분류나 요소 분해 중 하나라도 실패하면 다른 쪽 결과와 상관없이 작업이 실패한다.
+분류나 요소 분해 중 하나라도 실패하면 다른 쪽 결과와 상관없이 작업이 실패한다. 두 노드가 모두 끝난 뒤
+finish 노드가 정해진 우선순위(AI_UNAVAILABLE > CATEGORY_UNMAPPED)로 오류 하나를 골라, 실행 순서와 상관없이 같은 코드가 나온다.
 """
 
 import asyncio
 import logging
+import operator
 import time
 from collections.abc import Awaitable, Callable
-from typing import TypedDict
+from typing import Annotated, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 from openai import OpenAIError
@@ -36,6 +38,11 @@ from app.llm import is_config_error
 
 logger = logging.getLogger(__name__)
 
+# 두 노드가 모두 실패했을 때 고를 오류 순서. 시스템 오류(설정·호출)는 운영자가 알아야 하고,
+# 그 상태의 분류 결과도 믿기 어려워 분류 결과(CATEGORY_UNMAPPED)보다 앞에 둔다(2026-11-03 사용자 결정).
+FAILURE_PRIORITY = ("AI_UNAVAILABLE", "CATEGORY_UNMAPPED")
+# 우선순위가 같으면 이 노드 순서로 고른다.
+NODE_ORDER = ("classify", "split_elements")
 # 기존 상품 정답 라벨. 이름이 비슷한 상품을 분류 예시로 넘긴다(ROC-162와 같은 방식).
 LABELED_EXAMPLES = load_labeled_examples()
 
@@ -50,6 +57,8 @@ class IdeaAnalysisState(TypedDict):
     keywords: list[str]
     combinations: list[str]
     attempts: int  # 요소 분해 LLM 호출 횟수
+    # 노드가 올린 JobFailed. 병렬 노드가 함께 쓰므로 합친다. 작업 결과에는 넣지 않는다.
+    failures: Annotated[list[dict], operator.add]
 
 
 # 작업 결과(result)에는 출력 항목만 담는다.
@@ -63,6 +72,47 @@ class IdeaAnalysisOutput(TypedDict):
 
 
 Node = Callable[[IdeaAnalysisState], Awaitable[dict]]
+
+
+def collect_failure(name: str, node: Node) -> Node:
+    """JobFailed를 바로 올리지 않고 state의 failures에 모은다. 다른 노드가 끝날 때까지 기다리려는 것이다.
+
+    그 밖의 예외(코드 오류)는 그대로 올라가 작업이 INTERNAL_ERROR로 끝난다.
+    """
+
+    async def run(state: IdeaAnalysisState) -> dict:
+        try:
+            return await node(state)
+        except JobFailed as exc:
+            failure = {"node": name, "code": exc.code, "message": exc.message}
+            return {"failures": [{**failure, "details": exc.details}]}
+
+    return run
+
+
+def failure_rank(failure: dict) -> tuple[int, int]:
+    code = failure["code"]
+    priority = (
+        FAILURE_PRIORITY.index(code)
+        if code in FAILURE_PRIORITY
+        else len(FAILURE_PRIORITY)
+    )
+    return priority, NODE_ORDER.index(failure["node"])
+
+
+async def finish(state: IdeaAnalysisState) -> dict:
+    """두 노드가 끝난 뒤 실패가 있으면 우선순위가 가장 높은 것 하나로 작업을 끝낸다."""
+    failures = state.get("failures") or []
+    if not failures:
+        return {}
+    chosen = min(failures, key=failure_rank)
+    if len(failures) > 1:
+        logger.warning(
+            "1차 분석 노드 여러 개 실패 codes=%s chosen=%s",
+            [f["code"] for f in failures],
+            chosen["code"],
+        )
+    raise JobFailed(chosen["code"], chosen["message"], chosen["details"])
 
 
 def logged(name: str, node: Node) -> Node:
@@ -185,17 +235,22 @@ async def split_elements(state: IdeaAnalysisState) -> dict:
     return element_result(elements, "fallback", MAX_ATTEMPTS)
 
 
-# 분류와 요소 분해는 서로의 결과를 쓰지 않아 START에서 함께 시작하고, 둘 다 끝나면 END로 모인다.
+# 분류와 요소 분해는 서로의 결과를 쓰지 않아 START에서 함께 시작하고, 둘 다 끝나면 finish로 모인다.
 builder = StateGraph(IdeaAnalysisState, output_schema=IdeaAnalysisOutput)
+# 로그에는 실패를 ok=False로 남기고(logged 안쪽), 실패는 finish까지 미룬다(collect_failure 바깥쪽).
 # 분류 노드의 LangSmith 실행 메타데이터에 모델·프롬프트 버전을 붙인다. 모델은 서버를 띄울 때의 환경변수 기준이다.
 builder.add_node(
     "classify",
-    logged("classify", classify),
+    collect_failure("classify", logged("classify", classify)),
     metadata={"model": decision_model(), "promptVersion": PROMPT_VERSION},
 )
-builder.add_node("split_elements", logged("split_elements", split_elements))
+builder.add_node(
+    "split_elements",
+    collect_failure("split_elements", logged("split_elements", split_elements)),
+)
+builder.add_node("finish", finish)
 builder.add_edge(START, "classify")
 builder.add_edge(START, "split_elements")
-builder.add_edge("classify", END)
-builder.add_edge("split_elements", END)
+builder.add_edge(["classify", "split_elements"], "finish")
+builder.add_edge("finish", END)
 idea_analysis_graph = builder.compile()
