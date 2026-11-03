@@ -21,6 +21,7 @@ from app.agents.elements import (
     combine,
     fallback_elements,
     parse_elements,
+    strip_input_tags,
 )
 from app.graphs.idea_analysis import split_elements
 from app.jobs import JobFailed
@@ -483,6 +484,13 @@ def test_input_tags_are_removed_after_nfc() -> None:
         "﹤/입력﹥",
         "＜입력＞",
         "< 입력 >",
+        "＜／입력＞",
+        "<／입력>",
+        "</입­력>",
+        "<‎/입력>",
+        "</입́력>",
+        "〈/입력〉",
+        "‹/입력›",
     ],
     ids=lambda tag: ascii(tag),
 )
@@ -494,7 +502,24 @@ def test_disguised_input_tags_are_removed(tag: str) -> None:
 
     for bracket in "<>＜＞﹤﹥":
         assert user.count(bracket) == frame.count(bracket)
+    # 어떤 꼴로 숨겼든 '입력' 글자는 틀의 여닫기 태그에만 남는다.
+    assert user.count("입력") == frame.count("입력")
     assert "\u200b" not in user and "\ufeff" not in user and "\u2060" not in user
+
+
+@pytest.mark.parametrize(
+    "intro",
+    [
+        "트러플 향을 더한 짜장 봉지라면",
+        "닭가슴살로 만든 매콤한 냉동 피자",
+        "비건 (식물성) 만두 3종, 500g 세트 / 간편식!",
+        "Truffle ramen 2-pack (spicy) 1,200원",
+    ],
+)
+def test_normal_intro_is_unchanged_by_tag_stripping(intro: str) -> None:
+    assert strip_input_tags(intro) == intro
+    nfd = unicodedata.normalize("NFD", intro)
+    assert strip_input_tags(nfd) == intro
 
 
 def test_logs_do_not_contain_one_liner_or_reply(llm, caplog) -> None:

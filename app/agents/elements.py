@@ -7,6 +7,7 @@ LLM 출력은 그대로 쓰지 않는다. 서버가 꼬리말 떼기·맛 표현
 import itertools
 import re
 import unicodedata
+from functools import cache
 from pathlib import Path
 from string import Template
 from typing import Literal
@@ -97,10 +98,35 @@ FALLBACK_TYPE = "unknown"
 WHITESPACE = re.compile(r"\s+")
 # 소개 안의 입력 태그. 남겨 두면 소개가 <입력> 밖으로 빠져나가 지시처럼 읽힐 수 있다(ADR-017).
 INPUT_TAG = re.compile(r"<\s*/?\s*입력\s*>")
-# 태그 모양을 숨기는 데 쓰는 글자: 제로폭 문자(U+200B~U+200D, U+FEFF, U+2060)는 지우고,
-# 전각·작은 꺾쇠는 반각 꺾쇠로 바꾼 뒤 태그를 찾는다.
-ZERO_WIDTH = dict.fromkeys(map(ord, "\u200b\u200c\u200d\ufeff\u2060"))
-ANGLE_BRACKETS = str.maketrans({"＜": "<", "＞": ">", "﹤": "<", "﹥": ">"})
+# 태그 모양을 숨기는 글자는 목록이 아니라 범주로 막는다. 서식 문자(Cf: 제로폭·소프트 하이픈·방향 표시 등)와
+# 결합 문자(Mn·Me)는 지우고, 꺾쇠·슬래시를 닮은 글자는 반각 꺾쇠·슬래시로 바꾼 뒤 태그를 찾는다.
+HIDDEN_CATEGORIES = frozenset({"Cf", "Mn", "Me"})
+ANGLE_NAMES = (
+    "ANGLE BRACKET",
+    "ANGLE QUOTATION MARK",
+    "LESS-THAN SIGN",
+    "GREATER-THAN SIGN",
+)
+
+
+@cache
+def fold_char(char: str) -> str:
+    """꺾쇠·슬래시를 닮은 글자는 <, >, /로, 나머지는 그대로 돌려준다(전각·작은 형태는 NFKC, 그 밖에는 유니코드 이름)."""
+    if char in "<>/":
+        return char
+    folded = unicodedata.normalize("NFKC", char)
+    if folded in ("<", ">", "/"):
+        return folded
+    name = unicodedata.name(char, "")
+    if any(key in name for key in ANGLE_NAMES):
+        return "<" if "LEFT" in name or "LESS" in name else ">"
+    if (
+        ("SOLIDUS" in name or "SLASH" in name)
+        and "REVERSE" not in name
+        and unicodedata.category(char) in ("Sm", "Po")
+    ):
+        return "/"
+    return char
 
 
 # 문자열 자리에 숫자가 오는 등 형식이 다르면 바꾸지 않고 실패시키려고 strict로 둔다.
@@ -125,10 +151,14 @@ class ElementsOutputError(ValueError):
 
 
 def strip_input_tags(text: str) -> str:
-    """NFC로 맞추고 제로폭 문자를 지우고 전각 꺾쇠를 반각으로 바꾼 뒤, 입력 태그를 더 바뀌지 않을 때까지 지운다
-    (< /입력>, ＜/입력＞, <입<입력>력>처럼 숨기거나 겹친 태그도 지운다)."""
+    """NFC로 맞추고 서식·결합 문자를 지우고 꺾쇠·슬래시 닮은 글자를 <, >, /로 바꾼 뒤, 입력 태그를
+    더 바뀌지 않을 때까지 지운다(< /입력>, ＜／입력＞, <입<입력>력>처럼 숨기거나 겹친 태그도 지운다)."""
     text = unicodedata.normalize("NFC", text)
-    text = text.translate(ZERO_WIDTH).translate(ANGLE_BRACKETS)
+    text = "".join(
+        fold_char(c) for c in text if unicodedata.category(c) not in HIDDEN_CATEGORIES
+    )
+    # 지운 글자 때문에 한글 자모가 새로 이어질 수 있어 한 번 더 합친다.
+    text = unicodedata.normalize("NFC", text)
     while True:
         stripped = INPUT_TAG.sub("", text)
         if stripped == text:
