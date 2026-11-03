@@ -6,6 +6,7 @@
 - 기준값(±10%, 앞·뒤 4주에 3주 이상)은 ADR 초안의 제안값이다.
 """
 
+import logging
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
@@ -28,6 +29,8 @@ AGE_LABELS = {
     "60": "60대 이상",
 }
 AGE_TOP_COUNT = 2
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -93,12 +96,23 @@ def item_facts(item: TrendItem, period: Period, monthly: int | str | None) -> di
 
 
 def weekly_values(item: TrendItem, period: Period) -> dict[int, Decimal]:
-    """기간 안의 주별 값을 주 번호(기간 시작 주가 0)로 묶는다. 기간 밖의 주는 뺀다."""
-    return {
-        week_index(point.period, period): to_decimal(point.ratio)
-        for point in sorted(item.weekly, key=lambda p: p.period)
-        if in_period(point.period, period)
-    }
+    """기간 안의 주별 값을 주 번호(기간 시작 주가 0)로 묶는다. 기간 밖의 주는 뺀다.
+
+    같은 주에 값이 둘 이상 오면 처음 값을 쓰고, 버린 건수만 로그에 남긴다(검색어는 남기지 않는다).
+    """
+    weeks: dict[int, Decimal] = {}
+    duplicates = 0
+    for point in item.weekly:
+        if not in_period(point.period, period):
+            continue
+        index = week_index(point.period, period)
+        if index in weeks:
+            duplicates += 1
+            continue
+        weeks[index] = to_decimal(point.ratio)
+    if duplicates:
+        logger.warning("같은 주의 중복 값을 버림 duplicates=%d", duplicates)
+    return dict(sorted(weeks.items()))
 
 
 def week_index(day: date, period: Period) -> int:

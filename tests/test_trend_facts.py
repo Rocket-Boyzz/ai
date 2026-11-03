@@ -220,6 +220,20 @@ def test_weekly_points_outside_period_are_ignored() -> None:
     assert (facts["weeksWithData"], facts["average"]) == (1, 40.0)
 
 
+def test_duplicate_week_keeps_first_value(caplog) -> None:
+    # ROC-88: 같은 주에 값이 둘 오면 처음 값을 쓰고 건수만 로그에 남긴다.
+    caplog.set_level("INFO")
+    weekly = [
+        {"period": "2026-09-07", "ratio": 40},
+        {"period": "2026-09-07", "ratio": 90},
+    ]
+
+    facts = build_facts(make_request(weekly))[0].facts
+
+    assert (facts["weeksWithData"], facts["average"]) == (1, 40.0)
+    assert "duplicates=1" in caplog.text
+
+
 def test_tie_in_average_shares_rank() -> None:
     request = make_request([{"period": "2026-09-07", "ratio": 40}])
     twin = request.groups[0].items[0].model_copy(update={"term": "쌍둥이"})
