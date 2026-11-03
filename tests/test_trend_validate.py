@@ -32,11 +32,17 @@ def reply(
     summaries: dict[str, str],
     overview: str = OVERVIEW,
     scope: str = "elements",
+    category: str = "",
 ) -> str:
     return json.dumps(
         {
             "interpretations": [
-                {"groupScope": scope, "term": term, "summary": text}
+                {
+                    "groupScope": scope,
+                    "categoryName": category,
+                    "term": term,
+                    "summary": text,
+                }
                 for term, text in summaries.items()
             ],
             "overview": overview,
@@ -120,47 +126,90 @@ def test_group_scope_must_match() -> None:
     assert check(VALID, scope="product").checks["schema"] == "fail"
 
 
-def test_same_term_in_two_groups_is_keyed_by_group_scope() -> None:
-    # ROC-88: 같은 term이 두 그룹에 있으면 (groupScope, term)으로 구분한다.
+def interpretation(scope: str, category: str, term: str, summary: str) -> dict:
+    return {
+        "groupScope": scope,
+        "categoryName": category,
+        "term": term,
+        "summary": summary,
+    }
+
+
+def test_same_term_in_groups_is_keyed_by_scope_category_and_term() -> None:
+    # ROC-88: 해석은 (groupScope, categoryName, term)으로 항목에 붙인다.
+    # product 그룹이 분야별로 나뉘면 같은 scope 안에서도 분야로 구분해야 한다.
     rules = [
-        ItemRule("elements", "라면", "up", decimals("10")),
-        ItemRule("product", "라면", "down", decimals("20")),
+        ItemRule("elements", "라면", "up", decimals("10"), category_name="식품"),
+        ItemRule("product", "라면", "down", decimals("20"), category_name="라면"),
+        ItemRule("product", "라면", "flat", decimals("30"), category_name="면류"),
     ]
     text = json.dumps(
         {
             "interpretations": [
-                {
-                    "groupScope": "product",
-                    "term": "라면",
-                    "summary": "지수 20, 내렸습니다.",
-                },
-                {
-                    "groupScope": "elements",
-                    "term": "라면",
-                    "summary": "지수 10, 올랐습니다.",
-                },
+                interpretation("product", "라면", "라면", "지수 20, 내렸습니다."),
+                interpretation("elements", "식품", "라면", "지수 10, 올랐습니다."),
+                interpretation("product", "면류", "라면", "지수 30, 비슷합니다."),
             ],
             "overview": "분야별로 봤습니다. 그룹끼리 비교하지 않았습니다.",
         },
         ensure_ascii=False,
     )
 
-    result = validate_reply(text, rules, {Decimal(10), Decimal(20)})
+    result = validate_reply(text, rules, {Decimal(10), Decimal(20), Decimal(30)})
 
     assert result.passed
     assert result.summaries == {
-        ("product", "라면"): "지수 20, 내렸습니다.",
-        ("elements", "라면"): "지수 10, 올랐습니다.",
+        ("product", "라면", "라면"): "지수 20, 내렸습니다.",
+        ("elements", "식품", "라면"): "지수 10, 올랐습니다.",
+        ("product", "면류", "라면"): "지수 30, 비슷합니다.",
     }
+
+
+def test_direction_is_checked_with_item_of_same_category() -> None:
+    # 분야만 다른 같은 term의 해석을 서로 바꿔 쓰면 방향 검사에 걸린다.
+    rules = [
+        ItemRule("product", "라면", "down", decimals("20"), category_name="라면"),
+        ItemRule("product", "라면", "up", decimals("30"), category_name="면류"),
+    ]
+    text = json.dumps(
+        {
+            "interpretations": [
+                interpretation("product", "라면", "라면", "지수 30, 올랐습니다."),
+                interpretation("product", "면류", "라면", "지수 20, 내렸습니다."),
+            ],
+            "overview": "분야별로 봤습니다. 그룹끼리 비교하지 않았습니다.",
+        },
+        ensure_ascii=False,
+    )
+
+    result = validate_reply(text, rules, set())
+
+    assert result.checks["direction"] == "fail"
+    assert result.checks["numbers"] == "fail"
+
+
+def test_missing_category_name_fails_schema() -> None:
+    text = json.dumps(
+        {
+            "interpretations": [
+                {"groupScope": "elements", "term": t, "summary": s}
+                for t, s in VALID.items()
+            ],
+            "overview": OVERVIEW,
+        },
+        ensure_ascii=False,
+    )
+
+    assert validate_reply(text, RULES, OVERVIEW_ALLOWED).checks == {"schema": "fail"}
 
 
 def test_duplicate_term_fails_schema() -> None:
     text = json.dumps(
         {
             "interpretations": [
-                {"groupScope": "elements", "term": "트러플", "summary": "a"},
-                {"groupScope": "elements", "term": "트러플", "summary": "b"},
-                {"groupScope": "elements", "term": "짜장", "summary": "c"},
+                interpretation("elements", "", "트러플", "a"),
+                interpretation("elements", "", "트러플", "b"),
+                interpretation("elements", "", "짜장", "c"),
             ],
             "overview": "요약입니다. 둘째 문장입니다.",
         },

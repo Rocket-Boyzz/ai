@@ -30,8 +30,12 @@ CATEGORY_NAME_MAX_LENGTH = 50
 MAX_ITEMS_PER_GROUP = 5
 # 요소 최대 5개 + 조합 최대 3개(ADR 초안 2절)
 MAX_SEARCH_VOLUMES = 8
-# scope(elements·product)마다 그룹 하나
-MAX_GROUPS = 2
+# elements 그룹 최대 1개 + product 그룹 최대 4개.
+# product 그룹은 상위 카테고리 보정으로 최종 조회 분야별로 나뉜다(백엔드 idea_flow.lookup_products).
+# 분야는 네이버 4단계(세부 → … → 식품)뿐이라 product 그룹은 많아야 4개다. 요소는 모두 5개 이하라
+# elements 그룹이 있으면 product 요소가 4개 이하이므로 전체도 5개를 넘지 않는다.
+MAX_GROUPS = 5
+MAX_ELEMENTS_GROUPS = 1
 
 # 숫자 자리에 문자열("175")이 오면 바꾸지 않고 400으로 거절한다.
 Ratio = Annotated[StrictInt | StrictFloat, Field(ge=0)]
@@ -150,7 +154,6 @@ class TrendRequest(CamelModel):
     one_liner: str = Field(alias="oneLiner", max_length=ONE_LINER_MAX_LENGTH)
     category: Category
     period: Period
-    # scope(elements·product)마다 그룹 하나다(ADR 초안 3절 ②A·②B). 그래서 최대 2개다.
     groups: list[TrendGroup] = Field(min_length=1, max_length=MAX_GROUPS)
     search_volume: list[SearchVolume] = Field(
         default=[], alias="searchVolume", max_length=MAX_SEARCH_VOLUMES
@@ -158,12 +161,14 @@ class TrendRequest(CamelModel):
 
     @field_validator("groups")
     @classmethod
-    def scopes_unique(cls, groups: list[TrendGroup]) -> list[TrendGroup]:
-        # 같은 scope의 그룹이 둘이면 (scope, categoryName)이 달라도 거절한다.
-        # 해석은 (groupScope, term)으로 항목에 붙이므로 같은 scope에 같은 term이 있으면 구분할 수 없다.
-        scopes = [group.scope for group in groups]
-        if len(scopes) != len(set(scopes)):
-            raise ValueError("같은 scope의 그룹이 둘 이상 있습니다.")
+    def groups_unique(cls, groups: list[TrendGroup]) -> list[TrendGroup]:
+        # 해석은 (groupScope, categoryName, term)으로 항목에 붙이므로 (scope, categoryName)이 같은 그룹이 둘이면
+        # 구분할 수 없다. elements 그룹(식품 분야 한 요청)은 하나뿐이다.
+        keys = [(group.scope, group.category_name) for group in groups]
+        if len(keys) != len(set(keys)):
+            raise ValueError("scope와 categoryName이 같은 그룹이 둘 이상 있습니다.")
+        if sum(group.scope == "elements" for group in groups) > MAX_ELEMENTS_GROUPS:
+            raise ValueError("elements 그룹은 하나만 받습니다.")
         return groups
 
     @field_validator("one_liner")

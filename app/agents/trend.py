@@ -80,9 +80,17 @@ def strip_tags(text: str) -> str:
         text = stripped
 
 
-def prompt_key(item: ItemFacts) -> tuple[str, str]:
-    """프롬프트와 LLM 응답에서 항목을 가리키는 키. 같은 term이 두 그룹에 있을 수 있어 그룹 범위를 함께 쓴다."""
-    return (item.group_scope, strip_tags(item.term))
+def prompt_key(item: ItemFacts) -> tuple[str, str, str]:
+    """프롬프트와 LLM 응답에서 항목을 가리키는 키 (groupScope, categoryName, term).
+
+    같은 term이 다른 그룹에 있을 수 있고, product 그룹은 분야별로 여러 개일 수 있어 분야까지 쓴다.
+    categoryName은 프롬프트의 그룹 `분야` 값(태그를 지운 값)이다.
+    """
+    return (
+        item.group_scope,
+        strip_tags(item.category_name),
+        strip_tags(item.term),
+    )
 
 
 def labeled_facts(facts: dict) -> dict:

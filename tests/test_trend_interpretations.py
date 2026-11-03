@@ -30,19 +30,36 @@ SUMMARIES = {
     "짜장": "짜장은 기간 평균 지수 10.48이고, 최근 4주 지수가 이전 4주보다 15.15% 내렸습니다.",
     "봉지라면": "봉지라면 분야의 봉지라면 지수는 최근 4주가 이전 4주보다 21.73% 올랐고 50대 비중이 가장 큽니다.",
 }
-# 요소의 그룹. 픽스처마다 같은 이름을 쓴다(sparse의 피자는 elements 그룹이다).
-SCOPES = {"봉지라면": "product"}
+# 요소의 그룹(groupScope, categoryName). 픽스처마다 같은 이름을 쓴다(sparse의 피자는 elements 그룹이다).
+GROUPS = {
+    "봉지라면": ("product", "봉지라면"),
+    **{
+        t: ("elements", "냉동/간편조리식품")
+        for t in ("닭가슴살", "닭가슴살피자", "피자")
+    },
+}
+DEFAULT_GROUP = ("elements", "식품")
 OVERVIEW = (
     "트러플과 봉지라면은 최근 관심이 오르는 중이고 짜장은 내려가는 중입니다. "
     "두 재료를 합친 트러플짜장의 월 검색 수는 175회 이상으로 아직 적습니다."
 )
 
 
-def llm_reply(summaries: dict[str, str] = SUMMARIES, overview: str = OVERVIEW) -> str:
+def llm_reply(
+    summaries: dict[str, str] = SUMMARIES,
+    overview: str = OVERVIEW,
+    groups: dict[str, tuple[str, str]] | None = None,
+) -> str:
+    groups = {**GROUPS, **(groups or {})}
     return json.dumps(
         {
             "interpretations": [
-                {"groupScope": SCOPES.get(t, "elements"), "term": t, "summary": s}
+                {
+                    "groupScope": groups.get(t, DEFAULT_GROUP)[0],
+                    "categoryName": groups.get(t, DEFAULT_GROUP)[1],
+                    "term": t,
+                    "summary": s,
+                }
                 for t, s in summaries.items()
             ],
             "overview": overview,
@@ -98,12 +115,12 @@ def test_valid_reply_completes_with_llm_summaries(llm) -> None:
     assert len(llm.calls) == 1
     assert result["attempts"] == 1
     assert [
-        (i["term"], i["groupScope"], i["status"], i["summarySource"])
+        (i["term"], i["groupScope"], i["categoryName"], i["status"], i["summarySource"])
         for i in result["interpretations"]
     ] == [
-        ("트러플", "elements", "ok", "llm"),
-        ("짜장", "elements", "ok", "llm"),
-        ("봉지라면", "product", "ok", "llm"),
+        ("트러플", "elements", "식품", "ok", "llm"),
+        ("짜장", "elements", "식품", "ok", "llm"),
+        ("봉지라면", "product", "봉지라면", "ok", "llm"),
     ]
     assert [i["summary"] for i in result["interpretations"]] == list(SUMMARIES.values())
     assert result["interpretations"][0]["facts"]["changePct"] == 25.62
@@ -313,6 +330,7 @@ def test_partial_failure_uses_fixed_sentence_and_asks_only_ok_items(llm) -> None
     assert jjajang == {
         "term": "짜장",
         "groupScope": "elements",
+        "categoryName": "식품",
         "status": "failed",
         "facts": None,
         "summary": FAILED_SUMMARY,
@@ -641,6 +659,10 @@ UPPER_SUMMARIES = {
 }
 
 
+def upper_reply(summaries: dict[str, str] = SUMMARIES, overview: str = OVERVIEW) -> str:
+    return llm_reply(summaries, overview, {"봉지라면": ("product", "라면")})
+
+
 def upper_category_body(requested: object = "봉지라면") -> dict:
     """봉지라면 분야에 값이 없어 백엔드가 상위 카테고리(라면)로 올라가 조회한 요청(ADR 초안 3절)."""
     body = fixture("realistic.json")
@@ -651,7 +673,7 @@ def upper_category_body(requested: object = "봉지라면") -> dict:
 
 def test_upper_category_adds_fixed_notice(llm) -> None:
     # ROC-88: requestedCategoryName이 있으면 서버 고정 문장으로 안내한다. LLM에 맡기지 않는다.
-    llm.replies.append(llm_reply(UPPER_SUMMARIES))
+    llm.replies.append(upper_reply(UPPER_SUMMARIES))
 
     result = run(upper_category_body())["result"]
 
@@ -672,7 +694,7 @@ def test_upper_category_adds_fixed_notice(llm) -> None:
 
 def test_requested_category_used_as_group_field_is_regenerated(llm) -> None:
     # ROC-88: 라면 분야에서 조회한 수치를 "봉지라면 분야"로 말하면 다시 만든다.
-    llm.replies.extend([llm_reply(SUMMARIES), llm_reply(UPPER_SUMMARIES)])
+    llm.replies.extend([upper_reply(SUMMARIES), upper_reply(UPPER_SUMMARIES)])
 
     result = run(upper_category_body())["result"]
 
@@ -683,11 +705,11 @@ def test_requested_category_used_as_group_field_is_regenerated(llm) -> None:
 def test_requested_category_in_overview_is_regenerated(llm) -> None:
     llm.replies.extend(
         [
-            llm_reply(
+            upper_reply(
                 UPPER_SUMMARIES,
                 overview="봉지라면 분야에서 관심이 오르는 중입니다. 짜장은 내려가는 중입니다.",
             ),
-            llm_reply(UPPER_SUMMARIES),
+            upper_reply(UPPER_SUMMARIES),
         ]
     )
 
@@ -767,9 +789,13 @@ def add_item(body: dict, term: str) -> None:
         lambda b: [add_item(b, f"요소{i}") for i in range(4)],
         # 같은 그룹 안 term 중복
         lambda b: add_item(b, "트러플"),
-        # 같은 scope 그룹 중복(같은 분야, 다른 분야 모두)
+        # 같은 (scope, categoryName) 그룹 중복, elements 그룹 둘
         lambda b: b["groups"].append(dict(b["groups"][1])),
-        lambda b: b["groups"].append({**b["groups"][1], "categoryName": "라면"}),
+        lambda b: b["groups"].append({**b["groups"][0], "categoryName": "과자"}),
+        # 그룹 5개 초과(elements 1 + product 5)
+        lambda b: b["groups"].extend(
+            [{**b["groups"][1], "categoryName": f"분야{i}"} for i in range(4)]
+        ),
         # 검색 수 8개 초과
         lambda b: b["searchVolume"].extend(
             [{**b["searchVolume"][0], "term": f"검색{i}"} for i in range(5)]
@@ -833,3 +859,174 @@ def test_overview_judgement_is_regenerated(llm) -> None:
 
     assert result["attempts"] == 2
     assert result["overview"] == OVERVIEW
+
+
+def multi_product_body() -> dict:
+    """백엔드 대역(idea_flow.lookup_products)처럼 product 그룹이 최종 조회 분야별로 나뉜 요청.
+
+    - (product, 봉지라면): 세부 카테고리에서 값이 있던 봉지라면
+    - (product, 라면): 상위 카테고리로 올라가 조회한 짜장(원래 봉지라면). elements의 짜장과 term이 같다.
+    """
+    body = fixture("realistic.json")
+    upper = dict(body["groups"][1])
+    upper["categoryName"] = "라면"
+    upper["requestedCategoryName"] = "봉지라면"
+    # elements 짜장(하락)과 방향이 다르게 트러플(상승)의 주별 값을 쓴다
+    truffle = body["groups"][0]["items"][0]
+    upper["items"] = [{**truffle, "term": "짜장", "queriedTerm": "짜장"}]
+    body["groups"].append(upper)
+    return body
+
+
+MULTI_GROUPS = {"봉지라면": ("product", "봉지라면")}
+MULTI_REPLY = {
+    "interpretations": [
+        {
+            "groupScope": "elements",
+            "categoryName": "식품",
+            "term": "트러플",
+            "summary": SUMMARIES["트러플"],
+        },
+        {
+            "groupScope": "elements",
+            "categoryName": "식품",
+            "term": "짜장",
+            "summary": SUMMARIES["짜장"],
+        },
+        {
+            "groupScope": "product",
+            "categoryName": "봉지라면",
+            "term": "봉지라면",
+            "summary": SUMMARIES["봉지라면"],
+        },
+        {
+            "groupScope": "product",
+            "categoryName": "라면",
+            "term": "짜장",
+            "summary": "짜장은 라면 분야에서 최근 4주 지수가 이전 4주보다 25.62% 올랐습니다.",
+        },
+    ],
+    "overview": "트러플과 봉지라면은 관심이 오르는 중입니다. 짜장은 분야마다 추이가 다릅니다.",
+}
+
+
+def test_multiple_product_groups_are_keyed_by_category(llm) -> None:
+    # ROC-88: product 그룹이 분야별로 여러 개 오면 (groupScope, categoryName, term)으로 해석을 붙인다.
+    llm.replies.append(json.dumps(MULTI_REPLY, ensure_ascii=False))
+
+    result = run(multi_product_body())["result"]
+
+    assert result["attempts"] == 1
+    assert [
+        (i["groupScope"], i["categoryName"], i["term"], i["summary"])
+        for i in result["interpretations"]
+    ] == [
+        (i["groupScope"], i["categoryName"], i["term"], i["summary"])
+        for i in MULTI_REPLY["interpretations"]
+    ]
+    assert [
+        (g["groupScope"], g["categoryName"], g["notice"]) for g in result["groups"]
+    ] == [
+        ("elements", "식품", None),
+        ("product", "봉지라면", None),
+        ("product", "라면", UPPER_NOTICE),
+    ]
+    # LLM 입력도 분야별로 그룹을 나눠 넣는다. 혼자인 그룹은 비교하지 않는다.
+    data = prompt_data(llm.calls[0]["user"])
+    assert [(g["groupScope"], g["분야"]) for g in data["그룹"]] == [
+        ("elements", "식품"),
+        ("product", "봉지라면"),
+        ("product", "라면"),
+    ]
+    assert "비교" in data["그룹"][2]
+
+
+def test_same_term_in_two_groups_swapped_summaries_are_regenerated(llm) -> None:
+    # (elements, 식품, 짜장)은 하락, (product, 라면, 짜장)은 상승이다. 서로 바꿔 쓰면 다시 만든다.
+    swapped = json.loads(json.dumps(MULTI_REPLY))
+    first, last = swapped["interpretations"][1], swapped["interpretations"][3]
+    first["summary"], last["summary"] = last["summary"], first["summary"]
+    llm.replies.extend(
+        [
+            json.dumps(swapped, ensure_ascii=False),
+            json.dumps(MULTI_REPLY, ensure_ascii=False),
+        ]
+    )
+
+    assert run(multi_product_body())["result"]["attempts"] == 2
+
+
+def test_same_term_in_two_groups_in_overview_evidence(llm) -> None:
+    # 같은 term이 여러 그룹에 있으면 종합 근거에 분야를 붙여 구분한다("짜장(라면 분야)").
+    # 분야 없이 "짜장"이라고만 쓰면 어느 그룹 값인지 알 수 없어 종합 문단 방향 검사에서 빼므로 실패하지 않는다.
+    reply = {
+        **MULTI_REPLY,
+        "overview": "짜장은 관심이 올랐습니다. 트러플은 오르는 중입니다.",
+    }
+    llm.replies.append(json.dumps(reply, ensure_ascii=False))
+    llm.replies.extend(["{"] * 2)
+
+    result = run(multi_product_body())["result"]
+
+    assert result["attempts"] == 1
+    data = prompt_data(llm.calls[0]["user"])
+    evidence = data["종합 근거"]
+    assert evidence["관심이 오르는 요소"] == ["트러플", "봉지라면", "짜장(라면 분야)"]
+    assert evidence["관심이 내리는 요소"] == ["짜장(식품 분야)"]
+    assert evidence["비중이 큰 연령이 겹치는 요소"][0] == {
+        "연령": "30대",
+        "요소": ["트러플", "짜장(라면 분야)"],
+    }
+
+
+def test_same_term_with_field_in_overview_is_direction_checked(llm) -> None:
+    # 분야를 붙여 쓴 이름은 그 그룹의 방향으로 검사한다. 짜장(식품 분야)은 하락이다.
+    reply = {
+        **MULTI_REPLY,
+        "overview": "짜장(식품 분야)은 관심이 올랐습니다. 트러플은 오르는 중입니다.",
+    }
+    llm.replies.extend(
+        [
+            json.dumps(reply, ensure_ascii=False),
+            json.dumps(MULTI_REPLY, ensure_ascii=False),
+        ]
+    )
+
+    assert run(multi_product_body())["result"]["attempts"] == 2
+
+
+def test_multiple_product_groups_fall_back_to_templates_by_key(llm) -> None:
+    llm.replies.extend(["{"] * 3)
+
+    result = run(multi_product_body())["result"]
+
+    by_key = {
+        (i["groupScope"], i["categoryName"], i["term"]): i
+        for i in result["interpretations"]
+    }
+    assert by_key[("elements", "식품", "짜장")]["summary"] == (
+        "짜장: 최근 4주 지수가 이전 4주보다 15.15% 내렸습니다(하락)."
+    )
+    assert by_key[("product", "라면", "짜장")]["summary"] == (
+        "짜장: 최근 4주 지수가 이전 4주보다 25.62% 올랐습니다(상승)."
+    )
+    assert result["overview"].startswith(
+        "최근 4주 관심이 오른 요소는 트러플·봉지라면·짜장(라면 분야)이고, "
+        "내린 요소는 짜장(식품 분야)입니다."
+    )
+
+
+def test_requested_category_in_each_product_group(llm) -> None:
+    # requestedCategoryName은 product 그룹마다 따로 올 수 있다.
+    body = multi_product_body()
+    body["groups"][1]["categoryName"] = "라면/면류"
+    body["groups"][1]["requestedCategoryName"] = "봉지라면"
+
+    response = client.post("/ai/v1/trend-interpretations", json=body)
+    result = client.get(f"/ai/v1/jobs/{response.json()['jobId']}").json()["result"]
+
+    assert [g["notice"] for g in result["groups"]] == [
+        None,
+        "봉지라면 분야 데이터가 부족해 라면/면류 분야 기준으로 보여 줍니다.",
+        UPPER_NOTICE,
+    ]

@@ -10,6 +10,7 @@
 
 import logging
 import re
+from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date
@@ -288,14 +289,22 @@ def overview_evidence(items: list[ItemFacts], request: TrendRequest) -> dict:
     지수 크기는 그룹이 다르면 비교할 수 없으므로 넣지 않는다. 점수를 만들거나 지수를 평균 내지 않는다(ADR-017).
     """
     rated = [item for item in items if item.facts is not None]
+    counts = Counter(item.term for item in rated)
+
+    def name(item: ItemFacts) -> str:
+        # 같은 term이 여러 그룹에 있으면 어느 분야 값인지 붙인다(예: "짜장(라면 분야)").
+        # 붙이지 않으면 "오른 요소: 짜장", "내린 요소: 짜장"처럼 같은 이름이 엇갈려 보인다.
+        if counts[item.term] > 1:
+            return f"{item.term}({item.category_name} 분야)"
+        return item.term
 
     def terms_where(predicate: Callable[[dict], bool]) -> list[str]:
-        return unique(item.term for item in rated if predicate(item.facts))
+        return unique(name(item) for item in rated if predicate(item.facts))
 
     shared_age = []
     for label in AGE_LABELS.values():
         terms = unique(
-            item.term for item in rated if label in (item.facts["ageTop"] or [])
+            name(item) for item in rated if label in (item.facts["ageTop"] or [])
         )
         if len(terms) >= MIN_TERMS_FOR_SHARED_AGE:
             shared_age.append({"age": label, "terms": terms})
@@ -315,7 +324,7 @@ def overview_evidence(items: list[ItemFacts], request: TrendRequest) -> dict:
 
 
 def unique(values: Iterable[str]) -> list[str]:
-    # 같은 term이 두 그룹에 있으면 한 번만 넣는다. 처음 나온 순서를 지킨다.
+    # 처음 나온 순서를 지키며 중복을 뺀다.
     return list(dict.fromkeys(values))
 
 

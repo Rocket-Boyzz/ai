@@ -122,7 +122,9 @@ WRONG_TREND_WORDS = {
     "undetermined": UP_WORDS + DOWN_WORDS,
 }
 
-Key = tuple[str, str]  # (groupScope, term)
+# (groupScope, categoryName, term). product 그룹은 최종 조회 분야별로 여러 개일 수 있어 분야까지 써야
+# 같은 term을 구분한다(백엔드 idea_flow.lookup_products). categoryName·term은 프롬프트에 넣은 값(태그를 지운 값)이다.
+Key = tuple[str, str, str]
 
 
 @dataclass(frozen=True)
@@ -137,18 +139,24 @@ class ItemRule:
     comparable: bool = True  # 그룹에 ok 항목이 둘 이상이라 순위가 있다
     # 상위 카테고리로 올라가 조회했을 때의 원래 세부 카테고리. "{이 이름} 분야"로 말하면 실패다.
     requested_category: str | None = None
+    category_name: str = ""  # 그룹의 실제 조회 분야
 
     @property
     def key(self) -> Key:
-        return (self.group_scope, self.term)
+        return (self.group_scope, self.category_name, self.term)
 
 
 class Interpretation(BaseModel):
     model_config = ConfigDict(strict=True, populate_by_name=True)
 
     group_scope: str = Field(alias="groupScope")
+    category_name: str = Field(alias="categoryName")
     term: str
     summary: str = Field(min_length=1)
+
+    @property
+    def key(self) -> Key:
+        return (self.group_scope, self.category_name, self.term)
 
 
 class TrendReply(BaseModel):
@@ -179,7 +187,7 @@ class TrendValidation:
     def summaries(self) -> dict[Key, str]:
         if self.output is None:
             return {}
-        return {(i.group_scope, i.term): i.summary for i in self.output.interpretations}
+        return {i.key: i.summary for i in self.output.interpretations}
 
 
 def validate_reply(
@@ -233,7 +241,7 @@ def check_schema(
             for e in errors
         ]
     reasons = []
-    keys = [(i.group_scope, i.term) for i in output.interpretations]
+    keys = [i.key for i in output.interpretations]
     if sorted(keys) != sorted(rule.key for rule in rules):
         reasons.append(
             f"schema: 해석 항목 불일치(기대 {len(rules)}개, 응답 {len(keys)}개)"
@@ -272,7 +280,7 @@ def check_numbers(
 ) -> list[str]:
     """문장 속 수치가 허용 값에 있는지 본다. 부호는 떼고 값으로만 대조한다. 배수 표현은 실패다."""
     targets = [
-        (f"summary[{i}]", it.summary, rules[(it.group_scope, it.term)].allowed)
+        (f"summary[{i}]", it.summary, rules[it.key].allowed)
         for i, it in enumerate(output.interpretations)
     ]
     targets.append(("overview", output.overview, frozenset(overview_allowed)))
@@ -301,7 +309,7 @@ def check_direction(output: TrendReply, rules: dict[Key, ItemRule]) -> list[str]
     """항목 해석의 추이 표현이 서버 판정과 맞는지 본다. 하락(down)인데 "올랐"이면 실패다."""
     reasons = []
     for index, item in enumerate(output.interpretations):
-        direction = rules[(item.group_scope, item.term)].direction
+        direction = rules[item.key].direction
         text = normalize(item.summary)
         reasons.extend(
             f"direction: summary[{index}]에 {direction}와 맞지 않는 표현 '{word}'"
@@ -368,7 +376,7 @@ def check_comparison(output: TrendReply, rules: dict[Key, ItemRule]) -> list[str
     """그룹에 ok 항목이 하나뿐이면 비교할 요소가 없으므로 "관심이 가장 큽니다" 같은 비교 표현은 실패다."""
     reasons = []
     for index, item in enumerate(output.interpretations):
-        if rules[(item.group_scope, item.term)].comparable:
+        if rules[item.key].comparable:
             continue
         text = compact(item.summary)
         reasons.extend(
@@ -387,7 +395,7 @@ def check_category(output: TrendReply, rules: dict[Key, ItemRule]) -> list[str]:
     """
     reasons = []
     for index, item in enumerate(output.interpretations):
-        requested = rules[(item.group_scope, item.term)].requested_category
+        requested = rules[item.key].requested_category
         if requested and compact(f"{requested}분야") in compact(item.summary):
             reasons.append(f"category: summary[{index}]에 조회하지 않은 분야 이름")
     requested_all = {
@@ -405,7 +413,7 @@ def check_low_interest(output: TrendReply, rules: dict[Key, ItemRule]) -> list[s
     return [
         f"lowInterest: summary[{index}]에 관심이 적다는 주의 없음"
         for index, item in enumerate(output.interpretations)
-        if rules[(item.group_scope, item.term)].low_interest
+        if rules[item.key].low_interest
         and compact(LOW_INTEREST_WARNING) not in compact(item.summary)
     ]
 

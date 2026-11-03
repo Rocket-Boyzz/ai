@@ -223,7 +223,7 @@ def is_config_error(exc: Exception) -> bool:
 
 def item_rule(item: ItemFacts) -> ItemRule:
     """항목 해석의 검사 기준. 수치는 그 항목의 서버 계산값(월 검색 수 합계 포함)만 허용한다."""
-    scope, term = prompt_key(item)
+    scope, category, term = prompt_key(item)
     facts = item.facts
     return ItemRule(
         scope,
@@ -233,6 +233,7 @@ def item_rule(item: ItemFacts) -> ItemRule:
         low_interest=facts["lowInterest"],
         comparable=facts["rankInGroup"] is not None,
         requested_category=item.requested_category_name,
+        category_name=category,
     )
 
 
@@ -261,6 +262,8 @@ async def assemble(state: TrendState) -> dict:
         {
             "term": item.term,
             "groupScope": item.group_scope,
+            # groups[]와 이어지는 키. 같은 scope의 product 그룹이 분야별로 여러 개일 수 있다.
+            "categoryName": item.category_name,
             "status": item.status,
             "facts": item.facts,
             "summary": state["summaries"][index]
