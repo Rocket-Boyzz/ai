@@ -37,6 +37,16 @@ def no_sleep(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     return waits
 
 
+@pytest.fixture(autouse=True)
+def reset_shared_client():
+    """default_client의 공유 클라이언트(가짜 키 포함)를 테스트 전후로 비운다."""
+    yield
+    shared = decisions._shared
+    if shared is not None:
+        shared[2].close()
+    decisions._shared = None
+
+
 CATEGORIES = [
     Category(code="50013941", path="식품 > 라면/면류 > 라면 > 봉지라면"),
     Category(code="50014000", path="식품 > 라면/면류 > 라면 > 컵라면"),
@@ -421,6 +431,17 @@ def test_invalid_json_body_is_retried(no_sleep) -> None:
     assert len(calls) == 2
 
 
+@pytest.mark.parametrize("status", [408, 409])
+def test_408_and_409_are_retried(status: int, no_sleep) -> None:
+    calls: list = []
+    handler = error_handler([(status, {})], calls)
+
+    with pytest.raises(DecisionUnavailable):
+        ask_choice(http_client(handler), "규칙", {}, QUESTION)
+
+    assert len(calls) == MAX_ATTEMPTS
+
+
 @pytest.mark.parametrize("status", [400, 404, 422])
 def test_other_client_errors_stop_without_retry(status: int, no_sleep) -> None:
     calls: list = []
@@ -475,11 +496,35 @@ def test_default_client_is_shared_and_uses_base_url(monkeypatch) -> None:
     assert default_client() is first
     assert first._url == "https://proxy.test/v1/decisions"
 
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-two")
-    assert default_client() is not first
-
     monkeypatch.delenv("OPENAI_BASE_URL")
     assert default_client()._url == "https://api.openai.com/v1/decisions"
+
+
+@pytest.mark.parametrize(
+    "change", [("OPENAI_API_KEY", "sk-two"), ("OPENAI_BASE_URL", "https://b.test/v1")]
+)
+def test_default_client_replaced_and_old_one_closed_when_config_changes(
+    monkeypatch, change
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-one")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://a.test/v1")
+    first = default_client()
+    first._client()  # 연결을 실제로 열어 둔다
+    monkeypatch.setenv(*change)
+
+    second = default_client()
+
+    assert second is not first
+    assert first._http is None  # 이전 클라이언트는 닫혔다
+    assert default_client() is second
+
+
+def test_default_client_cache_does_not_hold_plain_api_key(monkeypatch) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-plain-secret")
+    default_client()
+
+    assert decisions._shared is not None
+    assert "sk-plain-secret" not in (decisions._shared[0], decisions._shared[1])
 
 
 def test_client_reuses_connection_client_and_closes() -> None:

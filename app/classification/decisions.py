@@ -7,6 +7,7 @@ openai SDK는 쓰지 않고 httpx로 직접 부른다. LiteLLM 정식판은 open
 Decisions API는 openai 3.41 이상에만 있어서, SDK를 넣으면 LiteLLM과 함께 설치할 수 없다.
 """
 
+import hashlib
 import json
 import os
 import threading
@@ -29,6 +30,8 @@ NO_RETRY_STATUS = (401, 403)
 RETRY_BACKOFF_SECONDS = (1.0, 2.0)
 RETRY_AFTER_MAX_SECONDS = 10.0
 RETRY_AFTER_STATUS = (429, 503)
+# 4xx 중 재시도하는 상태 코드(OpenAI SDK와 같다: 408, 409, 429). 5xx는 모두 재시도
+RETRY_STATUS = (408, 409, 429)
 
 
 class DecisionUnavailable(Exception):
@@ -100,21 +103,28 @@ class DecisionsClient:
         self.close()
 
 
-_shared_clients: dict[tuple[str, str], DecisionsClient] = {}
+# 지금 설정으로 만든 클라이언트 하나: (API 키 해시, 주소, 클라이언트). 평문 키는 따로 들고 있지 않는다
+_shared: tuple[str, str, DecisionsClient] | None = None
 _shared_lock = threading.Lock()
 
 
 def default_client() -> DecisionsClient:
-    """환경 변수 설정의 클라이언트. 같은 (키, 주소)면 하나를 공유해 연결을 재사용한다."""
+    """환경 변수 설정의 클라이언트. 설정이 그대로면 같은 것을 써서 연결을 재사용하고,
+    바뀌었으면 이전 것을 닫고 새로 만든다."""
+    global _shared
     api_key = os.getenv("OPENAI_API_KEY")
     if not api_key:
         raise DecisionUnavailable("OPENAI_API_KEY가 설정되지 않았습니다")
     base_url = os.getenv("OPENAI_BASE_URL") or DEFAULT_BASE_URL
+    digest = hashlib.sha256(api_key.encode()).hexdigest()
     with _shared_lock:
-        key = (api_key, base_url)
-        if key not in _shared_clients:
-            _shared_clients[key] = DecisionsClient(api_key, base_url)
-        return _shared_clients[key]
+        if _shared is not None and _shared[:2] == (digest, base_url):
+            return _shared[2]
+        if _shared is not None:
+            _shared[2].close()
+        client = DecisionsClient(api_key, base_url)
+        _shared = (digest, base_url, client)
+        return client
 
 
 def _retry_delay(attempt: int, error: Exception) -> float:
@@ -165,8 +175,10 @@ def ask_choice(
             break
         except httpx.HTTPStatusError as e:
             status = e.response.status_code
-            # 인증·권한 오류와 그 밖의 4xx는 같은 요청을 다시 보내도 같다. 429와 5xx만 재시도한다
-            if status in NO_RETRY_STATUS or (status < 500 and status != 429):
+            # 인증·권한 오류와 그 밖의 4xx는 같은 요청을 다시 보내도 같다. 408·409·429와 5xx만 재시도한다
+            if status in NO_RETRY_STATUS or (
+                status < 500 and status not in RETRY_STATUS
+            ):
                 raise DecisionUnavailable(
                     f"결정 모델을 쓸 수 없습니다: HTTP {status}"
                 ) from None
