@@ -1,6 +1,8 @@
-"""1차 분석 AI 작업 1 그래프(ROC-86). 한 줄 소개를 서비스 세부 카테고리 하나로 분류한다.
+"""1차 분석 AI 작업 1 그래프. 카테고리 분류(ROC-86)와 요소 분해(ROC-87)를 병렬로 실행한다.
 
 맞는 카테고리가 없으면 CATEGORY_UNMAPPED, 결정 모델을 쓸 수 없으면 AI_UNAVAILABLE로 작업을 끝낸다.
+요소 분해는 작업을 실패시키지 않는다. 3번 모두 쓸 요소가 없으면 소개의 낱말로 대신한다.
+분류가 실패하면 요소 분해 결과와 상관없이 작업이 실패한다.
 """
 
 import asyncio
@@ -10,7 +12,16 @@ from collections.abc import Awaitable, Callable
 from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
+from openai import OpenAIError
 
+from app.agents.elements import (
+    MAX_ATTEMPTS,
+    ElementsOutputError,
+    check_elements,
+    combine,
+    fallback_elements,
+    generate_elements,
+)
 from app.classification.category import (
     Category,
     ProductInput,
@@ -31,11 +42,22 @@ class IdeaAnalysisState(TypedDict):
     one_liner: str
     categories: list[dict]  # 요청의 서비스 세부 카테고리 {id, path, naverCategoryCode}
     category: dict
+    # 아래는 작업 결과 필드 이름 그대로 둔다(camelCase).
+    elements: list[dict]
+    elementSource: str  # "llm" 또는 "fallback"
+    keywords: list[str]
+    combinations: list[str]
+    attempts: int  # 요소 분해 LLM 호출 횟수
 
 
-# 작업 결과(result)에는 출력 항목만 담는다. 요소 분해 결과는 ROC-87에서 붙인다.
+# 작업 결과(result)에는 출력 항목만 담는다.
 class IdeaAnalysisOutput(TypedDict):
     category: dict
+    elements: list[dict]
+    elementSource: str
+    keywords: list[str]
+    combinations: list[str]
+    attempts: int
 
 
 Node = Callable[[IdeaAnalysisState], Awaitable[dict]]
@@ -106,6 +128,46 @@ async def classify(state: IdeaAnalysisState) -> dict:
     return {"category": category}
 
 
+def element_result(elements: list[dict], source: str, attempts: int) -> dict:
+    return {
+        "elements": elements,
+        "elementSource": source,
+        "keywords": [e["term"] for e in elements],
+        "combinations": combine(elements),
+        "attempts": attempts,
+    }
+
+
+async def split_elements(state: IdeaAnalysisState) -> dict:
+    """요소를 만들고 서버 검사를 통과한 것만 남긴다. 남은 게 없으면 다시 만들고, 3번 모두 없으면 낱말로 대신한다.
+
+    로그에는 횟수·개수·오류 종류만 남긴다. 한 줄 소개와 LLM 응답 원문은 남기지 않는다.
+    """
+    one_liner = state["one_liner"]
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        try:
+            raw = await generate_elements(one_liner)
+        except ElementsOutputError as exc:
+            logger.warning("요소 출력 형식 오류 attempt=%d %s", attempt, exc)
+            continue
+        except OpenAIError as exc:
+            # LiteLLM 오류(시간 초과·한도·응답 오류)는 모두 openai 예외를 이어받는다. 이것도 다시 만든다.
+            logger.warning(
+                "요소 LLM 호출 실패 attempt=%d error=%s", attempt, type(exc).__name__
+            )
+            continue
+        elements = check_elements(raw, one_liner)
+        logger.info(
+            "요소 검사 attempt=%d received=%d kept=%d", attempt, len(raw), len(elements)
+        )
+        if elements:
+            return element_result(elements, "llm", attempt)
+    elements = fallback_elements(one_liner)
+    logger.warning("요소 대체 사용 attempts=%d kept=%d", MAX_ATTEMPTS, len(elements))
+    return element_result(elements, "fallback", MAX_ATTEMPTS)
+
+
+# 분류와 요소 분해는 서로의 결과를 쓰지 않아 START에서 함께 시작하고, 둘 다 끝나면 END로 모인다.
 builder = StateGraph(IdeaAnalysisState, output_schema=IdeaAnalysisOutput)
 # 분류 노드의 LangSmith 실행 메타데이터에 모델·프롬프트 버전을 붙인다. 모델은 서버를 띄울 때의 환경변수 기준이다.
 builder.add_node(
@@ -113,6 +175,9 @@ builder.add_node(
     logged("classify", classify),
     metadata={"model": decision_model(), "promptVersion": PROMPT_VERSION},
 )
+builder.add_node("split_elements", logged("split_elements", split_elements))
 builder.add_edge(START, "classify")
+builder.add_edge(START, "split_elements")
 builder.add_edge("classify", END)
+builder.add_edge("split_elements", END)
 idea_analysis_graph = builder.compile()

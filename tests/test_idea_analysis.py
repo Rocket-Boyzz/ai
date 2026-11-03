@@ -1,20 +1,26 @@
-"""ROC-86: POST /ai/v1/idea-analyses가 202로 접수하고, 한 줄 소개를 서비스 세부 카테고리 하나로 분류한다.
+"""ROC-86·87: POST /ai/v1/idea-analyses가 202로 접수하고, 한 줄 소개를 서비스 세부 카테고리 하나로
+분류하면서(ROC-86) 같은 그래프에서 병렬로 요소를 나눈다(ROC-87).
 
-Decisions API는 부르지 않는다. 가짜 결정 클라이언트로 요청 내용과 결과 처리만 확인한다.
+Decisions API와 LLM은 부르지 않는다. 가짜 결정 클라이언트와 가짜 complete_json으로 처리만 확인한다.
 """
 
 import asyncio
+import json
+import threading
+from types import SimpleNamespace
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 from langchain_core.tracers.base import BaseTracer
 
+from app.agents import elements as elements_module
 from app.classification import category as category_module
 from app.classification import decisions as decisions_module
 from app.classification.decisions import DecisionUnavailable
 from app.classification.prompts import PROMPT_VERSION
 from app.graphs import idea_analysis as idea_analysis_module
+from app.graphs.idea_analysis import idea_analysis_graph
 from app.main import app
 
 client = TestClient(app)
@@ -32,6 +38,23 @@ CATEGORIES = [
     },
 ]
 REQUEST = {"oneLiner": "트러플 향을 더한 짜장 봉지라면", "categories": CATEGORIES}
+ELEMENTS_REPLY = {
+    "elements": [
+        {
+            "term": "트러플향",
+            "type": "flavor",
+            "fromWord": "트러플 향을",
+            "alternatives": ["트러플오일"],
+        },
+        {"term": "짜장", "type": "flavor", "fromWord": "짜장", "alternatives": []},
+        {
+            "term": "봉지라면",
+            "type": "product",
+            "fromWord": "봉지라면",
+            "alternatives": ["라면"],
+        },
+    ]
+}
 
 
 class RunRecorder(BaseTracer):
@@ -73,6 +96,21 @@ class FakeDecisions:
 def no_sleep(monkeypatch):
     """결정 API 재시도 대기에서 실제로 잠들지 않는다."""
     monkeypatch.setattr(decisions_module.time, "sleep", lambda seconds: None)
+
+
+@pytest.fixture(autouse=True)
+def llm(monkeypatch) -> SimpleNamespace:
+    """요소 분해 LLM 대신 ELEMENTS_REPLY를 돌려준다. before_reply가 있으면 응답 전에 부른다."""
+    fake = SimpleNamespace(calls=0, before_reply=None)
+
+    async def fake_complete_json(model: str, system_prompt: str, user_prompt: str):
+        fake.calls += 1
+        if fake.before_reply:
+            await fake.before_reply()
+        return json.dumps(ELEMENTS_REPLY)
+
+    monkeypatch.setattr(elements_module, "complete_json", fake_complete_json)
+    return fake
 
 
 @pytest.fixture
@@ -121,6 +159,75 @@ def test_confident_category_is_mapped_to_service_category(decisions) -> None:
     }
 
 
+def test_job_result_has_category_and_elements(decisions) -> None:
+    decisions("50013941", 0.93)
+
+    job = run()
+
+    assert job["status"] == "COMPLETED"
+    assert job["result"] == {
+        "category": {
+            "id": 12,
+            "path": ["식품", "라면/면류", "봉지라면"],
+            "naverCategoryCode": "50013941",
+            "confidence": 0.93,
+            "needsConfirmation": False,
+        },
+        "elements": [
+            {
+                "term": "트러플",
+                "type": "flavor",
+                "fromWord": "트러플 향을",
+                "alternatives": ["트러플오일"],
+            },
+            {"term": "짜장", "type": "flavor", "fromWord": "짜장", "alternatives": []},
+            {
+                "term": "봉지라면",
+                "type": "product",
+                "fromWord": "봉지라면",
+                "alternatives": ["라면"],
+            },
+        ],
+        "elementSource": "llm",
+        "keywords": ["트러플", "짜장", "봉지라면"],
+        "combinations": ["트러플짜장"],
+        "attempts": 1,
+    }
+
+
+def test_classification_and_elements_run_in_parallel(decisions, llm) -> None:
+    # 두 노드가 서로 상대가 시작하기를 기다린다. 차례로 실행되면 먼저 도는 쪽이 시간 초과로 False를 본다.
+    classify_started, elements_started = threading.Event(), threading.Event()
+    seen = {}
+    fake = decisions("50013941")
+    create = fake.create
+
+    def create_after_elements_start(**request) -> dict:
+        classify_started.set()
+        seen["classify"] = elements_started.wait(5)
+        return create(**request)
+
+    async def wait_for_classify() -> None:
+        elements_started.set()
+        seen["elements"] = await asyncio.to_thread(classify_started.wait, 5)
+
+    fake.create = create_after_elements_start
+    llm.before_reply = wait_for_classify
+
+    job = run()
+
+    assert seen == {"classify": True, "elements": True}
+    assert job["status"] == "COMPLETED"
+    assert set(job["result"]) >= {"category", "elements"}
+
+
+def test_graph_starts_both_nodes_from_start() -> None:
+    edges = {(e.source, e.target) for e in idea_analysis_graph.get_graph().edges}
+
+    assert {("__start__", "classify"), ("__start__", "split_elements")} <= edges
+    assert {("classify", "__end__"), ("split_elements", "__end__")} <= edges
+
+
 def test_low_confidence_category_needs_confirmation(decisions) -> None:
     decisions("50014000", 0.6)
 
@@ -146,10 +253,13 @@ def test_classifier_gets_one_liner_and_request_categories(decisions) -> None:
     assert data["상품명"] == "트러플 향을 더한 짜장 봉지라면"
 
 
-def test_unmapped_category_fails_job(decisions) -> None:
+def test_unmapped_category_fails_job(decisions, llm) -> None:
     decisions("CATEGORY_UNMAPPED", 0.88)
 
     job = run()
+
+    # 요소 분해가 성공해도 분류가 실패하면 작업은 CATEGORY_UNMAPPED로 끝난다.
+    assert llm.calls == 1
 
     assert job["status"] == "FAILED"
     assert job["error"] == {
