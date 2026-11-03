@@ -61,7 +61,9 @@ class AgePoint(CamelModel):
 class TrendItem(CamelModel):
     term: str = Field(min_length=1)
     queried_term: str = Field(alias="queriedTerm", min_length=1)
-    type: Literal["product", "ingredient", "flavor", "form", "unknown"]
+    # 요소 종류(ADR 초안 2절). 맛 표현은 단독 검색이 적어 요소로 뽑지 않으므로 flavor는 없다.
+    # unknown은 요소 분해가 실패해 낱말로 대신한 경우다(elementSource: fallback).
+    type: Literal["product", "ingredient", "form", "unknown"]
     status: ItemStatus
     error_code: Literal["TIMEOUT", "AUTH", "RATE_LIMITED", "HTTP_ERROR"] | None = Field(
         default=None, alias="errorCode"

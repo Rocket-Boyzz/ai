@@ -20,14 +20,14 @@
         {
           "term": "트러플",
           "queriedTerm": "트러플",
-          "type": "flavor",
+          "type": "ingredient",
           "status": "failed",
           "errorCode": "RATE_LIMITED"
         },
         {
           "term": "짜장",
           "queriedTerm": "짜장",
-          "type": "flavor",
+          "type": "ingredient",
           "status": "failed",
           "errorCode": "RATE_LIMITED"
         }

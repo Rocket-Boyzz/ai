@@ -144,7 +144,7 @@ def make_request(weekly: list[dict], **period) -> TrendRequest:
                         {
                             "term": "시험",
                             "queriedTerm": "시험",
-                            "type": "flavor",
+                            "type": "ingredient",
                             "status": "ok",
                             "weekly": weekly,
                         }

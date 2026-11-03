@@ -20,7 +20,7 @@
         {
           "term": "트러플",
           "queriedTerm": "트러플",
-          "type": "flavor",
+          "type": "ingredient",
           "status": "ok",
           "weekly": [
             {"period": "2026-09-07", "ratio": 73.19587},
@@ -104,7 +104,7 @@
         {
           "term": "짜장",
           "queriedTerm": "짜장",
-          "type": "flavor",
+          "type": "ingredient",
           "status": "ok",
           "weekly": [
             {"period": "2026-09-07", "ratio": 9.27835},

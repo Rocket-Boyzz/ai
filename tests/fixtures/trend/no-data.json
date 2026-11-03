@@ -20,13 +20,13 @@
         {
           "term": "치즈맛",
           "queriedTerm": "치즈맛",
-          "type": "flavor",
+          "type": "unknown",
           "status": "no_data"
         },
         {
           "term": "매콤한",
           "queriedTerm": "매콤한",
-          "type": "flavor",
+          "type": "unknown",
           "status": "no_data"
         }
       ]
