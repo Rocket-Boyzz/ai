@@ -691,8 +691,15 @@ def test_agent_gets_overview_evidence_and_no_rank_for_single_item_group(llm) -> 
         {"조합": "트러플짜장", "월 검색 수(PC+모바일)": "175회 이상"}
     ]
     elements, product = data["그룹"]
-    assert elements["항목"][0]["facts"]["그룹 안 평균 지수 순위"] == 1
-    assert "그룹 안 평균 지수 순위" not in product["항목"][0]["facts"]
+    # 순위 숫자 대신 서버가 만든 자연어 위치와 비교 상대를 준다(둘뿐이면 가장 큼·가장 작음).
+    first, second = elements["항목"][0]["facts"], elements["항목"][1]["facts"]
+    assert (first["같은 분야 안 관심"], first["비교"]) == ("가장 큼", "짜장보다 큼")
+    assert (second["같은 분야 안 관심"], second["비교"]) == (
+        "가장 작음",
+        "트러플보다 작음",
+    )
+    assert "같은 분야 안 관심" not in product["항목"][0]["facts"]
+    assert "순위" not in json.dumps(data["그룹"], ensure_ascii=False)
     assert (
         product["비교"] == "이 그룹에는 항목이 하나뿐이라 다른 요소와 비교하지 않는다."
     )
@@ -1031,7 +1038,7 @@ def test_upper_category_adds_fixed_notice_and_caution(llm) -> None:
     assert data["유의할 점 코드"][1] == {
         "code": "UPPER_CATEGORY",
         "이름": "상위 분야로 본 요소",
-        "대상": [{"원래 카테고리": "봉지라면", "조회한 분야": "라면"}],
+        "대상": ["봉지라면 분야 데이터가 부족해 라면 분야 기준으로 봄"],
     }
     assert "requestedCategoryName" not in llm.calls[0]["user"]
     assert UPPER_NOTICE not in llm.calls[0]["user"]
@@ -1419,14 +1426,16 @@ def test_agent_gets_only_the_facts_that_sentences_need(llm) -> None:
                 "관심이 적음",
                 "성별 클릭 비중(%)",
                 "비중이 큰 연령",
-                "그룹 안 평균 지수 순위",
+                "같은 분야 안 관심",
+                "비교",
             }
     first = data["그룹"][0]["항목"][0]["facts"]
     assert set(first) == {
         "최근 4주 추이",
         "성별 클릭 비중(%)",
         "비중이 큰 연령",
-        "그룹 안 평균 지수 순위",
+        "같은 분야 안 관심",
+        "비교",
     }
     text = llm.calls[0]["user"]
     for label in (
@@ -1436,3 +1445,33 @@ def test_agent_gets_only_the_facts_that_sentences_need(llm) -> None:
         "연령별 클릭 비중",
     ):
         assert label not in text
+
+
+def test_middle_item_of_three_is_marked_middle_with_neighbor(llm) -> None:
+    body = fixture("realistic.json")
+    group = body["groups"][0]
+    third = json.loads(json.dumps(group["items"][0], ensure_ascii=False))
+    third["term"] = third["queriedTerm"] = "치즈"
+    for key in ("weekly", "gender", "age"):
+        for point in third[key]:
+            point["ratio"] = round(point["ratio"] / 100, 5)
+    group["items"].append(third)
+
+    run(body)
+
+    facts = {
+        i["term"]: i["facts"]
+        for i in prompt_data(llm.calls[0]["user"])["그룹"][0]["항목"]
+    }
+    assert facts["트러플"]["같은 분야 안 관심"] == "가장 큼"
+    assert facts["치즈"]["같은 분야 안 관심"] == "가장 작음"
+    assert facts["짜장"]["같은 분야 안 관심"] == "중간"
+    assert (
+        "짜장" not in facts["짜장"]["비교"].split("보다")[1:]
+    )  # 자기 자신과 비교하지 않는다
+
+
+def test_prompt_forbids_label_words_and_keeps_placeholder_example() -> None:
+    assert "순위, 평균 지수, 그룹 안" in SYSTEM_PROMPT
+    assert "○○는 같은 분야에서 □□보다 관심이 큽니다." in SYSTEM_PROMPT
+    assert "□□ 분야 데이터가 부족해 △△ 분야 기준으로 보았으며" in SYSTEM_PROMPT

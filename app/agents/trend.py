@@ -40,7 +40,7 @@ USER_PROMPT = Template((PROMPT_DIR / "trend_user.md").read_text(encoding="utf-8"
 PROMPT_TAG = re.compile(r"<\s*/?\s*(?:입력|자료)\s*>")
 
 # 에이전트에 넘기는 facts 필드의 한국어 이름. 순서도 이대로 넣는다.
-# note가 쓰는 값(같은 그룹 안 순위, 성별 쏠림, 비중이 큰 연령)과 추이 방향·관심 적음 표시만 넘긴다.
+# note가 쓰는 값(성별 쏠림, 비중이 큰 연령)과 추이 방향·관심 적음 표시만 넘기고, 같은 그룹 안 순위는 자연어 위치(build_agent_input)로 넘긴다.
 # 평균·최고 주·이전/최근 평균·값이 있는 주 수·변화율·연령별 전체 비중·항목별 월 검색 수는 넘기지 않는다.
 # 있으면 note가 값을 이것저것 나열했다(실측). 변화율은 서버가 trend 문장에 쓰고, 월 검색 수는 화면이 따로 보여 준다.
 # 검증의 허용 수치(validate)는 이 목록과 상관없이 facts 전체로 만든다.
@@ -49,8 +49,13 @@ FACT_LABELS = {
     "lowInterest": "관심이 적음",
     "genderShare": "성별 클릭 비중(%)",
     "ageTop": "비중이 큰 연령",
-    "rankInGroup": "그룹 안 평균 지수 순위",
 }
+# 같은 그룹 안 순위는 숫자 대신 서버가 만든 자연어 위치로 넘긴다("순위가 1입니다" 같은 이름표 문장을 막는다).
+POSITION_LABEL = "같은 분야 안 관심"
+COMPARE_LABEL = "비교"
+POSITION_HIGHEST = "가장 큼"
+POSITION_LOWEST = "가장 작음"
+POSITION_MIDDLE = "중간"
 # 조합 월 검색 수(종합 근거·유의할 점 코드)의 한국어 이름. 항목 facts에는 넣지 않는다.
 SEARCHES_LABEL = "월 검색 수(PC+모바일)"
 DIRECTION_LABELS = {
@@ -116,12 +121,38 @@ def build_agent_input(items: list[ItemFacts], ids: dict[int, str]) -> list[dict]
             )
         else:
             group["항목"].append(
-                {"id": ids[index], "term": term, "facts": labeled_facts(item.facts)}
+                {
+                    "id": ids[index],
+                    "term": term,
+                    "facts": labeled_facts(item.facts),
+                    "_rank": item.facts["rankInGroup"],
+                }
             )
     for group in groups.values():
         if len(group["항목"]) < MIN_ITEMS_FOR_RANK:
+            for row in group["항목"]:
+                row.pop("_rank")
             group["비교"] = SINGLE_ITEM_NOTE
+        else:
+            add_positions(group["항목"])
     return list(groups.values())
+
+
+def add_positions(rows: list[dict]) -> None:
+    """같은 그룹 ok 항목이 둘 이상일 때 순위를 자연어 위치("가장 큼"·"가장 작음"·"중간")와 비교 상대로 바꿔 넣는다.
+
+    비교 상대는 바로 아래 순위 요소(1위는 "□□보다 큼"), 그 밖에는 바로 위 순위 요소("□□보다 작음")다.
+    """
+    ranked = sorted(rows, key=lambda row: row.pop("_rank"))
+    last = len(ranked) - 1
+    for index, row in enumerate(ranked):
+        if index == 0:
+            position, other, word = POSITION_HIGHEST, ranked[1], "큼"
+        else:
+            position = POSITION_LOWEST if index == last else POSITION_MIDDLE
+            other, word = ranked[index - 1], "작음"
+        row["facts"][POSITION_LABEL] = position
+        row["facts"][COMPARE_LABEL] = f"{other['term']}보다 {word}"
 
 
 def labeled_evidence(evidence: dict) -> dict:
@@ -154,11 +185,9 @@ def labeled_cautions(cautions: list[ServerCaution]) -> list[dict]:
 
     def targets(caution: ServerCaution) -> list:
         if caution.pairs:
+            # 문장 틀("□□ 분야 데이터가 부족해 △△ 분야 기준으로 보았으며, …")을 쓰기 쉬운 형태로 넘긴다.
             return [
-                {
-                    "원래 카테고리": strip_tags(requested),
-                    "조회한 분야": strip_tags(queried),
-                }
+                f"{strip_tags(requested)} 분야 데이터가 부족해 {strip_tags(queried)} 분야 기준으로 봄"
                 for requested, queried in caution.pairs
             ]
         if caution.searches:
