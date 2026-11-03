@@ -13,7 +13,7 @@ Feature: AI 인사이트 검증
 
   # 설계 기법: 동등 분할 (항목 하나씩 빠진 경우)
   # 8개 항목: conclusion, summary, evidence, target, improve, limit, risk, next
-  @TC-AI-003 @P0 @FR-042 @AIR-006 @AC-11 @AI @API @todo
+  @TC-AI-003 @P0 @FR-042 @AIR-006 @AC-11 @AI @API
   Scenario Outline: 8개 항목 중 하나라도 비어 있으면 스키마 검사에 실패한다
     Given 생성된 인사이트의 <항목> 항목이 비어 있고
     When 인사이트 검증을 실행하면
@@ -30,7 +30,7 @@ Feature: AI 인사이트 검증
       | risk       |
       | next       |
 
-  @TC-AI-003 @P0 @FR-042 @AIR-006 @AC-11 @AI @API @todo
+  @TC-AI-003 @P0 @FR-042 @AIR-006 @AC-11 @AI @API
   Scenario: 8개 항목이 모두 채워지고 근거 지표가 있으면 스키마 검사를 통과한다
     Given 생성된 인사이트의 8개 항목이 모두 채워져 있고
     And 근거 지표에 가상 구매 전환율 15%가 있고
@@ -38,7 +38,7 @@ Feature: AI 인사이트 검증
     Then schema 검사 결과는 통과다
 
   # 설계 기법: 동등 분할 (일치 / 값 불일치 / 집계에 없는 지표)
-  @TC-AI-006 @P0 @AIR-007 @AC-11 @NFR-004 @AI @todo
+  @TC-AI-006 @P0 @AIR-007 @AC-11 @NFR-004 @AI
   Scenario Outline: 근거 지표의 값은 집계 결과와 같아야 수치 검사를 통과한다
     Given 생성된 인사이트가 근거 지표로 <지표> <값>을 인용하고
     When 인사이트 검증을 실행하면
@@ -54,7 +54,7 @@ Feature: AI 인사이트 검증
 
   # 설계 기법: 동등 분할 (표기만 다름 / 반올림 인용 / 비율 표기)
   # 기준: 표기 차이만 같은 값으로 보고 허용 오차는 없다(ai ADR 2026-11-02 결정 1)
-  @TC-AI-006 @P0 @AIR-007 @AC-11 @NFR-004 @AI @todo
+  @TC-AI-006 @P0 @AIR-007 @AC-11 @NFR-004 @AI
   Scenario Outline: 표기만 다른 값은 같다고 보고, 반올림하거나 비율로 바꾼 값은 다르다고 본다
     Given 집계 지표 <지표>의 값이 <집계 값>이고
     And 생성된 인사이트가 근거 지표로 <지표> <인용 값>을 인용하고
@@ -71,7 +71,7 @@ Feature: AI 인사이트 검증
 
   # 설계 기법: 동등 분할 (허용 값 출처별 / 검사에서 빼는 표기 / 집계에 없는 값)
   # 기준: 문장 속 수치는 집계 지표·서버 판정 근거·소표본 기준에 있어야 한다. 연령대(N대)와 ISO 날짜는 수치로 보지 않는다(ai ADR 2026-11-02 결정 2)
-  @TC-AI-006 @P0 @AIR-007 @AC-11 @NFR-004 @AI @todo
+  @TC-AI-006 @P0 @AIR-007 @AC-11 @NFR-004 @AI
   Scenario Outline: 문장 속 수치는 집계·판정 근거·소표본 기준에 있는 값이어야 수치 검사를 통과한다
     Given 서버 판정 근거에 "직전 기간보다 고유 조회자가 20명 늘었다"가 있고
     And 생성된 인사이트의 summary 항목에 "<문장>"이 있고
