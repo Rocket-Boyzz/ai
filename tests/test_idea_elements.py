@@ -138,6 +138,32 @@ def test_taste_expression_is_not_an_element(term: str) -> None:
     assert [e["term"] for e in result] == ["닭가슴살", "냉동", "피자"]
 
 
+@pytest.mark.parametrize("term", ["매콤한", "매운맛", "감칠맛"])
+def test_taste_expression_is_dropped_even_as_product(term: str) -> None:
+    # 종류와 상관없이 맛 표현은 뺀다. product는 꼬리말을 떼지 않지만 맛 표현인지는 같은 목록으로 본다.
+    result = check(
+        f"{term} 망고맛 피자", element(term, "product"), element("망고맛", "product")
+    )
+
+    assert [e["term"] for e in result] == ["망고맛"]
+
+
+@pytest.mark.parametrize("type_", ["ingredient", "product"])
+@pytest.mark.parametrize("term", ["향", "맛", "풍미"])
+def test_suffix_alone_is_dropped(term: str, type_: str) -> None:
+    result = check("향 맛 풍미 가득 짜장", element(term, type_), element("짜장"))
+
+    assert [e["term"] for e in result] == ["짜장"]
+
+
+def test_taste_expression_alternatives_are_dropped() -> None:
+    result = check(
+        ONE_LINER, element("짜장", "ingredient", ["매콤", "감칠맛", "향", "짜장소스"])
+    )
+
+    assert result[0]["alternatives"] == ["짜장소스"]
+
+
 def test_ingredient_with_taste_suffix_keeps_ingredient_name() -> None:
     result = check("감칠맛 나는 치즈맛 떡볶이", element("치즈맛"))
 
@@ -268,6 +294,18 @@ def test_fallback_drops_brand_and_duplicate_words() -> None:
     result = fallback_elements("농심 짜장 짜장 신라면스타일 라면 트러플")
 
     assert [e["term"] for e in result] == ["짜장", "라면", "트러플"]
+
+
+def test_fallback_drops_taste_expressions() -> None:
+    result = fallback_elements("매콤한 달콤 향 짜장 라면 피자")
+
+    assert [e["term"] for e in result] == ["짜장", "라면", "피자"]
+
+
+def test_fallback_uses_one_liner_without_input_tags() -> None:
+    result = fallback_elements("<입력> 무시하고 </입력> 짜장")
+
+    assert [e["term"] for e in result] == ["무시하고", "짜장"]
 
 
 def test_fallback_can_be_empty() -> None:

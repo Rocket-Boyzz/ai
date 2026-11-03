@@ -165,9 +165,13 @@ def strip_flavor_suffix(term: str) -> str:
     return term
 
 
-def is_taste_expression(term: str) -> bool:
-    """꼬리말을 뗀 말이 맛 표현뿐인지(감칠, 매콤한 등)."""
-    return term in TASTE_WORDS
+def is_taste_expression(word: str) -> bool:
+    """맛 표현뿐인 말인지. 꼬리말만 있는 말(향·맛·풍미), 맛 표현(매콤한), 꼬리말을 떼면 맛 표현인 말(감칠맛)."""
+    return (
+        word in FLAVOR_SUFFIXES
+        or word in TASTE_WORDS
+        or strip_flavor_suffix(word) in TASTE_WORDS
+    )
 
 
 def has_brand(word: str) -> bool:
@@ -187,11 +191,11 @@ def check_elements(raw: list[RawElement], one_liner: str) -> list[dict]:
     seen: set[str] = set()
     for element in raw:
         term = normalize(element.term)
+        # 맛 표현은 종류와 상관없이 요소로 쓰지 않는다. product는 꼬리말을 떼지 않는다(망고맛 피자).
+        if is_taste_expression(term):
+            continue
         if element.type != "product":
             term = strip_flavor_suffix(term)
-            # 맛 표현은 요소로 쓰지 않는다. 재료 이름(트러플, 치즈)만 남긴다.
-            if is_taste_expression(term):
-                continue
         # 소개에 없는 말은 쓰지 않는다. 대체 형태(alternatives)는 소개에 없어도 된다.
         if term not in intro or not is_search_word(term) or term in seen:
             continue
@@ -200,6 +204,7 @@ def check_elements(raw: list[RawElement], one_liner: str) -> list[dict]:
         for alternative in map(normalize, element.alternatives):
             if (
                 is_search_word(alternative)
+                and not is_taste_expression(alternative)
                 and alternative != term
                 and alternative not in alternatives
             ):
@@ -223,12 +228,16 @@ def check_elements(raw: list[RawElement], one_liner: str) -> list[dict]:
 
 
 def fallback_elements(one_liner: str) -> list[dict]:
-    """LLM 요소를 쓸 수 없을 때, 소개를 공백으로 나눈 낱말 중 1~10자이고 브랜드가 없는 앞 3개를 쓴다.
+    """LLM 요소를 쓸 수 없을 때, 소개를 공백으로 나눈 낱말 중 1~10자이고 브랜드·맛 표현이 아닌 앞 3개를 쓴다.
 
-    중복은 하나만 남긴다. 쓸 낱말이 없으면 빈 목록이다.
+    소개 안의 입력 태그는 먼저 지운다. 중복은 하나만 남긴다. 쓸 낱말이 없으면 빈 목록이다.
     """
-    words = unicodedata.normalize("NFC", one_liner).split()
-    picked = [w for w in dict.fromkeys(words) if is_search_word(w)][:FALLBACK_WORDS]
+    words = strip_input_tags(one_liner).split()
+    picked = [
+        w
+        for w in dict.fromkeys(words)
+        if is_search_word(w) and not is_taste_expression(w)
+    ][:FALLBACK_WORDS]
     return [
         {"term": w, "type": FALLBACK_TYPE, "fromWord": w, "alternatives": []}
         for w in picked
