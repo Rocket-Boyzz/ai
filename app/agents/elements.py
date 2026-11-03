@@ -33,6 +33,10 @@ FALLBACK_WORDS = 3
 MAX_COMBINATIONS = 3
 # 맛·향 표현은 꼬리말을 붙이면 단독으로 검색되지 않는다(2026-11-03 네이버 실측). 긴 것부터 비교한다.
 FLAVOR_SUFFIXES = ("풍미", "향", "맛")
+# 떼고 남는 말이 이보다 짧으면(단맛·불맛·손맛) 떼지 않는다. 뗀 말이 뜻을 잃는다.
+MIN_STRIPPED_LENGTH = 2
+# 꼬리말이 낱말의 일부라 떼면 뜻이 없어지는 말. 길이 기준만으로는 걸러지지 않는다(감칠맛 → 감칠).
+SUFFIX_KEPT_WORDS = frozenset({"감칠맛"})
 # 실제 브랜드·상표(ai-agent-rules PoC 목록). 실제 목록과 관리 위치는 아직 정하지 않았다.
 BRAND_BANNED_WORDS = (
     "농심",
@@ -50,6 +54,8 @@ BRAND_BANNED_WORDS = (
 )
 FALLBACK_TYPE = "unknown"
 WHITESPACE = re.compile(r"\s+")
+# 소개 안의 입력 태그. 남겨 두면 소개가 <입력> 밖으로 빠져나가 지시처럼 읽힐 수 있다(ADR-017).
+INPUT_TAG = re.compile(r"</?\s*입력\s*>")
 
 
 # 문자열 자리에 숫자가 오는 등 형식이 다르면 바꾸지 않고 실패시키려고 strict로 둔다.
@@ -72,8 +78,18 @@ class ElementsOutputError(ValueError):
     """LLM 응답이 요소 스키마에 맞지 않음. 메시지에는 실패한 필드 위치와 오류 종류만 담는다."""
 
 
+def strip_input_tags(text: str) -> str:
+    """NFC로 맞춘 뒤 입력 태그를 더 바뀌지 않을 때까지 지운다(<입<입력>력>처럼 겹친 태그도 지운다)."""
+    text = unicodedata.normalize("NFC", text)
+    while True:
+        stripped = INPUT_TAG.sub("", text)
+        if stripped == text:
+            return text
+        text = stripped
+
+
 def build_user_prompt(one_liner: str) -> str:
-    return USER_PROMPT.substitute(one_liner=one_liner)
+    return USER_PROMPT.substitute(one_liner=strip_input_tags(one_liner))
 
 
 def parse_elements(content: str | None) -> list[RawElement]:
@@ -102,8 +118,10 @@ def normalize(text: str) -> str:
 
 
 def strip_flavor_suffix(term: str) -> str:
+    if term in SUFFIX_KEPT_WORDS:
+        return term
     for suffix in FLAVOR_SUFFIXES:
-        if term.endswith(suffix):
+        if term.endswith(suffix) and len(term) - len(suffix) >= MIN_STRIPPED_LENGTH:
             return term[: -len(suffix)]
     return term
 
@@ -139,11 +157,16 @@ def check_elements(raw: list[RawElement], one_liner: str) -> list[dict]:
                 and alternative not in alternatives
             ):
                 alternatives.append(alternative)
+        # fromWord도 소개에 있는 말이고 브랜드가 없을 때만 그대로 쓴다. 아니면 term으로 바꾼다.
+        from_word = element.from_word
+        normalized_from = normalize(from_word)
+        if not normalized_from or normalized_from not in intro or has_brand(from_word):
+            from_word = term
         checked.append(
             {
                 "term": term,
                 "type": element.type,
-                "fromWord": element.from_word,
+                "fromWord": from_word,
                 "alternatives": alternatives[:MAX_ALTERNATIVES],
             }
         )
@@ -153,9 +176,12 @@ def check_elements(raw: list[RawElement], one_liner: str) -> list[dict]:
 
 
 def fallback_elements(one_liner: str) -> list[dict]:
-    """LLM 요소를 쓸 수 없을 때, 소개를 공백으로 나눈 낱말 중 1~10자인 앞 3개를 쓴다."""
+    """LLM 요소를 쓸 수 없을 때, 소개를 공백으로 나눈 낱말 중 1~10자이고 브랜드가 없는 앞 3개를 쓴다.
+
+    중복은 하나만 남긴다. 쓸 낱말이 없으면 빈 목록이다.
+    """
     words = unicodedata.normalize("NFC", one_liner).split()
-    picked = [w for w in words if 1 <= len(w) <= MAX_TERM_LENGTH][:FALLBACK_WORDS]
+    picked = [w for w in dict.fromkeys(words) if is_search_word(w)][:FALLBACK_WORDS]
     return [
         {"term": w, "type": FALLBACK_TYPE, "fromWord": w, "alternatives": []}
         for w in picked

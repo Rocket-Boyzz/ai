@@ -133,13 +133,15 @@ def element_result(elements: list[dict], source: str, attempts: int) -> dict:
         "elements": elements,
         "elementSource": source,
         "keywords": [e["term"] for e in elements],
-        "combinations": combine(elements),
+        # 대체 낱말은 요소 종류를 모르니 조합을 만들지 않는다.
+        "combinations": combine(elements) if source == "llm" else [],
         "attempts": attempts,
     }
 
 
 async def split_elements(state: IdeaAnalysisState) -> dict:
     """요소를 만들고 서버 검사를 통과한 것만 남긴다. 남은 게 없으면 다시 만들고, 3번 모두 없으면 낱말로 대신한다.
+    쓸 낱말도 없으면 요소 없이(elements: []) 끝낸다. 작업은 실패시키지 않는다.
 
     로그에는 횟수·개수·오류 종류만 남긴다. 한 줄 소개와 LLM 응답 원문은 남기지 않는다.
     """
