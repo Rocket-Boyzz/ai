@@ -58,6 +58,8 @@ class ItemFacts:
     facts: dict | None  # ok가 아니면 None
     # 반올림 전 기간 평균. 관심 적음 판단에만 쓰고 결과에는 내지 않는다.
     raw_average: Decimal | None = None
+    # 상위 카테고리로 올라가 조회했을 때의 원래 세부 카테고리. 해석 문장에 이 이름을 분야로 쓰면 안 된다.
+    requested_category_name: str | None = None
 
 
 def build_facts(request: TrendRequest) -> list[ItemFacts]:
@@ -77,6 +79,7 @@ def build_facts(request: TrendRequest) -> list[ItemFacts]:
                 term=item.term,
                 status=item.status,
                 facts=None,
+                requested_category_name=group.requested_category_name,
             )
             if item.status == "ok":
                 weeks = weekly_values(item, request.period)

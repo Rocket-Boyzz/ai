@@ -34,6 +34,7 @@ from app.trends.schemas import TrendRequest
 from app.trends.sentences import (
     LIMITS,
     SOURCE,
+    category_notice,
     fixed_summary,
     no_result_overview,
     template_overview,
@@ -69,9 +70,14 @@ LLM_ERRORS = (
 
 
 class TrendOutput(TypedDict):
-    """작업 결과(result). 필드와 순서는 ADR 초안 4절 "결과"를 따른다."""
+    """작업 결과(result). 필드와 순서는 ADR 초안 4절 "결과"를 따른다.
+
+    groups는 ADR 결과 예시에 없던 필드다. 그룹(분야)마다 실제 조회한 분야와, 상위 카테고리로 올라갔을 때의
+    안내 문장(notice)을 담는다. interpretations[].groupScope로 연결한다.
+    """
 
     interpretations: list[dict]
+    groups: list[dict]
     combinations: list[dict]
     overview: str
     limits: list[str]
@@ -211,6 +217,7 @@ def item_rule(item: ItemFacts) -> ItemRule:
         frozenset(numbers_in(facts)),
         low_interest=facts["lowInterest"],
         comparable=facts["rankInGroup"] is not None,
+        requested_category=item.requested_category_name,
     )
 
 
@@ -250,6 +257,17 @@ async def assemble(state: TrendState) -> dict:
         }
         for index, item in enumerate(state["items"])
     ]
+    groups = [
+        {
+            "groupScope": group.scope,
+            "categoryName": group.category_name,
+            "requestedCategoryName": group.requested_category_name,
+            "notice": category_notice(
+                group.requested_category_name, group.category_name
+            ),
+        }
+        for group in request.groups
+    ]
     combinations = [
         {"term": v.term, "monthlySearches": monthly_searches(v)}
         for v in request.search_volume
@@ -257,6 +275,7 @@ async def assemble(state: TrendState) -> dict:
     ]
     return {
         "interpretations": interpretations,
+        "groups": groups,
         "combinations": combinations,
         "limits": list(LIMITS),
         "source": list(SOURCE),

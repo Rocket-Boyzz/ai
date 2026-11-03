@@ -10,6 +10,10 @@ NO_RESULT_OVERVIEW = (
 )
 # 관심이 적은 항목(같은 그룹 최고 평균의 1% 미만)에 덧붙이는 주의
 LOW_INTEREST_NOTE = "관심이 적어 변화 폭이 크게 보일 수 있습니다."
+# 세부 카테고리에 값이 없어 상위 카테고리로 올라가 조회한 그룹의 안내(ADR 초안 3·4절)
+UPPER_CATEGORY_NOTICE = (
+    "{requested} 분야 데이터가 부족해 {queried} 분야 기준으로 보여 줍니다."
+)
 
 LIMITS = [
     "네이버 쇼핑인사이트 클릭 추이이며, 같은 요청 안의 최댓값을 100으로 둔 상대 지수입니다. 실제 판매량이 아닙니다.",
@@ -18,6 +22,13 @@ LIMITS = [
     "성별·연령은 키워드 안의 클릭 비중이며 구매자 비율이 아닙니다.",
 ]
 SOURCE = ["네이버 쇼핑인사이트", "네이버 검색광고"]
+
+
+def category_notice(requested: str | None, queried: str) -> str | None:
+    """상위 카테고리로 올라가 조회했을 때만 안내 문장을 만든다. LLM에 맡기지 않는다."""
+    if requested is None:
+        return None
+    return UPPER_CATEGORY_NOTICE.format(requested=requested, queried=queried)
 
 
 def fixed_summary(status: str) -> str:

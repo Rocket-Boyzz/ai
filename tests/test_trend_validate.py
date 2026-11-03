@@ -63,6 +63,7 @@ def test_valid_reply_passes_all_checks() -> None:
         "numbers": "pass",
         "direction": "pass",
         "comparison": "pass",
+        "category": "pass",
         "lowInterest": "pass",
         "style": "pass",
         "bannedPhrases": "pass",
@@ -401,3 +402,38 @@ def test_low_interest_summary_must_warn_about_change_size(summary, expected) -> 
     result = validate_reply(reply({"냉동": summary}), rules, set())
 
     assert result.checks["lowInterest"] == expected
+
+
+@pytest.mark.parametrize(
+    ("summary", "overview", "expected"),
+    [
+        ("봉지라면은 라면 분야에서 21.73% 올랐습니다.", OVERVIEW, "pass"),
+        ("봉지라면은 봉지라면 분야에서 21.73% 올랐습니다.", OVERVIEW, "fail"),
+        ("봉지라면은 봉지라면분야에서 21.73% 올랐습니다.", OVERVIEW, "fail"),
+        (
+            "봉지라면은 라면 분야에서 21.73% 올랐습니다.",
+            "봉지라면 분야 관심이 오릅니다. 끝입니다.",
+            "fail",
+        ),
+    ],
+)
+def test_requested_category_must_not_be_used_as_queried_field(
+    summary, overview, expected
+) -> None:
+    # ROC-88: 상위 카테고리(라면)로 조회한 그룹의 수치를 원래 세부 카테고리(봉지라면) 분야로 말하지 않는다.
+    rules = [
+        ItemRule(
+            "product",
+            "봉지라면",
+            "up",
+            decimals("21.73"),
+            comparable=False,
+            requested_category="봉지라면",
+        )
+    ]
+
+    result = validate_reply(
+        reply({"봉지라면": summary}, overview=overview, scope="product"), rules, set()
+    )
+
+    assert result.checks["category"] == expected

@@ -1,12 +1,13 @@
 """트렌드 해석 문장 검사(ADR 초안 2026-11-03 4절 4단계).
 
-schema → numbers → direction → comparison → lowInterest → style → bannedPhrases 순서로 본다.
+schema → numbers → direction → comparison → category → lowInterest → style → bannedPhrases 순서로 본다.
 schema가 실패하면 나머지는 보지 않는다.
 - schema: ok 항목마다 1~2문장 해석 하나, 종합 문단(overview) 2~4문장.
 - numbers: 항목 해석(summary)은 그 항목의 서버 계산값·검색 수로만, 종합 문단은 종합 근거의 값으로만 대조한다.
   서버 계산값은 소수 둘째 자리라 첫째 자리로 줄여 인용하면 다른 값이다.
 - direction: 항목 해석의 상승·하락 표현이 그 항목의 서버 판정(direction)과 맞는지 본다.
 - comparison: 그룹에 ok 항목이 하나뿐인(순위 없음) 항목 해석에 다른 요소와 비교하는 표현이 없는지 본다.
+- category: 상위 카테고리로 올라가 조회한 그룹의 수치를 원래 세부 카테고리 분야("봉지라면 분야")로 말하지 않는지 본다.
 - lowInterest: 관심이 적은 항목 해석에 "변화 폭이 크게 보일 수 있다"는 주의가 있는지 본다.
 - style: 필드 이름(rankInGroup, lastAvg 등)이나 영어 낱말이 문장에 섞이지 않았는지 본다.
 - bannedPhrases: 판매·매출·수요·보장 같은 금지 표현. LLM이 쓴 문장만 본다(서버 고정 문장 limits는 보지 않는다).
@@ -95,6 +96,8 @@ class ItemRule:
     allowed: frozenset[Decimal]  # 이 항목 해석에 쓸 수 있는 수치
     low_interest: bool = False  # 같은 그룹 최고 평균의 1% 미만
     comparable: bool = True  # 그룹에 ok 항목이 둘 이상이라 순위가 있다
+    # 상위 카테고리로 올라가 조회했을 때의 원래 세부 카테고리. "{이 이름} 분야"로 말하면 실패다.
+    requested_category: str | None = None
 
     @property
     def key(self) -> Key:
@@ -159,6 +162,7 @@ def validate_reply(
         "numbers": check_numbers(output, by_key, overview_allowed),
         "direction": check_direction(output, by_key),
         "comparison": check_comparison(output, by_key),
+        "category": check_category(output, by_key),
         "lowInterest": check_low_interest(output, by_key),
         "style": check_style(texts),
         "bannedPhrases": check_banned_phrases(texts),
@@ -273,6 +277,27 @@ def check_comparison(output: TrendReply, rules: dict[Key, ItemRule]) -> list[str
             for word in COMPARISON_WORDS
             if compact(word) in text
         )
+    return reasons
+
+
+def check_category(output: TrendReply, rules: dict[Key, ItemRule]) -> list[str]:
+    """원래 세부 카테고리 이름을 수치의 분야로 쓰면 실패다. 수치는 실제 조회한 상위 분야 기준이기 때문이다.
+
+    항목 해석은 그 항목 그룹의 이름으로, 종합 문단은 올라간 모든 그룹의 이름으로 본다.
+    term 자체(예: 봉지라면)는 쓸 수 있고 "봉지라면 분야"처럼 분야로 말할 때만 잡는다.
+    """
+    reasons = []
+    for index, item in enumerate(output.interpretations):
+        requested = rules[(item.group_scope, item.term)].requested_category
+        if requested and compact(f"{requested}분야") in compact(item.summary):
+            reasons.append(f"category: summary[{index}]에 조회하지 않은 분야 이름")
+    requested_all = {
+        r.requested_category for r in rules.values() if r.requested_category
+    }
+    if any(
+        compact(f"{name}분야") in compact(output.overview) for name in requested_all
+    ):
+        reasons.append("category: overview에 조회하지 않은 분야 이름")
     return reasons
 
 

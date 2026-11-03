@@ -85,8 +85,27 @@ class TrendGroup(CamelModel):
     """같은 쇼핑인사이트 요청으로 조회한 항목 묶음. 지수는 이 그룹 안에서만 비교할 수 있다."""
 
     scope: Literal["elements", "product"]
+    # 실제로 조회한 분야. 지수·해석은 이 분야 기준이다.
     category_name: str = Field(alias="categoryName", min_length=1)
+    # 세부 카테고리에 값이 없어 상위 카테고리로 올라가 조회했을 때만 오는 원래 세부 카테고리(ADR 초안 3절).
+    requested_category_name: str | None = Field(
+        default=None, alias="requestedCategoryName"
+    )
     items: list[TrendItem] = Field(min_length=1)
+
+    @field_validator("requested_category_name")
+    @classmethod
+    def requested_category_not_blank(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("requestedCategoryName이 비어 있습니다.")
+        return value
+
+    @model_validator(mode="after")
+    def same_category_is_not_upper(self) -> "TrendGroup":
+        # 조회한 분야와 같으면 올라가지 않은 것이다. 거절하지 않고 없는 것으로 본다(안내 문장을 만들지 않는다).
+        if self.requested_category_name == self.category_name:
+            self.requested_category_name = None
+        return self
 
 
 class SearchVolume(CamelModel):

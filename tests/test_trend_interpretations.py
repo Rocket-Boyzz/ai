@@ -119,8 +119,24 @@ def test_valid_reply_completes_with_llm_summaries(llm) -> None:
     )
     assert result["source"] == ["네이버 쇼핑인사이트", "네이버 검색광고"]
     assert result["period"] == REALISTIC["period"]
+    # 상위 카테고리로 올라가지 않았으면 안내 문장이 없다.
+    assert result["groups"] == [
+        {
+            "groupScope": "elements",
+            "categoryName": "식품",
+            "requestedCategoryName": None,
+            "notice": None,
+        },
+        {
+            "groupScope": "product",
+            "categoryName": "봉지라면",
+            "requestedCategoryName": None,
+            "notice": None,
+        },
+    ]
     assert list(result) == [
         "interpretations",
+        "groups",
         "combinations",
         "overview",
         "limits",
@@ -358,6 +374,7 @@ def test_prompt_files_set_policy() -> None:
     assert "종합 근거" in SYSTEM_PROMPT
     assert "2~4문장" in SYSTEM_PROMPT
     assert "유망" in SYSTEM_PROMPT
+    assert "그룹의 `분야` 값만" in SYSTEM_PROMPT
     for phrase in ("매출", "시장 규모", "수요", "출시하면", "무조건"):
         assert phrase in SYSTEM_PROMPT
 
@@ -606,3 +623,100 @@ def test_server_sentences_have_no_banned_phrases(llm) -> None:
 
     assert check_banned_phrases(texts) == []
     assert all("수요" not in limit for limit in LIMITS)
+
+
+UPPER_NOTICE = "봉지라면 분야 데이터가 부족해 라면 분야 기준으로 보여 줍니다."
+UPPER_SUMMARIES = {
+    **SUMMARIES,
+    "봉지라면": "봉지라면은 라면 분야에서 최근 4주 지수가 이전 4주보다 21.73% 올랐고 50대 비중이 가장 큽니다.",
+}
+
+
+def upper_category_body(requested: object = "봉지라면") -> dict:
+    """봉지라면 분야에 값이 없어 백엔드가 상위 카테고리(라면)로 올라가 조회한 요청(ADR 초안 3절)."""
+    body = fixture("realistic.json")
+    body["groups"][1]["categoryName"] = "라면"
+    body["groups"][1]["requestedCategoryName"] = requested
+    return body
+
+
+def test_upper_category_adds_fixed_notice(llm) -> None:
+    # ROC-88: requestedCategoryName이 있으면 서버 고정 문장으로 안내한다. LLM에 맡기지 않는다.
+    llm.replies.append(llm_reply(UPPER_SUMMARIES))
+
+    result = run(upper_category_body())["result"]
+
+    assert result["attempts"] == 1
+    assert result["groups"][1] == {
+        "groupScope": "product",
+        "categoryName": "라면",
+        "requestedCategoryName": "봉지라면",
+        "notice": UPPER_NOTICE,
+    }
+    assert result["groups"][0]["notice"] is None
+    # LLM에는 실제 조회한 분야만 넣는다. 원래 세부 카테고리를 그룹 분야로 넣지 않는다.
+    data = prompt_data(llm.calls[0]["user"])
+    assert [group["분야"] for group in data["그룹"]] == ["식품", "라면"]
+    assert "requestedCategoryName" not in llm.calls[0]["user"]
+    assert UPPER_NOTICE not in llm.calls[0]["user"]
+
+
+def test_requested_category_used_as_group_field_is_regenerated(llm) -> None:
+    # ROC-88: 라면 분야에서 조회한 수치를 "봉지라면 분야"로 말하면 다시 만든다.
+    llm.replies.extend([llm_reply(SUMMARIES), llm_reply(UPPER_SUMMARIES)])
+
+    result = run(upper_category_body())["result"]
+
+    assert result["attempts"] == 2
+    assert result["interpretations"][2]["summary"] == UPPER_SUMMARIES["봉지라면"]
+
+
+def test_requested_category_in_overview_is_regenerated(llm) -> None:
+    llm.replies.extend(
+        [
+            llm_reply(
+                UPPER_SUMMARIES,
+                overview="봉지라면 분야에서 관심이 오르는 중입니다. 짜장은 내려가는 중입니다.",
+            ),
+            llm_reply(UPPER_SUMMARIES),
+        ]
+    )
+
+    assert run(upper_category_body())["result"]["attempts"] == 2
+
+
+def test_upper_category_templates_use_queried_category(llm) -> None:
+    llm.replies.extend(["{"] * 3)
+
+    result = run(upper_category_body())["result"]
+
+    texts = [result["overview"]] + [i["summary"] for i in result["interpretations"]]
+    assert all("봉지라면 분야" not in text for text in texts)
+    assert result["groups"][1]["notice"] == UPPER_NOTICE
+
+
+def test_requested_category_same_as_queried_is_ignored(llm) -> None:
+    # 올라가지 않았는데 같은 이름을 넣어 보낸 경우는 필드가 없는 것으로 본다.
+    body = fixture("realistic.json")
+    body["groups"][1]["requestedCategoryName"] = "봉지라면"
+
+    result = run(body)["result"]
+
+    assert result["groups"][1]["requestedCategoryName"] is None
+    assert result["groups"][1]["notice"] is None
+
+
+def test_null_requested_category_is_allowed(llm) -> None:
+    result = run(upper_category_body(None))["result"]
+
+    assert result["groups"][1]["notice"] is None
+
+
+@pytest.mark.parametrize("requested", ["", "   ", 12])
+def test_invalid_requested_category_returns_invalid_input(llm, requested) -> None:
+    response = client.post(
+        "/ai/v1/trend-interpretations", json=upper_category_body(requested)
+    )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "INVALID_INPUT"
