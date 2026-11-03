@@ -43,7 +43,7 @@
 | `name` | text | 4절 상품명 규칙 |
 | `price` | integer | 원 단위 정수, 0보다 크다. 수집 시점 판매가(행사가 반영) |
 | `unitLabel` | text | 4절 용량 표기 규칙 |
-| `description` | text | 소개문 (ROC-163에서 작성). 작성 전에는 빈 문자열 |
+| `description` | text | 소개문. 맛·식감 중심 2문장, 작성 기준은 [수집 기준 ADR](../adr/2026-10-30-existing-product-source.md) 결정 7. 아직 없거나 검사에 걸린 상품은 빈 문자열 |
 | `keywords` | text[] | 빈 배열 (채우는 방법은 확인 필요) |
 | `mainProductImageId` | uuid | 아래 `productImage.id` |
 | `publishedProductRevisionId` | null | 기존 상품은 수정본이 없다 |
