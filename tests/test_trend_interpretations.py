@@ -1361,3 +1361,32 @@ def test_requested_category_in_each_product_group(llm) -> None:
         "봉지라면 분야 데이터가 부족해 라면/면류 분야 기준으로 보여 줍니다.",
         UPPER_NOTICE,
     ]
+
+
+def test_latin_element_names_do_not_fail_style(llm) -> None:
+    # 요소 이름이 영문(HMR)이어도 LLM이 그 이름을 쓴 것만으로 style에 걸려 3번 실패하지 않는다.
+    body = json.loads(
+        json.dumps(REALISTIC, ensure_ascii=False).replace("트러플", "HMR")
+    )
+    llm.replies.append(llm_reply().replace("트러플", "HMR"))
+
+    result = run(body)["result"]
+
+    assert (result["attempts"], result["textSource"]) == (1, "llm")
+    assert "HMR" in result["overview"]["headline"]
+
+
+def test_caution_that_does_not_name_its_target_is_regenerated(llm) -> None:
+    # 대상 요소(짜장)를 말하지 않는 일반론 유의할 점은 다시 만든다.
+    llm.replies.append(
+        llm_reply(
+            cautions=[
+                {
+                    "code": "DOWN",
+                    "text": "관심이 내려가는 요소는 흐름을 더 지켜봐야 합니다.",
+                }
+            ]
+        )
+    )
+
+    assert run(REALISTIC)["result"]["attempts"] == 2

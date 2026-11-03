@@ -7,8 +7,16 @@ import pytest
 
 from app.trends.cautions import (
     CAUTION_LABELS,
+    DOWN,
+    FEW_COMBINATION_SEARCHES,
     FEW_COMBINATION_SEARCHES_BELOW,
+    FEW_WEEKS,
+    LOW_INTEREST,
+    MISSING,
+    UPPER_CATEGORY,
+    ServerCaution,
     assign_ids,
+    caution_targets,
     needs_extra,
     server_cautions,
 )
@@ -23,6 +31,7 @@ from app.trends.sentences import (
     template_texts,
     trend_sentence,
 )
+from app.trends.validate import ReplyRules, validate_reply
 
 FIXTURES = Path(__file__).parent / "fixtures" / "trend"
 
@@ -323,3 +332,36 @@ def test_template_without_ok_item_has_no_signals_and_no_notes() -> None:
     assert texts["signals"] == []
     assert texts["notes"] == {}
     assert list(texts["cautions"]) == ["MISSING"]
+
+
+def test_template_cautions_always_name_their_targets() -> None:
+    # 틀 문장은 cautionTarget 검사를 항상 통과해야 한다(서버가 쓴 문장이 서버 검사에 걸리면 안 된다).
+    cautions = [
+        ServerCaution(DOWN, ("짜장", "닭가슴살(식품 분야)")),
+        ServerCaution(LOW_INTEREST, ("트러플",)),
+        ServerCaution(FEW_WEEKS, ("피자",)),
+        ServerCaution(UPPER_CATEGORY, pairs=(("봉지라면", "라면"), ("김치", "반찬"))),
+        ServerCaution(UPPER_CATEGORY, pairs=(("봉지라면", "라면"),)),
+        ServerCaution(MISSING, ("닭",)),
+        ServerCaution(
+            FEW_COMBINATION_SEARCHES, searches=(("트러플짜장", "20회 미만"),)
+        ),
+        ServerCaution(
+            FEW_COMBINATION_SEARCHES, searches=(("트러플짜장", 80), ("바베큐피자", 50))
+        ),
+    ]
+
+    for caution in cautions:
+        rules = ReplyRules(
+            (), cautions=(caution.code,), caution_targets=caution_targets([caution])
+        )
+        reply = {
+            "headline": "x.",
+            "signals": ["x."],
+            "cautions": [{"code": caution.code, "text": template_caution(caution)}],
+            "nextChecks": ["가상 쇼핑몰 x."],
+            "notes": [],
+        }
+        result = validate_reply(json.dumps(reply, ensure_ascii=False), rules)
+
+        assert result.checks["cautionTarget"] == "pass", caution

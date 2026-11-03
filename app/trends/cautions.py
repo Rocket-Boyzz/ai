@@ -5,6 +5,7 @@ LLM이 유의할 점을 빠뜨리지 않게 서버가 먼저 정한다. 코드�
 서버 코드가 하나도 없으면 EXTRA(LLM이 종합 근거에서 하나 더 고름)가 1개 필수다.
 """
 
+import re
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -147,3 +148,24 @@ def few_searches(request: TrendRequest) -> tuple[tuple[str, int | str], ...]:
         if number is not None and number < FEW_COMBINATION_SEARCHES_BELOW:
             found.append((volume.term, searches))
     return tuple(found)
+
+
+# 같은 이름이 여러 그룹에 있을 때 붙는 "(식품 분야)" 꼬리. 문장에는 이름만 써도 대상을 말한 것으로 본다.
+CATEGORY_SUFFIX = re.compile(r"\([^()]*분야\)$")
+
+
+def caution_targets(cautions: list[ServerCaution]) -> dict[str, tuple[str, ...]]:
+    """코드 → 그 코드의 유의할 점 문장이 말해야 하는 이름들(하나 이상 들어 있으면 통과).
+
+    DOWN·LOW_INTEREST·FEW_WEEKS·MISSING은 해당 요소, UPPER_CATEGORY는 원래·조회 분야 이름, FEW_COMBINATION_SEARCHES는 조합 이름이다.
+    """
+    targets: dict[str, tuple[str, ...]] = {}
+    for caution in cautions:
+        names: list[str] = []
+        for term in caution.terms:
+            names.extend((term, CATEGORY_SUFFIX.sub("", term)))
+        for requested, queried in caution.pairs:
+            names.extend((requested, queried))
+        names.extend(term for term, _ in caution.searches)
+        targets[caution.code] = tuple(dict.fromkeys(name for name in names if name))
+    return targets

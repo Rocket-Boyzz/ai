@@ -1,7 +1,7 @@
 """트렌드 해석 문장 검사(ADR 초안 2026-11-03 4절 "검증").
 
 고정 틀(headline·signals·cautions·nextChecks·notes)의 모든 LLM 문장에 같은 검사를 한다.
-schema → numbers → direction → comparison → category → style → overviewJudgement → nextChecks → bannedPhrases 순서로 본다.
+schema → numbers → direction → comparison → category → cautionTarget → style → overviewJudgement → nextChecks → bannedPhrases 순서로 본다.
 schema가 실패하면 나머지는 보지 않는다.
 - schema: 칸 개수·짝(signals 1~3, nextChecks 1~2, 서버 코드마다 cautions 1개, EXTRA 규칙, ok 항목마다 note 1개)과
   모든 칸이 1문장인지. 구조화 출력이 칸 구조를 막아 주지만 개수와 짝은 서버가 다시 본다.
@@ -12,7 +12,9 @@ schema가 실패하면 나머지는 보지 않는다.
 - comparison: 그룹에 ok 항목이 하나뿐인(순위 없음) note에 다른 요소와 비교하는 표현이 없는지 본다.
 - category: 상위 카테고리로 올라가 조회한 그룹의 수치를 원래 세부 카테고리 분야("봉지라면 분야")로 말하지 않는지 본다.
   UPPER_CATEGORY 유의할 점은 그 이름을 말하는 것이 일이라 이 검사에서 뺀다.
+- cautionTarget: 유의할 점 문장이 그 코드의 대상(요소·분야·조합 이름)을 하나 이상 말하는지 본다. 대상 없는 일반론을 막는다.
 - style: 필드 이름(rankInGroup, lastAvg 등)이나 영어 낱말이 문장에 섞이지 않았는지 본다.
+  이번 요청의 요소·조합·분야 이름(HMR, BBQ처럼 영문일 수 있다)은 검사 전에 지운다.
 - overviewJudgement: headline·signals·cautions·nextChecks에 유망·추천·점수·순위·평균이 없는지 본다(note는 제외).
 - nextChecks: 각 문장에 "가상 쇼핑몰"이 있는지 본다.
 - bannedPhrases: 판매·매출·수요·보장 같은 금지 표현. LLM이 쓴 문장만 본다(서버 고정 문장 limits는 보지 않는다).
@@ -162,6 +164,10 @@ class ReplyRules:
     # 추이 방향을 말하지 않는 요소(값 없음·판단 안 함 등)의 이름. 종합 칸에서 이름 위치만 잡아,
     # 방향이 있는 짧은 이름(피자)이 긴 이름(닭가슴살피자) 안에서 다시 잡히지 않게 한다.
     other_terms: frozenset[str] = frozenset()
+    # 코드 → 그 유의할 점 문장이 말해야 하는 이름들(요소·분야·조합). 비어 있으면 그 코드는 대상을 검사하지 않는다.
+    caution_targets: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    # 이번 요청의 요소·조합·분야 이름. 영문 이름(HMR)을 문장에 써도 style이 영어 낱말로 보지 않게 한다.
+    known_names: frozenset[str] = frozenset()
 
     @property
     def requested_categories(self) -> set[str]:
@@ -253,7 +259,8 @@ def validate_reply(reply: str | None, rules: ReplyRules) -> TrendValidation:
         "direction": check_direction(cells, items, rules),
         "comparison": check_comparison(cells, items),
         "category": check_category(cells, items, rules),
-        "style": check_style(cells),
+        "cautionTarget": check_caution_target(cells, rules),
+        "style": check_style(cells, rules.known_names),
         "overviewJudgement": check_overview_judgement(cells),
         "nextChecks": check_next_checks(cells),
         "bannedPhrases": banned_phrase_reasons([(c.name, c.text) for c in cells]),
@@ -508,13 +515,45 @@ def check_category(
     return reasons
 
 
-def check_style(cells: list[Cell]) -> list[str]:
-    """영문자 3자 이상이 이어지면 실패다. 필드 이름이 그대로 문장에 들어간 경우를 잡는다."""
-    return [
-        f"style: {cell.name}에 영문 낱말"
-        for cell in cells
-        if LATIN_WORD.search(normalize(cell.text))
-    ]
+def check_caution_target(cells: list[Cell], rules: ReplyRules) -> list[str]:
+    """유의할 점 문장에 그 코드의 대상 이름이 하나도 없으면 실패다. 이름은 공백을 지우고 비교한다."""
+    reasons = []
+    for cell in cells:
+        names = rules.caution_targets.get(cell.code or "")
+        if not names:
+            continue
+        squeezed = compact(cell.text)
+        if not any(compact(name) in squeezed for name in names):
+            reasons.append(f"cautionTarget: {cell.name}에 대상 이름 없음")
+    return reasons
+
+
+def check_style(
+    cells: list[Cell], known_names: frozenset[str] = frozenset()
+) -> list[str]:
+    """영문자 3자 이상이 이어지면 실패다. 필드 이름이 그대로 문장에 들어간 경우를 잡는다.
+
+    이번 요청의 요소·조합·분야 이름은 먼저 지운다(영문 이름 HMR을 쓴 것은 필드 이름이 아니다).
+    이름 글자 사이의 띄어쓰기가 달라도 같은 이름으로 본다.
+    """
+    names = sorted(
+        (normalize(name) for name in known_names if LATIN_WORD.search(name)),
+        key=len,
+        reverse=True,
+    )
+    pattern = (
+        re.compile("|".join(r"\s*".join(map(re.escape, name)) for name in names))
+        if names
+        else None
+    )
+    reasons = []
+    for cell in cells:
+        text = normalize(cell.text)
+        if pattern:
+            text = pattern.sub(" ", text)
+        if LATIN_WORD.search(text):
+            reasons.append(f"style: {cell.name}에 영문 낱말")
+    return reasons
 
 
 def check_overview_judgement(cells: list[Cell]) -> list[str]:

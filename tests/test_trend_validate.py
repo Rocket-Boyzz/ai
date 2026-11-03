@@ -74,6 +74,7 @@ def test_valid_reply_passes_all_checks() -> None:
         "direction": "pass",
         "comparison": "pass",
         "category": "pass",
+        "cautionTarget": "pass",
         "style": "pass",
         "overviewJudgement": "pass",
         "nextChecks": "pass",
@@ -615,3 +616,121 @@ def test_longer_untracked_term_is_not_split_by_a_shorter_tracked_term() -> None:
     )
 
     assert check(rules, headline=headline).checks["direction"] == "pass"
+
+
+LATIN_RULES = ReplyRules(
+    (ItemRule("e1", "HMR", "up", decimals("74.1")),),
+    cautions=(),
+    overview_allowed=frozenset({Decimal(175)}),
+    overview_directions={"HMR": "up"},
+    other_terms=frozenset({"HMR", "BBQ"}),
+    # 이번 요청에서 쓰는 이름(조합·분야 포함). 영문이어도 문장에 써도 된다.
+    known_names=frozenset({"HMR", "BBQ", "HMR감자", "HMR 감자 그라탕"}),
+)
+
+
+def test_latin_names_in_this_request_pass_style() -> None:
+    # 요소·조합·분야 이름이 영문(HMR, BBQ)이면 LLM이 그 이름을 쓰기만 해도 실패하던 문제.
+    result = validate_reply(
+        json.dumps(
+            body(
+                headline="HMR은 최근 4주 관심이 오르는 흐름입니다.",
+                signals=["HMR감자 조합의 월 검색 수는 175회 이상입니다."],
+                cautions=[{"code": "EXTRA", "text": "BBQ 맛은 근거가 적습니다."}],
+                notes=[{"id": "e1", "text": "HMR은 30·40대 클릭 비중이 높습니다."}],
+            ),
+            ensure_ascii=False,
+        ),
+        LATIN_RULES,
+    )
+
+    assert result.checks["style"] == "pass"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"headline": "HMR의 rankInGroup 이 큽니다."},
+        {"signals": ["HMR과 direction이 같습니다."]},
+        {"notes": [{"id": "e1", "text": "HMR의 lastAvg는 높습니다."}]},
+    ],
+)
+def test_field_names_still_fail_style_next_to_latin_names(change) -> None:
+    base = {
+        "cautions": [{"code": "EXTRA", "text": "근거가 적습니다."}],
+        "notes": [{"id": "e1", "text": "30·40대 클릭 비중이 높습니다."}],
+    }
+    result = validate_reply(
+        json.dumps(body(**{**base, **change}), ensure_ascii=False), LATIN_RULES
+    )
+
+    assert result.checks["style"] == "fail"
+
+
+# 유의할 점 문장은 대상 요소·분야·조합을 말해야 한다(cautionTarget).
+TARGET_RULES = ReplyRules(
+    ITEMS,
+    cautions=("DOWN", "UPPER_CATEGORY", "FEW_COMBINATION_SEARCHES"),
+    overview_allowed=frozenset({Decimal(175), Decimal(20)}),
+    overview_directions=DIRECTIONS,
+    caution_targets={
+        "DOWN": ("짜장",),
+        "UPPER_CATEGORY": ("봉지라면", "라면"),
+        "FEW_COMBINATION_SEARCHES": ("트러플짜장",),
+    },
+)
+
+
+def target_cautions(down: str, upper: str, few: str) -> list[dict]:
+    return [
+        {"code": "DOWN", "text": down},
+        {"code": "UPPER_CATEGORY", "text": upper},
+        {"code": "FEW_COMBINATION_SEARCHES", "text": few},
+    ]
+
+
+GOOD_TARGETS = target_cautions(
+    "짜장은 최근 4주 관심이 내려가고 있습니다.",
+    "봉지라면 분야 데이터가 부족해 라면 분야 기준으로 보았습니다.",
+    "트러플짜장 조합의 월 검색 수는 20회 미만입니다.",
+)
+
+
+def test_caution_naming_its_targets_passes() -> None:
+    result = check(TARGET_RULES, cautions=GOOD_TARGETS)
+
+    assert result.checks["cautionTarget"] == "pass"
+
+
+@pytest.mark.parametrize(
+    "code, text",
+    [
+        ("DOWN", "관심이 내려가고 있어 흐름을 더 지켜봐야 합니다."),
+        ("DOWN", "트러플은 최근 4주 관심이 내려가고 있습니다."),
+        ("UPPER_CATEGORY", "데이터가 부족해 상위 분야 기준으로 보았습니다."),
+        ("FEW_COMBINATION_SEARCHES", "함께 찾는 소비자는 아직 적습니다."),
+    ],
+)
+def test_caution_without_its_target_fails(code, text) -> None:
+    cautions = [{**c, "text": text} if c["code"] == code else c for c in GOOD_TARGETS]
+
+    result = check(TARGET_RULES, cautions=cautions)
+
+    assert result.checks["cautionTarget"] == "fail"
+    assert any(r.startswith(f"cautionTarget: cautions[{code}]") for r in result.reasons)
+
+
+def test_caution_target_matching_ignores_spaces() -> None:
+    cautions = [
+        {**c, "text": "트러플 짜장 조합의 월 검색 수는 20회 미만입니다."}
+        if c["code"] == "FEW_COMBINATION_SEARCHES"
+        else c
+        for c in GOOD_TARGETS
+    ]
+
+    assert check(TARGET_RULES, cautions=cautions).checks["cautionTarget"] == "pass"
+
+
+def test_extra_caution_and_rules_without_targets_are_not_checked() -> None:
+    # EXTRA는 대상이 없다. 대상을 모르는 규칙(caution_targets 없음)이면 검사하지 않는다.
+    assert check().checks["cautionTarget"] == "pass"

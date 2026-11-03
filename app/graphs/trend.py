@@ -29,6 +29,7 @@ from app.trends.cautions import (
     EXTRA,
     ServerCaution,
     assign_ids,
+    caution_targets,
     server_cautions,
 )
 from app.trends.facts import (
@@ -165,7 +166,7 @@ async def skip_llm(state: TrendState) -> dict:
 async def interpret(state: TrendState) -> dict:
     request, items, evidence = state["request"], state["items"], state["evidence"]
     ids, cautions = state["ids"], state["cautions"]
-    rules = reply_rules(items, ids, evidence, cautions)
+    rules = reply_rules(request, items, ids, evidence, cautions)
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
             reply = await request_interpretation(
@@ -222,6 +223,7 @@ async def interpret(state: TrendState) -> dict:
 
 
 def reply_rules(
+    request: TrendRequest,
     items: list[ItemFacts],
     ids: dict[int, str],
     evidence: dict,
@@ -235,7 +237,25 @@ def reply_rules(
         overview_allowed=frozenset(numbers_in(evidence)),
         overview_directions=overview_directions(evidence),
         other_terms=frozenset(strip_tags(item.term) for item in items),
+        # 유의할 점 문장이 말해야 하는 이름(태그를 지운 값. 프롬프트에 넣은 이름과 같다)
+        caution_targets={
+            code: tuple(strip_tags(name) for name in names)
+            for code, names in caution_targets(cautions).items()
+        },
+        known_names=request_names(request, items),
     )
+
+
+def request_names(request: TrendRequest, items: list[ItemFacts]) -> frozenset[str]:
+    """이번 요청의 요소·조합·분야·카테고리 이름. 영문 이름을 문장에 써도 style이 막지 않게 한다."""
+    names = {item.term for item in items}
+    names.update(volume.term for volume in request.search_volume)
+    names.update(request.category.path)
+    for group in request.groups:
+        names.add(group.category_name)
+        if group.requested_category_name:
+            names.add(group.requested_category_name)
+    return frozenset(strip_tags(name) for name in names)
 
 
 def overview_directions(evidence: dict) -> dict[str, str]:
