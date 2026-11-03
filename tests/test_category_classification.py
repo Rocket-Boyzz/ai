@@ -9,6 +9,7 @@ import httpx
 import pytest
 
 from app import settings
+from app.classification import decisions
 from app.classification.category import (
     AUTO_ACCEPT,
     Category,
@@ -26,6 +27,15 @@ from app.classification.decisions import (
     ask_choice,
     default_client,
 )
+
+
+@pytest.fixture(autouse=True)
+def no_sleep(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """재시도 대기에서 실제로 잠들지 않고 대기 시간만 기록한다."""
+    waits: list[float] = []
+    monkeypatch.setattr(decisions.time, "sleep", waits.append)
+    return waits
+
 
 CATEGORIES = [
     Category(code="50013941", path="식품 > 라면/면류 > 라면 > 봉지라면"),
@@ -188,7 +198,9 @@ def test_unmapped_example_shows_unmapped_label() -> None:
 
 def test_api_error_is_retried_up_to_three_attempts() -> None:
     client = FakeDecisions(
-        "50013941", 0.9, failures=[RuntimeError("일시 오류"), RuntimeError("일시 오류")]
+        "50013941",
+        0.9,
+        failures=[httpx.ConnectError("일시 오류"), httpx.ConnectError("일시 오류")],
     )
     result = classify_category(ProductInput(name="라면"), CATEGORIES, client=client)
 
@@ -197,7 +209,9 @@ def test_api_error_is_retried_up_to_three_attempts() -> None:
 
 
 def test_api_error_after_three_attempts_raises() -> None:
-    client = FakeDecisions("50013941", 0.9, failures=[RuntimeError("일시 오류")] * 3)
+    client = FakeDecisions(
+        "50013941", 0.9, failures=[httpx.ConnectError("일시 오류")] * 3
+    )
 
     with pytest.raises(DecisionUnavailable):
         classify_category(ProductInput(name="라면"), CATEGORIES, client=client)
@@ -346,3 +360,135 @@ def test_http_timeout_comes_from_settings(monkeypatch: pytest.MonkeyPatch) -> No
     ask_choice(http_client(handler), "규칙", {}, QUESTION)
 
     assert seen[0]["read"] == 7.0 and seen[0]["connect"] == 7.0
+
+
+def error_handler(statuses: list, calls: list):
+    """호출마다 statuses를 차례로 돌려준다. 값은 (상태코드, 헤더) 또는 'ok'."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        item = statuses[min(len(calls), len(statuses)) - 1]
+        if item == "ok":
+            return httpx.Response(200, json=choice_response("a", 0.9))
+        status, headers = item
+        return httpx.Response(status, headers=headers)
+
+    return handler
+
+
+def test_retry_waits_exponentially_and_not_after_last_attempt(no_sleep) -> None:
+    calls: list = []
+    handler = error_handler([(500, {})], calls)
+
+    with pytest.raises(DecisionUnavailable):
+        ask_choice(http_client(handler), "규칙", {}, QUESTION)
+
+    assert len(calls) == MAX_ATTEMPTS
+    assert no_sleep == [1.0, 2.0]
+
+
+def test_retry_after_header_is_used_with_cap(no_sleep) -> None:
+    calls: list = []
+    handler = error_handler(
+        [(429, {"Retry-After": "3"}), (503, {"Retry-After": "999"}), "ok"], calls
+    )
+
+    answer = ask_choice(http_client(handler), "규칙", {}, QUESTION)
+
+    assert answer.choice == "a"
+    assert no_sleep == [3.0, decisions.RETRY_AFTER_MAX_SECONDS]
+
+
+def test_429_without_retry_after_uses_backoff(no_sleep) -> None:
+    calls: list = []
+    handler = error_handler([(429, {}), "ok"], calls)
+
+    ask_choice(http_client(handler), "규칙", {}, QUESTION)
+
+    assert no_sleep == [1.0]
+
+
+def test_invalid_json_body_is_retried(no_sleep) -> None:
+    calls: list = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        if len(calls) == 1:
+            return httpx.Response(200, content=b"<html>")
+        return httpx.Response(200, json=choice_response("a", 0.9))
+
+    assert ask_choice(http_client(handler), "규칙", {}, QUESTION).choice == "a"
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("status", [400, 404, 422])
+def test_other_client_errors_stop_without_retry(status: int, no_sleep) -> None:
+    calls: list = []
+    handler = error_handler([(status, {})], calls)
+
+    with pytest.raises(DecisionUnavailable) as info:
+        ask_choice(http_client(handler), "규칙", {}, QUESTION)
+
+    assert len(calls) == 1 and no_sleep == []
+    assert str(info.value).endswith(f"HTTP {status}")
+
+
+def test_programmer_error_is_not_retried() -> None:
+    class Broken:
+        calls = 0
+
+        def create(self, **request):
+            self.calls += 1
+            raise TypeError("버그")
+
+    broken = Broken()
+    with pytest.raises(TypeError):
+        ask_choice(broken, "규칙", {}, QUESTION)
+    assert broken.calls == 1
+
+
+def _chain(error: BaseException | None):
+    while error is not None:
+        yield error
+        error = error.__cause__ or error.__context__
+
+
+@pytest.mark.parametrize("status", [401, 403, 500])
+def test_api_key_is_not_in_exception_chain(status: int) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(status)
+
+    with pytest.raises(DecisionUnavailable) as info:
+        ask_choice(http_client(handler), "규칙", {}, QUESTION)
+
+    for error in _chain(info.value):
+        assert "sk-test-secret" not in str(error)
+        assert "sk-test-secret" not in repr(error)
+
+
+def test_default_client_is_shared_and_uses_base_url(monkeypatch) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-one")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://proxy.test/v1/")
+    first = default_client()
+
+    assert isinstance(first, DecisionsClient)
+    assert default_client() is first
+    assert first._url == "https://proxy.test/v1/decisions"
+
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-two")
+    assert default_client() is not first
+
+    monkeypatch.delenv("OPENAI_BASE_URL")
+    assert default_client()._url == "https://api.openai.com/v1/decisions"
+
+
+def test_client_reuses_connection_client_and_closes() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=choice_response("a", 0.9))
+
+    with http_client(handler) as client:
+        client.create()
+        first = client._http
+        client.create()
+        assert client._http is first
+    assert client._http is None

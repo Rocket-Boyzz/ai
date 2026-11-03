@@ -7,8 +7,13 @@ openai SDK는 쓰지 않고 httpx로 직접 부른다. LiteLLM 정식판은 open
 Decisions API는 openai 3.41 이상에만 있어서, SDK를 넣으면 LiteLLM과 함께 설치할 수 없다.
 """
 
+import json
 import os
+import threading
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Self
 
 import httpx
 
@@ -20,6 +25,10 @@ MAX_ATTEMPTS = 3
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
 # 인증·권한 오류는 다시 해도 같으므로 재시도하지 않는다
 NO_RETRY_STATUS = (401, 403)
+# 재시도 전 대기(초): 1번째 실패 뒤 1초, 2번째 실패 뒤 2초. 429·503의 Retry-After가 있으면 그 값(상한 적용)
+RETRY_BACKOFF_SECONDS = (1.0, 2.0)
+RETRY_AFTER_MAX_SECONDS = 10.0
+RETRY_AFTER_STATUS = (429, 503)
 
 
 class DecisionUnavailable(Exception):
@@ -45,7 +54,10 @@ def decision_model() -> str:
 
 
 class DecisionsClient:
-    """POST {base_url}/decisions 를 부르고 응답 JSON(dict)을 돌려준다. 오류는 httpx 예외로 올린다."""
+    """POST {base_url}/decisions 를 부르고 응답 JSON(dict)을 돌려준다. 오류는 httpx 예외로 올린다.
+
+    httpx.Client 하나를 처음 쓸 때 만들어 계속 쓴다(여러 스레드에서 써도 된다). 다 쓰면 close().
+    """
 
     def __init__(
         self,
@@ -56,25 +68,65 @@ class DecisionsClient:
         self._api_key = api_key
         self._url = f"{base_url.rstrip('/')}/decisions"
         self._transport = transport
+        self._http: httpx.Client | None = None
+        self._lock = threading.Lock()
+
+    def _client(self) -> httpx.Client:
+        with self._lock:
+            if self._http is None:
+                self._http = httpx.Client(transport=self._transport)
+            return self._http
 
     def create(self, **request) -> dict:
-        with httpx.Client(
-            timeout=settings.LLM_TIMEOUT_SECONDS, transport=self._transport
-        ) as http:
-            response = http.post(
-                self._url,
-                headers={"Authorization": f"Bearer {self._api_key}"},
-                json=request,
-            )
-            response.raise_for_status()
-            return response.json()
+        response = self._client().post(
+            self._url,
+            headers={"Authorization": f"Bearer {self._api_key}"},
+            json=request,
+            timeout=settings.LLM_TIMEOUT_SECONDS,
+        )
+        response.raise_for_status()
+        return response.json()
+
+    def close(self) -> None:
+        with self._lock:
+            if self._http is not None:
+                self._http.close()
+                self._http = None
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *exc_info) -> None:
+        self.close()
+
+
+_shared_clients: dict[tuple[str, str], DecisionsClient] = {}
+_shared_lock = threading.Lock()
 
 
 def default_client() -> DecisionsClient:
+    """환경 변수 설정의 클라이언트. 같은 (키, 주소)면 하나를 공유해 연결을 재사용한다."""
     api_key = os.getenv("OPENAI_API_KEY")
     if not api_key:
         raise DecisionUnavailable("OPENAI_API_KEY가 설정되지 않았습니다")
-    return DecisionsClient(api_key, os.getenv("OPENAI_BASE_URL") or DEFAULT_BASE_URL)
+    base_url = os.getenv("OPENAI_BASE_URL") or DEFAULT_BASE_URL
+    with _shared_lock:
+        key = (api_key, base_url)
+        if key not in _shared_clients:
+            _shared_clients[key] = DecisionsClient(api_key, base_url)
+        return _shared_clients[key]
+
+
+def _retry_delay(attempt: int, error: Exception) -> float:
+    """attempt번째(1부터) 실패 뒤 기다릴 초."""
+    if (
+        isinstance(error, httpx.HTTPStatusError)
+        and error.response.status_code in RETRY_AFTER_STATUS
+    ):
+        value = error.response.headers.get("Retry-After", "").strip()
+        if value.isdigit():
+            return min(float(value), RETRY_AFTER_MAX_SECONDS)
+    return RETRY_BACKOFF_SECONDS[min(attempt, len(RETRY_BACKOFF_SECONDS)) - 1]
 
 
 def ask_choice(
@@ -83,6 +135,7 @@ def ask_choice(
     data: dict,
     question: Choice,
     image_urls: list[str] | None = None,
+    sleep: Callable[[float], None] | None = None,
 ) -> ChoiceAnswer:
     """data(JSON)와 이미지를 한 번 보내고 Choice 질문 하나의 답을 받는다."""
     content = [{"type": "input_json", "data": data}]
@@ -104,20 +157,24 @@ def ask_choice(
             }
         ],
     }
+    sleep = sleep or time.sleep
     last_error: Exception | None = None
-    for _ in range(MAX_ATTEMPTS):
+    for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
             response = client.create(**request)
             break
         except httpx.HTTPStatusError as e:
-            if e.response.status_code in NO_RETRY_STATUS:
+            status = e.response.status_code
+            # 인증·권한 오류와 그 밖의 4xx는 같은 요청을 다시 보내도 같다. 429와 5xx만 재시도한다
+            if status in NO_RETRY_STATUS or (status < 500 and status != 429):
                 raise DecisionUnavailable(
-                    f"결정 모델을 쓸 수 없습니다: HTTP {e.response.status_code}"
+                    f"결정 모델을 쓸 수 없습니다: HTTP {status}"
                 ) from None
             last_error = e
-        # 그 밖의 오류(타임아웃·연결·잘못된 응답 등)는 재시도한다
-        except Exception as e:  # noqa: BLE001
+        except (httpx.TransportError, json.JSONDecodeError) as e:
             last_error = e
+        if attempt < MAX_ATTEMPTS:
+            sleep(_retry_delay(attempt, last_error))
     else:
         raise DecisionUnavailable(
             f"결정 모델 호출이 {MAX_ATTEMPTS}번 모두 실패했습니다"
