@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
 import litellm
 import pytest
 from fastapi.testclient import TestClient
@@ -489,6 +490,95 @@ def test_overview_may_cite_only_overview_evidence_numbers(llm) -> None:
     )
 
     assert run(REALISTIC)["result"]["attempts"] == 2
+
+
+def response(status: int) -> httpx.Response:
+    return httpx.Response(status, request=httpx.Request("POST", "https://llm.test"))
+
+
+CONFIG_ERRORS = {
+    "auth": lambda: litellm.AuthenticationError(
+        message="키 오류", llm_provider="openai", model="m", response=response(401)
+    ),
+    "permission": lambda: litellm.PermissionDeniedError(
+        message="권한 없음", llm_provider="openai", model="m", response=response(403)
+    ),
+    "bad_request": lambda: litellm.BadRequestError(
+        message="모델 이름 오류", model="m", llm_provider="openai"
+    ),
+    "not_found": lambda: litellm.NotFoundError(
+        message="모델 없음", model="m", llm_provider="openai"
+    ),
+}
+TRANSIENT_ERRORS = {
+    "timeout": lambda: litellm.Timeout(
+        message="시간 초과", model="m", llm_provider="openai"
+    ),
+    "rate_limit": lambda: litellm.RateLimitError(
+        message="한도 초과", llm_provider="openai", model="m"
+    ),
+    "server": lambda: litellm.InternalServerError(
+        message="서버 오류", llm_provider="openai", model="m"
+    ),
+    "unavailable": lambda: litellm.ServiceUnavailableError(
+        message="서비스 불가", llm_provider="openai", model="m"
+    ),
+    "connection": lambda: litellm.APIConnectionError(
+        message="연결 오류", llm_provider="openai", model="m"
+    ),
+}
+
+
+@pytest.mark.parametrize("kind", CONFIG_ERRORS)
+def test_config_error_fails_job_without_retry(llm, kind) -> None:
+    # ROC-88: 키 오류(401·403)·잘못된 요청(400·404)은 다시 해도 안 되므로 바로 AI_UNAVAILABLE로 실패시킨다.
+    llm.replies.append(CONFIG_ERRORS[kind]())
+
+    job = run(REALISTIC)
+
+    assert job["status"] == "FAILED"
+    assert len(llm.calls) == 1
+    assert job["error"]["code"] == "AI_UNAVAILABLE"
+    assert job["error"]["details"] == {"attempts": 1}
+    assert "result" not in job
+
+
+@pytest.mark.parametrize("kind", TRANSIENT_ERRORS)
+def test_transient_error_retries_then_falls_back_to_templates(llm, kind) -> None:
+    # ROC-88: 시간 초과·429·5xx·연결 오류는 최대 3번 시도한 뒤 서버 문장 틀로 COMPLETED.
+    llm.replies.extend([TRANSIENT_ERRORS[kind]() for _ in range(3)])
+
+    job = run(REALISTIC)
+
+    assert job["status"] == "COMPLETED"
+    assert len(llm.calls) == 3
+    assert job["result"]["attempts"] == 3
+    assert {i["summarySource"] for i in job["result"]["interpretations"]} == {
+        "template"
+    }
+
+
+def test_transient_error_then_success_uses_llm(llm) -> None:
+    llm.replies.append(TRANSIENT_ERRORS["rate_limit"]())
+
+    result = run(REALISTIC)["result"]
+
+    assert result["attempts"] == 2
+    assert result["interpretations"][0]["summarySource"] == "llm"
+
+
+def test_config_error_log_has_no_message(llm, caplog) -> None:
+    caplog.set_level("INFO")
+    llm.replies.append(
+        litellm.AuthenticationError(
+            message="sk-로그금지키", llm_provider="openai", model="m"
+        )
+    )
+
+    run(REALISTIC)
+
+    assert "로그금지키" not in caplog.text
+    assert "AuthenticationError" in caplog.text
 
 
 def test_flavor_type_returns_invalid_input(llm) -> None:

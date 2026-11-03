@@ -4,6 +4,10 @@
 - ok 항목이 하나도 없으면(모두 조회 실패 등) LLM을 부르지 않고 고정 문장으로 끝낸다.
 - 해석이 검사(validate.py)에 실패하면 문장만 다시 만든다(최초 포함 3번).
   3번 모두 실패하면 작업을 실패시키지 않고 서버 문장 틀로 채운다(summarySource: template).
+- LLM 호출 오류는 종류로 나눈다.
+  - 키 오류(401·403)·잘못된 요청(400·404, 모델 이름 오류 등): 다시 해도 안 되는 설정 문제라 다시 시도하지 않고
+    작업을 FAILED(AI_UNAVAILABLE)로 끝낸다. 틀 문장으로 숨기면 설정이 틀려도 아무도 알아차리지 못한다.
+  - 시간 초과·한도 초과(429)·5xx·연결 오류: 시도 한 번으로 세고 다시 시도한다. 3번 모두 실패하면 서버 문장 틀로 채운다.
 """
 
 import logging
@@ -12,10 +16,12 @@ from collections.abc import Awaitable, Callable
 from decimal import Decimal
 from typing import TypedDict
 
+import litellm
+import openai
 from langgraph.graph import END, START, StateGraph
-from openai import APIError
 
 from app.agents.trend import prompt_key, request_interpretation
+from app.jobs import JobFailed
 from app.trends.facts import (
     ItemFacts,
     build_facts,
@@ -39,6 +45,27 @@ logger = logging.getLogger(__name__)
 
 # 최초 포함 3번(api-convention "AI 재시도")
 MAX_ATTEMPTS = 3
+
+# 다시 시도해도 같은 결과인 LLM 호출 오류(키·권한·요청·모델 이름). 하위 클래스(문맥 길이 초과 등)도 포함된다.
+CONFIG_ERRORS = (
+    litellm.AuthenticationError,
+    litellm.PermissionDeniedError,
+    litellm.BadRequestError,
+    litellm.NotFoundError,
+)
+# 공급자에 따라 위 클래스 대신 상태 코드만 붙은 APIError로 올 때가 있어 상태 코드로도 본다.
+CONFIG_ERROR_STATUS = frozenset({400, 401, 403, 404})
+# 다시 시도할 LLM 호출 오류. 마지막 openai.APIError는 그 밖의 LLM API 오류(422, 응답 형식 오류 등)를 받는다.
+# LiteLLM 예외는 모두 openai 예외를 상속한다(Timeout은 openai.APITimeoutError라 litellm.APIError가 아니다).
+LLM_ERRORS = (
+    litellm.Timeout,
+    litellm.RateLimitError,
+    litellm.InternalServerError,
+    litellm.ServiceUnavailableError,
+    litellm.BadGatewayError,
+    litellm.APIConnectionError,
+    openai.APIError,
+)
 
 
 class TrendOutput(TypedDict):
@@ -120,10 +147,20 @@ async def interpret(state: TrendState) -> dict:
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
             reply = await request_interpretation(request, items, evidence)
-        except APIError as exc:
-            # LLM 호출 오류(시간 초과, 한도 초과 등)도 시도 한 번으로 센다. 메시지는 남기지 않고 종류만 남긴다.
-            # LiteLLM의 호출 오류는 모두 openai.APIError를 상속한다(openai는 LiteLLM 의존성).
-            # 그 밖의 예외는 코드 오류이므로 잡지 않는다(작업이 FAILED가 된다).
+        except LLM_ERRORS as exc:
+            # 메시지에 키 일부나 요청 원문이 섞일 수 있어 종류만 남긴다.
+            # 그 밖의 예외는 코드 오류이므로 잡지 않는다(작업이 INTERNAL_ERROR로 FAILED가 된다).
+            if is_config_error(exc):
+                logger.warning(
+                    "트렌드 해석 LLM 설정 오류, 다시 시도하지 않음 attempt=%d error=%s",
+                    attempt,
+                    type(exc).__name__,
+                )
+                raise JobFailed(
+                    "AI_UNAVAILABLE",
+                    "AI 호출 오류로 트렌드를 해석하지 못했습니다.",
+                    {"attempts": attempt},
+                ) from None
             logger.warning(
                 "트렌드 해석 LLM 오류 attempt=%d error=%s", attempt, type(exc).__name__
             )
@@ -155,6 +192,12 @@ async def interpret(state: TrendState) -> dict:
         "overview": template_overview(evidence),
         "attempts": MAX_ATTEMPTS,
     }
+
+
+def is_config_error(exc: Exception) -> bool:
+    return isinstance(exc, CONFIG_ERRORS) or (
+        getattr(exc, "status_code", None) in CONFIG_ERROR_STATUS
+    )
 
 
 def item_rule(item: ItemFacts) -> ItemRule:
