@@ -36,6 +36,9 @@ BANNED_PHRASES = (
     "판매",
     "팔리",
     "팔릴",
+    "팔린",
+    "팔려",
+    "팔렸",
     "매출",
     "시장 규모",
     "수요",
@@ -48,6 +51,9 @@ BANNED_PHRASES = (
     "확실히",
     "무조건",
 )
+# 종합 문단(overview)에만 적용하는 금지 표현. 여러 요소를 묶어 유망·추천을 판단하거나 점수·순위·평균으로
+# 합치지 않게 한다(ADR-017, AIR-014). 항목 해석의 "최근 4주 평균 지수"는 서버 계산값 설명이라 적용하지 않는다.
+OVERVIEW_BANNED_PHRASES = ("유망", "추천", "점수", "순위", "평균")
 # 그룹에 ok 항목이 하나뿐일 때 쓰면 안 되는 비교 표현. 공백을 지우고 찾는다.
 # "50대 비중이 가장 큽니다"(항목 안 비중), "지수가 가장 높았던 주"(항목 안 최고 주)는 비교가 아니라 허용한다.
 COMPARISON_WORDS = ("관심이 가장", "가장 관심", "1위", "순위", "제일", "다른 요소보다")
@@ -73,8 +79,41 @@ LATIN_WORD = re.compile(r"[A-Za-z]{3,}")
 # 문장 끝. 소수점(25.6)은 뒤에 공백이 없으므로 문장 끝으로 보지 않는다.
 SENTENCE_END = re.compile(r"[.!?。](?=\s|$)")
 
-UP_WORDS = ("상승", "올랐", "올라")
-DOWN_WORDS = ("하락", "내렸", "내려", "떨어")
+# 추이 표현 어간. 다른 뜻과 섞이지 않게 좁은 형태로 적는다.
+# - "늘"·"줄" 단독은 "늘 같은", "줄여"와 섞이므로 늘었·늘어·늘고·늘며 / 줄었·줄어·줄고·줄며만 본다.
+# - "높아"·"낮아" 단독은 "비중이 높아"와 섞이므로 높아지·높아졌 / 낮아지·낮아졌만 본다.
+#   "가장 높았던 주", "비중이 높습니다"는 추이가 아니라 허용한다.
+UP_WORDS = (
+    "상승",
+    "올랐",
+    "올라",
+    "오르",
+    "오른",
+    "증가",
+    "늘었",
+    "늘어",
+    "늘고",
+    "늘며",
+    "높아지",
+    "높아졌",
+)
+DOWN_WORDS = (
+    "하락",
+    "내렸",
+    "내려",
+    "내리",
+    "내린",
+    "떨어",
+    "감소",
+    "줄었",
+    "줄어",
+    "줄고",
+    "줄며",
+    "낮아지",
+    "낮아졌",
+)
+# 종합 문단에서 요소 하나의 구절이 끝나는 곳(쉼표·문장 끝)
+CLAUSE_END = re.compile(r"[,，]|[.!?。](?=\s|$)")
 # 서버 판정별로 쓰면 안 되는 추이 표현
 WRONG_TREND_WORDS = {
     "up": DOWN_WORDS,
@@ -144,9 +183,15 @@ class TrendValidation:
 
 
 def validate_reply(
-    reply: str | None, rules: list[ItemRule], overview_allowed: set[Decimal]
+    reply: str | None,
+    rules: list[ItemRule],
+    overview_allowed: set[Decimal],
+    overview_directions: dict[str, str] | None = None,
 ) -> TrendValidation:
-    """에이전트 응답(JSON 문자열)을 검사한다."""
+    """에이전트 응답(JSON 문자열)을 검사한다.
+
+    overview_directions는 종합 근거의 term → 추이 방향(up·down·flat)이다. 종합 문단의 방향 검사에 쓴다.
+    """
     result = TrendValidation()
     schema_reasons = check_schema(reply, rules, result)
     if schema_reasons:
@@ -160,7 +205,8 @@ def validate_reply(
     texts = sentences(output)
     checks = {
         "numbers": check_numbers(output, by_key, overview_allowed),
-        "direction": check_direction(output, by_key),
+        "direction": check_direction(output, by_key)
+        + check_overview_direction(output.overview, overview_directions or {}),
         "comparison": check_comparison(output, by_key),
         "category": check_category(output, by_key),
         "lowInterest": check_low_interest(output, by_key),
@@ -265,6 +311,59 @@ def check_direction(output: TrendReply, rules: dict[Key, ItemRule]) -> list[str]
     return reasons
 
 
+def check_overview_direction(overview: str, directions: dict[str, str]) -> list[str]:
+    """종합 문단에서 요소 이름 뒤 구절의 첫 추이 표현이 그 요소의 판정과 반대면 실패다.
+
+    구절은 요소 이름부터 다음 요소 이름·쉼표·문장 끝 앞까지다. 한 문장에 여러 요소를 함께 쓰는
+    "트러플은 오르고 짜장은 내리는 중입니다"를 통과시키려고 문장보다 좁게 본다.
+    한계: "짜장과 트러플은 올랐습니다"처럼 술어를 나눠 쓰면 앞 요소(짜장)의 구절에 추이 표현이 없어 잡지 못한다.
+    """
+    text = normalize(overview)
+    spans = term_spans(text, directions)
+    reasons = []
+    for index, (start, end, term) in enumerate(spans):
+        clause_end = CLAUSE_END.search(text, end)
+        stop = clause_end.start() if clause_end else len(text)
+        if index + 1 < len(spans):
+            stop = min(stop, spans[index + 1][0])
+        word = first_trend_word(text[start:stop])
+        direction = directions[term]
+        if word in WRONG_TREND_WORDS.get(direction, ()):
+            reasons.append(
+                f"direction: overview에 {direction}와 맞지 않는 표현 '{word}'"
+            )
+    return reasons
+
+
+def first_trend_word(clause: str) -> str | None:
+    """구절에서 가장 먼저 나오는 추이 표현. 그 요소의 술어로 본다.
+
+    "봉지라면은 오르는 중이고 짜장은 내려가는 중" 처럼 검사하지 않는 이름(조회 실패한 짜장)이 구절 안에 있어도
+    뒤 요소의 술어를 앞 요소 것으로 읽지 않게 첫 표현만 본다.
+    """
+    found = [
+        (clause.find(word), word)
+        for word in UP_WORDS + DOWN_WORDS
+        if clause.find(word) != -1
+    ]
+    return min(found)[1] if found else None
+
+
+def term_spans(text: str, terms: dict[str, str]) -> list[tuple[int, int, str]]:
+    """문장 속 요소 이름 위치. 긴 이름부터 찾아 짧은 이름이 긴 이름 안에서 다시 잡히지 않게 한다(닭가슴살 안의 닭)."""
+    spans: list[tuple[int, int, str]] = []
+    for term in sorted(terms, key=len, reverse=True):
+        if not term:  # 태그를 지워 빈 이름이 되면 찾지 않는다
+            continue
+        position = text.find(term)
+        while position != -1:
+            end = position + len(term)
+            if not any(s < end and position < e for s, e, _ in spans):
+                spans.append((position, end, term))
+            position = text.find(term, end)
+    return sorted(spans)
+
+
 def check_comparison(output: TrendReply, rules: dict[Key, ItemRule]) -> list[str]:
     """그룹에 ok 항목이 하나뿐이면 비교할 요소가 없으므로 "관심이 가장 큽니다" 같은 비교 표현은 실패다."""
     reasons = []
@@ -321,13 +420,19 @@ def check_style(texts: list[tuple[str, str]]) -> list[str]:
 
 
 def check_banned_phrases(texts: list[tuple[str, str]]) -> list[str]:
-    """금지 표현이 있는지 본다. 띄어쓰기를 바꿔 피하지 않게 공백을 모두 지우고 비교한다."""
+    """금지 표현이 있는지 본다. 띄어쓰기를 바꿔 피하지 않게 공백을 모두 지우고 비교한다.
+
+    이름이 overview인 문장은 종합 문단 전용 금지 표현(OVERVIEW_BANNED_PHRASES)도 본다.
+    """
     reasons = []
     for name, text in texts:
         squeezed = compact(text)
+        phrases = BANNED_PHRASES + (
+            OVERVIEW_BANNED_PHRASES if name == "overview" else ()
+        )
         reasons.extend(
             f"bannedPhrases: {name}에 금지 표현 '{phrase}'"
-            for phrase in BANNED_PHRASES
+            for phrase in phrases
             if compact(phrase) in squeezed
         )
     return reasons

@@ -14,7 +14,7 @@ from app.agents import trend as trend_agent
 from app.agents.trend import SYSTEM_PROMPT
 from app.main import app
 from app.trends.sentences import FAILED_SUMMARY, LIMITS, NO_DATA_SUMMARY
-from app.trends.validate import check_banned_phrases
+from app.trends.validate import OVERVIEW_BANNED_PHRASES, check_banned_phrases
 
 client = TestClient(app)
 FIXTURES = Path(__file__).parent / "fixtures" / "trend"
@@ -375,8 +375,11 @@ def test_prompt_files_set_policy() -> None:
     assert "2~4문장" in SYSTEM_PROMPT
     assert "유망" in SYSTEM_PROMPT
     assert "그룹의 `분야` 값만" in SYSTEM_PROMPT
-    for phrase in ("매출", "시장 규모", "수요", "출시하면", "무조건"):
+    for phrase in ("매출", "시장 규모", "수요", "출시하면", "무조건", "팔린"):
         assert phrase in SYSTEM_PROMPT
+    # 종합 문단 전용 금지 표현도 검사 목록 그대로 넣는다.
+    for phrase in OVERVIEW_BANNED_PHRASES:
+        assert f'"{phrase}"' in SYSTEM_PROMPT
 
 
 @pytest.mark.parametrize(
@@ -612,14 +615,20 @@ def test_flavor_type_returns_invalid_input(llm) -> None:
 def test_server_sentences_have_no_banned_phrases(llm) -> None:
     # ROC-88: 금지 표현 검사는 LLM 문장만 보지만, 서버 문장 틀·고정 문장에도 금지 표현이 없어야 한다.
     # limits의 "실제 판매량이 아닙니다"는 판매량이 아니라는 안내라 예외로 두고, "수요"는 limits에도 없다.
-    llm.replies.extend(["{"] * 6)
+    llm.replies.extend(["{"] * 9)
     results = [
         run(fixture(name))["result"] for name in ("realistic.json", "sparse.json")
-    ]
+    ] + [run(upper_category_body())["result"]]
+    # 종합 문단 전용 금지 표현(유망·추천·점수·순위·평균)도 서버 overview 문장 틀에 없다.
+    assert all(
+        "template" in {i["summarySource"] for i in r["interpretations"]}
+        for r in results
+    )
     texts = [("overview", r["overview"]) for r in results] + [
         ("summary", i["summary"]) for r in results for i in r["interpretations"]
     ]
     texts += [("fixed", FAILED_SUMMARY), ("fixed", NO_DATA_SUMMARY)]
+    texts += [("notice", results[2]["groups"][1]["notice"])]
 
     assert check_banned_phrases(texts) == []
     assert all("수요" not in limit for limit in LIMITS)
@@ -722,6 +731,18 @@ def test_invalid_requested_category_returns_invalid_input(llm, requested) -> Non
     assert response.json()["error"]["code"] == "INVALID_INPUT"
 
 
+def test_overview_with_wrong_direction_is_regenerated(llm) -> None:
+    # ROC-88 리뷰: 짜장(down)을 올랐다고 쓴 종합 문단은 다시 만든다.
+    llm.replies.append(
+        llm_reply(overview="짜장은 관심이 크게 올랐습니다. 트러플은 내렸습니다.")
+    )
+
+    result = run(REALISTIC)["result"]
+
+    assert result["attempts"] == 2
+    assert result["overview"] == OVERVIEW
+
+
 def body_with(change) -> dict:
     body = fixture("realistic.json")
     change(body)
@@ -800,3 +821,15 @@ def test_ok_item_without_weekly_in_period_is_treated_as_no_data(llm, caplog) -> 
     )
     assert "기간 안 주별 값이 없는 ok 항목" in caplog.text
     assert "짜장" not in caplog.text
+
+
+def test_overview_judgement_is_regenerated(llm) -> None:
+    # ROC-88 사용자 결정: 종합 문단의 유망·추천 판단은 다시 만든다.
+    llm.replies.append(
+        llm_reply(overview="트러플짜장은 유망합니다. 출시를 추천합니다.")
+    )
+
+    result = run(REALISTIC)["result"]
+
+    assert result["attempts"] == 2
+    assert result["overview"] == OVERVIEW

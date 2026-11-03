@@ -14,13 +14,22 @@ from app import settings
 from app.llm import complete_json
 from app.trends.facts import MIN_ITEMS_FOR_RANK, ItemFacts
 from app.trends.schemas import TrendRequest
-from app.trends.validate import BANNED_PHRASES
+from app.trends.validate import BANNED_PHRASES, OVERVIEW_BANNED_PHRASES
 
 PROMPT_DIR = Path(__file__).resolve().parent.parent / "prompts"
+
+
+def quoted(phrases: tuple[str, ...]) -> str:
+    return ", ".join(f'"{phrase}"' for phrase in phrases)
+
+
 # 금지 표현은 검사 코드와 같은 목록을 넣는다(목록이 두 곳에 따로 있으면 어긋난다).
 SYSTEM_PROMPT = Template(
     (PROMPT_DIR / "trend_system.md").read_text(encoding="utf-8")
-).substitute(banned_phrases=", ".join(f'"{p}"' for p in BANNED_PHRASES))
+).substitute(
+    banned_phrases=quoted(BANNED_PHRASES),
+    overview_banned_phrases=quoted(OVERVIEW_BANNED_PHRASES),
+)
 USER_PROMPT = Template((PROMPT_DIR / "trend_user.md").read_text(encoding="utf-8"))
 # 프롬프트가 쓰는 태그. 입력 값에 이 태그가 있으면 태그 밖으로 지시를 넣을 수 있다(ADR-017).
 PROMPT_TAG = re.compile(r"<\s*/?\s*(?:입력|자료)\s*>")

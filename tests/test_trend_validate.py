@@ -301,6 +301,9 @@ def test_short_latin_abbreviation_passes_style() -> None:
         "판매가 기대됩니다.",
         "잘 팔리는 재료입니다.",
         "잘 팔릴 것입니다.",
+        "잘 팔린다고 봅니다.",
+        "팔려요.",
+        "많이 팔렸습니다.",
         "매출이 오를 것입니다.",
         "시장 규모가 큽니다.",
         "시장규모가 큽니다.",
@@ -437,3 +440,99 @@ def test_requested_category_must_not_be_used_as_queried_field(
     )
 
     assert result.checks["category"] == expected
+
+
+@pytest.mark.parametrize(
+    ("term", "summary"),
+    [
+        ("짜장", "짜장은 관심이 오르는 중입니다."),
+        ("짜장", "짜장은 최근 4주 지수가 15.2% 증가했습니다."),
+        ("짜장", "짜장은 클릭이 늘었습니다."),
+        ("짜장", "짜장은 관심이 높아졌습니다."),
+        ("트러플", "트러플은 관심이 내리는 중입니다."),
+        ("트러플", "트러플은 25.6% 감소했습니다."),
+        ("트러플", "트러플은 클릭이 줄었습니다."),
+        ("트러플", "트러플은 관심이 낮아지고 있습니다."),
+    ],
+)
+def test_trend_word_variants_must_match_direction(term, summary) -> None:
+    # ROC-88 리뷰: 오르·증가·늘·높아지 / 내리·감소·줄·낮아지 같은 다른 형태로 방향 검사를 피하지 못한다.
+    result = check({**VALID, term: summary})
+
+    assert result.checks["direction"] == "fail"
+
+
+@pytest.mark.parametrize(
+    ("term", "summary"),
+    [
+        # 항목 안 비중·최고 주, "줄여", "늘 같은" 같은 다른 뜻은 방향 표현이 아니다
+        ("짜장", "짜장은 15.2% 내렸고 50대 비중이 높습니다."),
+        ("짜장", "짜장은 2026-09-21 주에 지수가 가장 높았고 15.2% 내렸습니다."),
+        ("짜장", "짜장은 15.2% 내렸습니다. 값 나열을 줄여 핵심만 봅니다."),
+        ("트러플", "트러플은 늘 같은 30대 비중이 크고 25.6% 올랐습니다."),
+        (
+            "트러플",
+            "트러플은 25.6% 올랐고 관심이 적어 변화 폭이 크게 보일 수 있습니다.",
+        ),
+    ],
+)
+def test_other_meanings_are_not_direction_words(term, summary) -> None:
+    assert check({**VALID, term: summary}).checks["direction"] == "pass"
+
+
+DIRECTIONS = {"트러플": "up", "짜장": "down", "피자": "flat"}
+
+
+def overview_direction(overview: str) -> str:
+    return validate_reply(
+        reply(VALID, overview=overview), RULES, OVERVIEW_ALLOWED, DIRECTIONS
+    ).checks["direction"]
+
+
+@pytest.mark.parametrize(
+    "overview",
+    [
+        "짜장은 관심이 크게 올랐습니다. 트러플은 내렸습니다.",
+        "트러플은 관심이 줄고 있습니다. 짜장은 내려가는 중입니다.",
+        "피자는 관심이 오르는 중입니다. 트러플도 오릅니다.",
+    ],
+)
+def test_overview_direction_must_match_evidence(overview) -> None:
+    # ROC-88 리뷰: 종합 문단도 요소 이름 + 반대 방향 낱말이 같은 문장(구절)에 있으면 실패다.
+    assert overview_direction(overview) == "fail"
+
+
+@pytest.mark.parametrize(
+    "overview",
+    [
+        "트러플과 봉지라면은 관심이 오르고 있고 짜장은 관심이 내리고 있습니다. 끝입니다.",
+        "관심이 오른 요소는 트러플이고, 내린 요소는 짜장입니다. 피자는 비슷합니다.",
+        "트러플은 오르는 중이고 짜장은 내려가는 중입니다. 두 요소를 합친 검색은 적습니다.",
+    ],
+)
+def test_overview_direction_passes_when_each_term_has_its_own_word(overview) -> None:
+    assert overview_direction(overview) == "pass"
+
+
+@pytest.mark.parametrize(
+    "overview",
+    [
+        "트러플짜장은 유망합니다. 출시를 추천합니다.",
+        "두 요소의 종합 점수는 높습니다. 끝입니다.",
+        "트러플이 요소 순위 1위입니다. 끝입니다.",
+        "세 요소의 평균 관심이 큽니다. 끝입니다.",
+    ],
+)
+def test_overview_only_banned_phrases_fail(overview) -> None:
+    # ROC-88 사용자 결정: 종합 문단은 유망·추천·점수·순위·평균을 쓰지 않는다(판단·합산 금지).
+    result = check(VALID, overview=overview)
+
+    assert result.checks["bannedPhrases"] == "fail"
+    assert any("overview" in reason for reason in result.reasons)
+
+
+def test_overview_only_banned_phrases_do_not_apply_to_summaries() -> None:
+    # 항목 해석의 "최근 4주 평균 지수"는 서버 계산값 설명이라 허용한다.
+    summary = "트러플은 최근 4주 평균 지수가 이전 4주보다 25.6% 올랐습니다."
+
+    assert check({**VALID, "트러플": summary}).checks["bannedPhrases"] == "pass"

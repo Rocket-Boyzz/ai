@@ -20,7 +20,7 @@ import litellm
 import openai
 from langgraph.graph import END, START, StateGraph
 
-from app.agents.trend import prompt_key, request_interpretation
+from app.agents.trend import prompt_key, request_interpretation, strip_tags
 from app.jobs import JobFailed
 from app.trends.facts import (
     ItemFacts,
@@ -150,6 +150,7 @@ async def interpret(state: TrendState) -> dict:
     rules = [item_rule(item) for item in ok_items.values()]
     # 종합 문단은 종합 근거만 인용한다(항목별 변화율·지수는 종합 근거에 없다).
     overview_allowed = numbers_in(evidence)
+    directions = overview_directions(evidence)
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
             reply = await request_interpretation(request, items, evidence)
@@ -171,7 +172,7 @@ async def interpret(state: TrendState) -> dict:
                 "트렌드 해석 LLM 오류 attempt=%d error=%s", attempt, type(exc).__name__
             )
             continue
-        validation = validate_reply(reply, rules, overview_allowed)
+        validation = validate_reply(reply, rules, overview_allowed, directions)
         if validation.passed:
             logger.info("트렌드 해석 검사 통과 attempt=%d", attempt)
             by_key = validation.summaries
@@ -198,6 +199,20 @@ async def interpret(state: TrendState) -> dict:
         "overview": template_overview(evidence),
         "attempts": MAX_ATTEMPTS,
     }
+
+
+def overview_directions(evidence: dict) -> dict[str, str]:
+    """종합 근거의 term(프롬프트에 넣은 태그 지운 이름) → 추이 방향.
+
+    같은 이름이 두 그룹에서 다른 방향이면 종합 문단에서 어느 쪽인지 알 수 없으므로 검사하지 않는다.
+    """
+    directions: dict[str, str] = {}
+    conflicts = set()
+    for direction in ("up", "down", "flat"):
+        for term in map(strip_tags, evidence[direction]):
+            if directions.setdefault(term, direction) != direction:
+                conflicts.add(term)
+    return {t: d for t, d in directions.items() if t not in conflicts}
 
 
 def is_config_error(exc: Exception) -> bool:
