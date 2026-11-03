@@ -17,7 +17,8 @@ from app.classification.category import (
     classify_category,
     load_labeled_examples,
 )
-from app.classification.decisions import DecisionUnavailable
+from app.classification.decisions import DecisionUnavailable, decision_model
+from app.classification.prompts import PROMPT_VERSION
 from app.jobs import JobFailed
 
 logger = logging.getLogger(__name__)
@@ -69,6 +70,8 @@ async def classify(state: IdeaAnalysisState) -> dict:
         Category(code=c["naverCategoryCode"], path=" > ".join(c["path"]))
         for c in categories
     ]
+    # 모델·프롬프트 버전을 남긴다(ai-agent-rules). 한 줄 소개 원문은 남기지 않는다.
+    logger.info("분류 호출 model=%s promptVersion=%s", decision_model(), PROMPT_VERSION)
     try:
         # Decisions API는 동기 httpx로 불러서 이벤트 루프를 막지 않게 스레드에서 부른다.
         result = await asyncio.to_thread(
@@ -104,7 +107,12 @@ async def classify(state: IdeaAnalysisState) -> dict:
 
 
 builder = StateGraph(IdeaAnalysisState, output_schema=IdeaAnalysisOutput)
-builder.add_node("classify", logged("classify", classify))
+# 분류 노드의 LangSmith 실행 메타데이터에 모델·프롬프트 버전을 붙인다. 모델은 서버를 띄울 때의 환경변수 기준이다.
+builder.add_node(
+    "classify",
+    logged("classify", classify),
+    metadata={"model": decision_model(), "promptVersion": PROMPT_VERSION},
+)
 builder.add_edge(START, "classify")
 builder.add_edge("classify", END)
 idea_analysis_graph = builder.compile()
