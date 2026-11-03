@@ -1475,3 +1475,80 @@ def test_prompt_forbids_label_words_and_keeps_placeholder_example() -> None:
     assert "순위, 평균 지수, 그룹 안" in SYSTEM_PROMPT
     assert "○○는 같은 분야에서 □□보다 관심이 큽니다." in SYSTEM_PROMPT
     assert "□□ 분야 데이터가 부족해 △△ 분야 기준으로 보았으며" in SYSTEM_PROMPT
+
+
+def rows_with_ranks(*ranks: int) -> list[dict]:
+    return [
+        {"id": f"e{i}", "term": name, "facts": {}, "_rank": rank}
+        for i, (name, rank) in enumerate(zip("ABC", ranks), start=1)
+    ]
+
+
+def positions(rows: list[dict]) -> dict[str, tuple[str, str | None]]:
+    return {
+        row["term"]: (
+            row["facts"]["같은 분야 안 관심"],
+            row["facts"].get("비교"),
+        )
+        for row in rows
+    }
+
+
+@pytest.mark.parametrize(
+    "ranks, expected",
+    [
+        # 동점은 같은 위치. 비교는 순위가 다른 상대에게만 한다(동점끼리는 비교하지 않는다).
+        (
+            (1, 1, 3),
+            {
+                "A": ("가장 큼", "C보다 큼"),
+                "B": ("가장 큼", "C보다 큼"),
+                "C": ("가장 작음", "A보다 작음"),
+            },
+        ),
+        (
+            (1, 2, 2),
+            {
+                "A": ("가장 큼", "B보다 큼"),
+                "B": ("가장 작음", "A보다 작음"),
+                "C": ("가장 작음", "A보다 작음"),
+            },
+        ),
+        (
+            (1, 2, 3),
+            {
+                "A": ("가장 큼", "B보다 큼"),
+                "B": ("중간", "A보다 작음"),
+                "C": ("가장 작음", "B보다 작음"),
+            },
+        ),
+        # 모두 동점이면 위치도 비교도 없이 비슷하다고만 한다.
+        (
+            (1, 1, 1),
+            {n: ("같은 분야 요소들과 비슷함", None) for n in "ABC"},
+        ),
+    ],
+)
+def test_positions_follow_ties(ranks, expected) -> None:
+    rows = rows_with_ranks(*ranks)
+
+    trend_agent.add_positions(rows)
+
+    assert positions(rows) == expected
+
+
+def test_two_tied_items_are_similar_not_largest_and_smallest() -> None:
+    rows = rows_with_ranks(1, 1)[:2]
+
+    trend_agent.add_positions(rows)
+
+    assert positions(rows) == {n: ("같은 분야 요소들과 비슷함", None) for n in "AB"}
+
+
+def test_prompt_tells_to_write_combination_name_verbatim() -> None:
+    assert (
+        "조합 이름은 `대상`의 조합 값을 글자 그대로 쓴다(예: ○○△△ 조합)"
+        in SYSTEM_PROMPT
+    )
+    for term in TEST_INPUT_TERMS:
+        assert term not in SYSTEM_PROMPT

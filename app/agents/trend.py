@@ -56,6 +56,7 @@ COMPARE_LABEL = "비교"
 POSITION_HIGHEST = "가장 큼"
 POSITION_LOWEST = "가장 작음"
 POSITION_MIDDLE = "중간"
+POSITION_SIMILAR = "같은 분야 요소들과 비슷함"  # 모두 동점일 때
 # 조합 월 검색 수(종합 근거·유의할 점 코드)의 한국어 이름. 항목 facts에는 넣지 않는다.
 SEARCHES_LABEL = "월 검색 수(PC+모바일)"
 DIRECTION_LABELS = {
@@ -141,18 +142,30 @@ def build_agent_input(items: list[ItemFacts], ids: dict[int, str]) -> list[dict]
 def add_positions(rows: list[dict]) -> None:
     """같은 그룹 ok 항목이 둘 이상일 때 순위를 자연어 위치("가장 큼"·"가장 작음"·"중간")와 비교 상대로 바꿔 넣는다.
 
-    비교 상대는 바로 아래 순위 요소(1위는 "□□보다 큼"), 그 밖에는 바로 위 순위 요소("□□보다 작음")다.
+    같은 순위(동점) 항목은 같은 위치다. 위치는 서로 다른 순위의 차례로 정한다(1·1·3이면 가장 큼·가장 큼·가장 작음).
+    비교는 순위가 다른 상대에게만 한다: 가장 큰 쪽은 바로 아래 순위 요소보다 큼, 그 밖은 바로 위 순위 요소보다 작음.
+    동점끼리는 비교하지 않는다. 모두 동점이면 위치와 비교 없이 비슷하다고만 넘긴다.
     """
-    ranked = sorted(rows, key=lambda row: row.pop("_rank"))
-    last = len(ranked) - 1
-    for index, row in enumerate(ranked):
+    tiers: dict[int, list[dict]] = {}
+    for row in sorted(rows, key=lambda row: row["_rank"]):
+        tiers.setdefault(row["_rank"], []).append(row)
+    for row in rows:
+        row.pop("_rank")
+    ordered = list(tiers.values())
+    if len(ordered) == 1:
+        for row in ordered[0]:
+            row["facts"][POSITION_LABEL] = POSITION_SIMILAR
+        return
+    last = len(ordered) - 1
+    for index, tier in enumerate(ordered):
         if index == 0:
-            position, other, word = POSITION_HIGHEST, ranked[1], "큼"
+            position, other, word = POSITION_HIGHEST, ordered[1][0], "큼"
         else:
             position = POSITION_LOWEST if index == last else POSITION_MIDDLE
-            other, word = ranked[index - 1], "작음"
-        row["facts"][POSITION_LABEL] = position
-        row["facts"][COMPARE_LABEL] = f"{other['term']}보다 {word}"
+            other, word = ordered[index - 1][0], "작음"
+        for row in tier:
+            row["facts"][POSITION_LABEL] = position
+            row["facts"][COMPARE_LABEL] = f"{other['term']}보다 {word}"
 
 
 def labeled_evidence(evidence: dict) -> dict:
