@@ -81,8 +81,13 @@ def build_facts(request: TrendRequest) -> list[ItemFacts]:
                 facts=None,
                 requested_category_name=group.requested_category_name,
             )
-            if item.status == "ok":
-                weeks = weekly_values(item, request.period)
+            weeks = weekly_values(item, request.period) if item.status == "ok" else {}
+            if item.status == "ok" and not weeks:
+                # ok인데 기간 안 주별 값이 없으면(모두 기간 밖) 값 없음으로 다룬다. 요청 전체를 400으로
+                # 거절하면 다른 요소 해석까지 못 보므로 이 항목만 no_data로 바꾸고 건수만 남긴다(term은 남기지 않는다).
+                logger.warning("기간 안 주별 값이 없는 ok 항목을 no_data로 다룸")
+                result.status = "no_data"
+            elif item.status == "ok":
                 result.facts = item_facts(
                     item, weeks, request.period, volumes.get(item.term)
                 )

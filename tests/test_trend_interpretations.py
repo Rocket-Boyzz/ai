@@ -720,3 +720,83 @@ def test_invalid_requested_category_returns_invalid_input(llm, requested) -> Non
 
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "INVALID_INPUT"
+
+
+def body_with(change) -> dict:
+    body = fixture("realistic.json")
+    change(body)
+    return body
+
+
+def add_item(body: dict, term: str) -> None:
+    items = body["groups"][0]["items"]
+    items.append({**items[0], "term": term, "queriedTerm": term})
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda b: b.update(oneLiner="가" * 201),
+        lambda b: b["groups"][0]["items"][0].update(term="가" * 21),
+        lambda b: b["groups"][0]["items"][0].update(queriedTerm="가" * 21),
+        lambda b: b["groups"][0].update(categoryName="가" * 51),
+        lambda b: b["groups"][1].update(requestedCategoryName="가" * 51),
+        lambda b: b["searchVolume"][0].update(term="가" * 21),
+        # 그룹당 항목 5개 초과
+        lambda b: [add_item(b, f"요소{i}") for i in range(4)],
+        # 같은 그룹 안 term 중복
+        lambda b: add_item(b, "트러플"),
+        # 같은 scope 그룹 중복(같은 분야, 다른 분야 모두)
+        lambda b: b["groups"].append(dict(b["groups"][1])),
+        lambda b: b["groups"].append({**b["groups"][1], "categoryName": "라면"}),
+        # 검색 수 8개 초과
+        lambda b: b["searchVolume"].extend(
+            [{**b["searchVolume"][0], "term": f"검색{i}"} for i in range(5)]
+        ),
+    ],
+)
+def test_oversized_or_duplicate_input_returns_invalid_input(llm, change) -> None:
+    # ROC-88 리뷰: 입력 상한과 중복은 접수할 때 400 INVALID_INPUT으로 거절한다.
+    response = client.post("/ai/v1/trend-interpretations", json=body_with(change))
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "INVALID_INPUT"
+    assert llm.calls == []
+
+
+def test_inputs_at_limits_are_accepted(llm) -> None:
+    def at_limits(body: dict) -> None:
+        body["oneLiner"] = "가" * 200
+        body["groups"][1]["categoryName"] = "가" * 50
+        body["searchVolume"].extend(
+            [{**body["searchVolume"][0], "term": f"검색{i}"} for i in range(4)]
+        )
+        [add_item(body, f"요소{i}") for i in range(3)]
+
+    response = client.post("/ai/v1/trend-interpretations", json=body_with(at_limits))
+
+    assert response.status_code == 202
+
+
+def test_ok_item_without_weekly_in_period_is_treated_as_no_data(llm, caplog) -> None:
+    # ROC-88 리뷰: ok인데 기간 안 주별 값이 하나도 없으면 400이 아니라 no_data로 다루고 로그를 남긴다.
+    caplog.set_level("INFO")
+
+    def outside(body: dict) -> None:
+        body["groups"][0]["items"][1]["weekly"] = [
+            {"period": "2026-08-31", "ratio": 10.0}
+        ]
+
+    llm.replies.append(llm_reply({t: SUMMARIES[t] for t in ("트러플", "봉지라면")}))
+
+    job = run(body_with(outside))
+
+    jjajang = job["result"]["interpretations"][1]
+    assert job["status"] == "COMPLETED"
+    assert (jjajang["status"], jjajang["facts"], jjajang["summary"]) == (
+        "no_data",
+        None,
+        NO_DATA_SUMMARY,
+    )
+    assert "기간 안 주별 값이 없는 ok 항목" in caplog.text
+    assert "짜장" not in caplog.text
