@@ -42,11 +42,11 @@ ELEMENTS_REPLY = {
     "elements": [
         {
             "term": "트러플향",
-            "type": "flavor",
+            "type": "ingredient",
             "fromWord": "트러플 향을",
             "alternatives": ["트러플오일"],
         },
-        {"term": "짜장", "type": "flavor", "fromWord": "짜장", "alternatives": []},
+        {"term": "짜장", "type": "ingredient", "fromWord": "짜장", "alternatives": []},
         {
             "term": "봉지라면",
             "type": "product",
@@ -176,11 +176,16 @@ def test_job_result_has_category_and_elements(decisions) -> None:
         "elements": [
             {
                 "term": "트러플",
-                "type": "flavor",
+                "type": "ingredient",
                 "fromWord": "트러플 향을",
                 "alternatives": ["트러플오일"],
             },
-            {"term": "짜장", "type": "flavor", "fromWord": "짜장", "alternatives": []},
+            {
+                "term": "짜장",
+                "type": "ingredient",
+                "fromWord": "짜장",
+                "alternatives": [],
+            },
             {
                 "term": "봉지라면",
                 "type": "product",

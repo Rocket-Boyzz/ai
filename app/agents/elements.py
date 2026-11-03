@@ -1,6 +1,6 @@
 """1차 분석 요소 분해 에이전트(ROC-87). 한 줄 소개를 소비자가 따로 검색할 수 있는 요소로 나눈다. 도구는 주지 않는다.
 
-LLM 출력은 그대로 쓰지 않는다. 서버가 꼬리말 떼기·소개 안에 있는지·길이·중복·브랜드 금지어를 검사한다
+LLM 출력은 그대로 쓰지 않는다. 서버가 꼬리말 떼기·맛 표현 빼기·소개 안에 있는지·길이·중복·브랜드 금지어를 검사한다
 (1차 분석 흐름 ADR 초안 §2 "요소 검사"). 재시도와 대체는 그래프 노드(split_elements)가 맡는다.
 """
 
@@ -31,12 +31,51 @@ MAX_TERM_LENGTH = 10
 FALLBACK_WORDS = 3
 # 조합은 검색광고 검색 수만 볼 용도라 몇 개만 만든다.
 MAX_COMBINATIONS = 3
-# 맛·향 표현은 꼬리말을 붙이면 단독으로 검색되지 않는다(2026-11-03 네이버 실측). 긴 것부터 비교한다.
+# 재료 이름에 붙은 맛·향 꼬리말. 붙이면 단독으로 검색되지 않는다(2026-11-03 네이버 실측). 긴 것부터 비교한다.
 FLAVOR_SUFFIXES = ("풍미", "향", "맛")
-# 떼고 남는 말이 이보다 짧으면(단맛·불맛·손맛) 떼지 않는다. 뗀 말이 뜻을 잃는다.
-MIN_STRIPPED_LENGTH = 2
-# 꼬리말이 낱말의 일부라 떼면 뜻이 없어지는 말. 길이 기준만으로는 걸러지지 않는다(감칠맛 → 감칠).
-SUFFIX_KEPT_WORDS = frozenset({"감칠맛"})
+# 맛 표현. 단독으로는 검색·클릭이 적어 값이 없으므로 요소로 쓰지 않는다(ROC-87, 2026-11-03 결정).
+# 프롬프트가 먼저 막고, 이 목록은 LLM이 그래도 낸 것을 서버가 거른다. 꼬리말을 뗀 뒤의 형태로 비교한다
+# (감칠맛 → 감칠, 매운맛 → 매운, 불향 → 불). 목록에 없는 맛 표현은 거르지 못한다.
+TASTE_WORDS = frozenset(
+    {
+        "감칠",
+        "단",
+        "짠",
+        "신",
+        "쓴",
+        "불",
+        "손",
+        "매운",
+        "매콤",
+        "매콤한",
+        "달콤",
+        "달콤한",
+        "달달",
+        "달달한",
+        "새콤",
+        "새콤한",
+        "새콤달콤",
+        "새콤달콤한",
+        "상큼",
+        "상큼한",
+        "고소",
+        "고소한",
+        "짭짤",
+        "짭짤한",
+        "짭조름",
+        "짭조름한",
+        "담백",
+        "담백한",
+        "얼큰",
+        "얼큰한",
+        "칼칼",
+        "칼칼한",
+        "쌉싸름",
+        "쌉싸름한",
+        "진한",
+        "깊은",
+    }
+)
 # 실제 브랜드·상표(ai-agent-rules PoC 목록). 실제 목록과 관리 위치는 아직 정하지 않았다.
 BRAND_BANNED_WORDS = (
     "농심",
@@ -63,7 +102,8 @@ class RawElement(BaseModel):
     model_config = ConfigDict(strict=True)
 
     term: str
-    type: Literal["product", "ingredient", "flavor", "form"]
+    # 맛(flavor)은 종류로 두지 않는다(ROC-87). 다른 값이 오면 출력 형식 오류로 다시 만든다.
+    type: Literal["product", "ingredient", "form"]
     from_word: str = Field(alias="fromWord")
     alternatives: list[str] = Field(default_factory=list)
 
@@ -118,12 +158,16 @@ def normalize(text: str) -> str:
 
 
 def strip_flavor_suffix(term: str) -> str:
-    if term in SUFFIX_KEPT_WORDS:
-        return term
+    """맛·향 꼬리말을 뗀다(트러플향 → 트러플). 꼬리말만 있는 말(맛, 향)은 그대로 둔다."""
     for suffix in FLAVOR_SUFFIXES:
-        if term.endswith(suffix) and len(term) - len(suffix) >= MIN_STRIPPED_LENGTH:
+        if term.endswith(suffix) and len(term) > len(suffix):
             return term[: -len(suffix)]
     return term
+
+
+def is_taste_expression(term: str) -> bool:
+    """꼬리말을 뗀 말이 맛 표현뿐인지(감칠, 매콤한 등)."""
+    return term in TASTE_WORDS
 
 
 def has_brand(word: str) -> bool:
@@ -145,6 +189,9 @@ def check_elements(raw: list[RawElement], one_liner: str) -> list[dict]:
         term = normalize(element.term)
         if element.type != "product":
             term = strip_flavor_suffix(term)
+            # 맛 표현은 요소로 쓰지 않는다. 재료 이름(트러플, 치즈)만 남긴다.
+            if is_taste_expression(term):
+                continue
         # 소개에 없는 말은 쓰지 않는다. 대체 형태(alternatives)는 소개에 없어도 된다.
         if term not in intro or not is_search_word(term) or term in seen:
             continue
