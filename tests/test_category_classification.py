@@ -1,10 +1,11 @@
 """ROC-162 카테고리 분류: 서비스 카테고리 목록 안에서만 고르고, 맞는 곳이 없으면 CATEGORY_UNMAPPED.
 
-Decisions API는 부르지 않는다. 가짜 클라이언트로 요청 내용과 응답 처리만 확인한다.
+실제 Decisions API는 부르지 않는다. 가짜 클라이언트와 httpx.MockTransport로 요청 내용과 응답 처리만 확인한다.
 """
 
-from types import SimpleNamespace
+import json
 
+import httpx
 import pytest
 
 from app.classification.category import (
@@ -16,7 +17,14 @@ from app.classification.category import (
     load_labeled_examples,
     similar_examples,
 )
-from app.classification.decisions import DecisionUnavailable
+from app.classification.decisions import (
+    MAX_ATTEMPTS,
+    Choice,
+    DecisionsClient,
+    DecisionUnavailable,
+    ask_choice,
+    default_client,
+)
 
 CATEGORIES = [
     Category(code="50013941", path="식품 > 라면/면류 > 라면 > 봉지라면"),
@@ -26,7 +34,7 @@ CATEGORIES = [
 
 
 class FakeDecisions:
-    """client.decisions.create 자리에 들어가 요청을 기록하고 정해 둔 답을 돌려준다."""
+    """DecisionsClient.create 자리에 들어가 요청을 기록하고 정해 둔 답(응답 JSON)을 돌려준다."""
 
     def __init__(
         self, choice: str, confidence: float, failures: list[Exception] | None = None
@@ -34,23 +42,26 @@ class FakeDecisions:
         self.choice, self.confidence = choice, confidence
         self.failures = list(failures or [])
         self.requests: list[dict] = []
-        self.decisions = self
 
-    def create(self, **request) -> SimpleNamespace:
+    def create(self, **request) -> dict:
         self.requests.append(request)
         if self.failures:
             raise self.failures.pop(0)
-        probabilities = [
-            SimpleNamespace(value=self.choice, probability=self.confidence)
+        return choice_response(self.choice, self.confidence)
+
+
+def choice_response(choice: str, confidence: float) -> dict:
+    return {
+        "answers": [
+            {
+                "type": "choice",
+                "name": "category",
+                "choice": choice,
+                "confidence": confidence,
+                "probabilities": [{"value": choice, "probability": confidence}],
+            }
         ]
-        answer = SimpleNamespace(
-            type="choice",
-            name="category",
-            choice=self.choice,
-            confidence=self.confidence,
-            probabilities=probabilities,
-        )
-        return SimpleNamespace(answers=[answer])
+    }
 
 
 def choices_of(request: dict) -> list[str]:
@@ -199,3 +210,97 @@ def test_bundled_labeled_examples_load() -> None:
     assert len(examples) > 100
     assert any(e.category_code is None for e in examples)
     assert all(e.category_code is None or e.category_code.isdigit() for e in examples)
+
+
+QUESTION = Choice(instructions="고르세요", choices={"a": "A", "b": "B"})
+
+
+def http_client(handler) -> DecisionsClient:
+    return DecisionsClient(
+        api_key="sk-test-secret",
+        base_url="https://example.test/v1",
+        transport=httpx.MockTransport(handler),
+    )
+
+
+def test_http_request_goes_to_decisions_endpoint_with_bearer_key() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=choice_response("a", 0.9))
+
+    answer = ask_choice(http_client(handler), "규칙", {"상품명": "라면"}, QUESTION)
+
+    assert len(seen) == 1
+    assert seen[0].method == "POST"
+    assert str(seen[0].url) == "https://example.test/v1/decisions"
+    assert seen[0].headers["Authorization"] == "Bearer sk-test-secret"
+    body = json.loads(seen[0].content)
+    assert body["questions"][0]["name"] == "category"
+    assert body["input"][1]["content"][0]["data"] == {"상품명": "라면"}
+    assert (answer.choice, answer.confidence) == ("a", 0.9)
+    assert answer.probabilities == {"a": 0.9}
+
+
+def test_http_refusal_answer_is_parsed() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, json={"answers": [{"type": "refusal", "name": "category"}]}
+        )
+
+    answer = ask_choice(http_client(handler), "규칙", {}, QUESTION)
+
+    assert answer.refused
+    assert answer.choice is None and answer.probabilities == {}
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_http_auth_error_stops_without_retry(status: int) -> None:
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(status, json={"error": {"message": "nope"}})
+
+    with pytest.raises(DecisionUnavailable) as info:
+        ask_choice(http_client(handler), "규칙", {}, QUESTION)
+    assert len(calls) == 1
+    assert "sk-test-secret" not in str(info.value)
+
+
+def test_http_server_error_and_timeout_are_retried() -> None:
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        if len(calls) == 1:
+            return httpx.Response(500)
+        if len(calls) == 2:
+            raise httpx.ReadTimeout("느림", request=request)
+        return httpx.Response(200, json=choice_response("b", 0.8))
+
+    answer = ask_choice(http_client(handler), "규칙", {}, QUESTION)
+
+    assert len(calls) == 3
+    assert answer.choice == "b"
+
+
+def test_http_failures_after_max_attempts_raise() -> None:
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        raise httpx.ConnectError("끊김", request=request)
+
+    with pytest.raises(DecisionUnavailable) as info:
+        ask_choice(http_client(handler), "규칙", {}, QUESTION)
+    assert len(calls) == MAX_ATTEMPTS
+    assert "sk-test-secret" not in str(info.value)
+
+
+def test_default_client_requires_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+
+    with pytest.raises(DecisionUnavailable):
+        default_client()

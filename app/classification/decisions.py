@@ -2,14 +2,23 @@
 
 카테고리 분류는 문장을 생성하지 않고 선택지별 확률과 confidence를 받아야 해서 Decisions API를 쓴다.
 ai-agent-rules의 "LLM 호출은 LiteLLM으로 통일"의 예외다(2026-10-30 결정, ROC-162·ROC-86).
+
+openai SDK는 쓰지 않고 httpx로 직접 부른다. LiteLLM 정식판은 openai<3만 허용하는데
+Decisions API는 openai 3.41 이상에만 있어서, SDK를 넣으면 LiteLLM과 함께 설치할 수 없다.
 """
 
 import os
 from dataclasses import dataclass
 
+import httpx
+
 DEFAULT_MODEL = "gpt-6-luna"
 # LLM 오류는 최대 2회 재시도한다(최초 포함 3번, ai-agent-rules)
 MAX_ATTEMPTS = 3
+DEFAULT_BASE_URL = "https://api.openai.com/v1"
+TIMEOUT_SECONDS = 30.0
+# 인증·권한 오류는 다시 해도 같으므로 재시도하지 않는다
+NO_RETRY_STATUS = (401, 403)
 
 
 class DecisionUnavailable(Exception):
@@ -34,12 +43,35 @@ def decision_model() -> str:
     return os.getenv("DECISION_MODEL") or DEFAULT_MODEL
 
 
-def default_client():
-    import openai
+class DecisionsClient:
+    """POST {base_url}/decisions 를 부르고 응답 JSON(dict)을 돌려준다. 오류는 httpx 예외로 올린다."""
 
-    if not os.getenv("OPENAI_API_KEY"):
+    def __init__(
+        self,
+        api_key: str,
+        base_url: str = DEFAULT_BASE_URL,
+        transport: httpx.BaseTransport | None = None,
+    ):
+        self._api_key = api_key
+        self._url = f"{base_url.rstrip('/')}/decisions"
+        self._transport = transport
+
+    def create(self, **request) -> dict:
+        with httpx.Client(timeout=TIMEOUT_SECONDS, transport=self._transport) as http:
+            response = http.post(
+                self._url,
+                headers={"Authorization": f"Bearer {self._api_key}"},
+                json=request,
+            )
+            response.raise_for_status()
+            return response.json()
+
+
+def default_client() -> DecisionsClient:
+    api_key = os.getenv("OPENAI_API_KEY")
+    if not api_key:
         raise DecisionUnavailable("OPENAI_API_KEY가 설정되지 않았습니다")
-    return openai.OpenAI()
+    return DecisionsClient(api_key, os.getenv("OPENAI_BASE_URL") or DEFAULT_BASE_URL)
 
 
 def ask_choice(
@@ -72,26 +104,31 @@ def ask_choice(
     last_error: Exception | None = None
     for _ in range(MAX_ATTEMPTS):
         try:
-            response = client.decisions.create(**request)
+            response = client.create(**request)
             break
-        except Exception as e:  # 인증·권한 오류는 다시 해도 같으므로 바로 멈춘다
-            if type(e).__name__ in ("AuthenticationError", "PermissionDeniedError"):
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code in NO_RETRY_STATUS:
                 raise DecisionUnavailable(
-                    f"결정 모델을 쓸 수 없습니다: {type(e).__name__}"
-                ) from e
+                    f"결정 모델을 쓸 수 없습니다: HTTP {e.response.status_code}"
+                ) from None
+            last_error = e
+        # 그 밖의 오류(타임아웃·연결·잘못된 응답 등)는 재시도한다
+        except Exception as e:  # noqa: BLE001
             last_error = e
     else:
         raise DecisionUnavailable(
             f"결정 모델 호출이 {MAX_ATTEMPTS}번 모두 실패했습니다"
         ) from last_error
 
-    answer = {a.name: a for a in response.answers}["category"]
-    if answer.type == "refusal":
+    answer = {a["name"]: a for a in response["answers"]}["category"]
+    if answer["type"] == "refusal":
         return ChoiceAnswer(
             choice=None, confidence=None, probabilities={}, refused=True
         )
     return ChoiceAnswer(
-        choice=str(answer.choice),
-        confidence=answer.confidence,
-        probabilities={str(p.value): p.probability for p in answer.probabilities},
+        choice=str(answer["choice"]),
+        confidence=answer["confidence"],
+        probabilities={
+            str(p["value"]): p["probability"] for p in answer["probabilities"]
+        },
     )

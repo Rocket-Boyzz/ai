@@ -4,14 +4,13 @@ version = "0.1.0"
 requires-python = ">=3.13"
 dependencies = [
     "fastapi>=0.162.0",
+    "httpx>=0.28.1",
     "langgraph>=1.2.18",
-    "openai>=3.41",
     "uvicorn>=0.54.0",
 ]
 
 [dependency-groups]
 dev = [
-    "httpx>=0.28.1",
     "pytest>=9.1.1,<9.2",
     "pytest-bdd>=9.0.0",
     "ruff>=0.17.3",
