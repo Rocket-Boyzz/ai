@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.classification import category as category_module
+from app.classification import decisions as decisions_module
 from app.classification.decisions import DecisionUnavailable
 from app.main import app
 
@@ -35,7 +36,7 @@ class FakeDecisions:
         self.choice, self.confidence, self.error = choice, confidence, error
         self.requests: list[dict] = []
 
-    def create(self, request: dict) -> dict:
+    def create(self, **request) -> dict:
         self.requests.append(request)
         if self.error:
             raise self.error
@@ -47,6 +48,12 @@ class FakeDecisions:
             "probabilities": [{"value": self.choice, "probability": self.confidence}],
         }
         return {"answers": [answer]}
+
+
+@pytest.fixture(autouse=True)
+def no_sleep(monkeypatch):
+    """결정 API 재시도 대기에서 실제로 잠들지 않는다."""
+    monkeypatch.setattr(decisions_module.time, "sleep", lambda seconds: None)
 
 
 @pytest.fixture
@@ -215,7 +222,7 @@ def test_empty_categories_are_rejected() -> None:
 )
 def test_unparsable_decisions_response_fails_job(monkeypatch, answer) -> None:
     fake = FakeDecisions("50013941", 0.93)
-    fake.create = lambda request: {"answers": [answer]}
+    fake.create = lambda **request: {"answers": [answer]}
     monkeypatch.setattr(category_module, "default_client", lambda: fake)
 
     job = run()
