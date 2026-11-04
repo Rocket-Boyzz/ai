@@ -1,6 +1,6 @@
 """등록 후 인사이트 그래프. 집계 조회(get_aggregated_metrics) → 인사이트 에이전트 → 검사(validate_insight) 순서로 실행한다.
 
-검사는 schema·numbers(ROC-93)만 있고, bannedPhrases·smallSample은 ROC-95에서 더한다.
+검사는 schema·numbers(ROC-93)·bannedPhrases·smallSample·judgement(ROC-95)다.
 재시도(ROC-97)는 아직 없어 검사에 한 번 실패하면 작업이 INSIGHT_VALIDATION_FAILED로 끝나고 인사이트는 결과에 남지 않는다.
 """
 

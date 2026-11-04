@@ -102,7 +102,14 @@ def test_sample_insight_numbers_pass_against_sample_metrics() -> None:
 
     result = validate_insight(json.dumps(reply, ensure_ascii=False), agent_input)
 
-    assert result.checks == {"schema": "pass", "numbers": "pass"}, result.reasons
+    assert result.passed, result.reasons
+    assert list(result.checks) == [
+        "schema",
+        "numbers",
+        "bannedPhrases",
+        "smallSample",
+        "judgement",
+    ]
 
 
 def test_null_metric_cannot_be_cited() -> None:

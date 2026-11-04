@@ -135,6 +135,8 @@ SAMPLE_METRICS: dict = {
             },
         ],
     },
+    # 서버가 고른 핵심 타깃 후보(백엔드 proposed.keyTargetGroups, 그룹 라벨). 아래 판정이 '후보 없음'이라 비어 있다.
+    "keyTargetGroups": [],
     "comparison": {
         "categoryId": 101,
         "upcomingAvgConversion": {"rate": 0.31, "uniqueViewers": 120},
