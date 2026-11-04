@@ -49,6 +49,13 @@ ELEMENTS_REPLY = {
             "type": "ingredient",
             "fromWord": "트러플 향을",
             "alternatives": ["트러플오일"],
+            # 첫 후보와 같은 말·맛 표현·브랜드가 든 말은 서버가 거른다.
+            "compoundCandidates": [
+                "트러플봉지라면",
+                "트러플라면",
+                "트러플맛라면",
+                "농심트러플라면",
+            ],
         },
         {"term": "짜장", "type": "ingredient", "fromWord": "짜장", "alternatives": []},
         {
@@ -105,7 +112,7 @@ def no_sleep(monkeypatch):
 @pytest.fixture(autouse=True)
 def llm(monkeypatch) -> SimpleNamespace:
     """요소 분해 LLM 대신 ELEMENTS_REPLY를 돌려준다. before_reply가 있으면 응답 전에 부르고, error가 있으면 올린다."""
-    fake = SimpleNamespace(calls=0, before_reply=None, error=None)
+    fake = SimpleNamespace(calls=0, before_reply=None, error=None, reply=ELEMENTS_REPLY)
 
     async def fake_complete_json(model: str, system_prompt: str, user_prompt: str):
         fake.calls += 1
@@ -113,7 +120,7 @@ def llm(monkeypatch) -> SimpleNamespace:
             await fake.before_reply()
         if fake.error:
             raise fake.error
-        return json.dumps(ELEMENTS_REPLY)
+        return json.dumps(fake.reply)
 
     monkeypatch.setattr(elements_module, "complete_json", fake_complete_json)
     return fake
@@ -165,6 +172,61 @@ def test_confident_category_is_mapped_to_service_category(decisions) -> None:
     }
 
 
+def reply_of(*items: dict) -> dict:
+    return {
+        "elements": [{"fromWord": i["term"], "alternatives": [], **i} for i in items]
+    }
+
+
+def test_compound_candidates_use_category_name_when_no_product_element(
+    decisions, llm
+) -> None:
+    decisions("50013941", 0.93)
+    llm.reply = reply_of(
+        {"term": "트러플", "type": "ingredient", "compoundCandidates": ["트러플라면"]}
+    )
+    request = {**REQUEST, "oneLiner": "트러플 듬뿍"}
+
+    job = run(request)
+
+    assert job["result"]["elements"][0]["compoundCandidates"] == [
+        {"product": "봉지라면", "terms": ["트러플봉지라면", "트러플라면"]}
+    ]
+
+
+def test_compound_candidates_per_product_when_two_products(decisions, llm) -> None:
+    decisions("50013941", 0.93)
+    llm.reply = reply_of(
+        {
+            "term": "치즈",
+            "type": "ingredient",
+            "compoundCandidates": ["치즈피자", "치즈파스타", "치즈도시락"],
+        },
+        {"term": "피자", "type": "product", "alternatives": ["냉동피자"]},
+        {"term": "파스타", "type": "product"},
+    )
+
+    job = run({**REQUEST, "oneLiner": "치즈 피자 파스타"})
+
+    elements = job["result"]["elements"]
+    assert elements[0]["compoundCandidates"] == [
+        {"product": "피자", "terms": ["치즈피자"]},
+        {"product": "파스타", "terms": ["치즈파스타"]},
+    ]
+    assert elements[1]["compoundCandidates"] == elements[2]["compoundCandidates"] == []
+
+
+def test_fallback_elements_have_no_compound_candidates(decisions, llm) -> None:
+    decisions("50013941", 0.93)
+    llm.reply = {"elements": []}
+
+    job = run()
+
+    result = job["result"]
+    assert result["elementSource"] == "fallback"
+    assert all(e["compoundCandidates"] == [] for e in result["elements"])
+
+
 def test_job_result_has_category_and_elements(decisions) -> None:
     decisions("50013941", 0.93)
 
@@ -185,18 +247,25 @@ def test_job_result_has_category_and_elements(decisions) -> None:
                 "type": "ingredient",
                 "fromWord": "트러플 향을",
                 "alternatives": ["트러플오일"],
+                "compoundCandidates": [
+                    {"product": "봉지라면", "terms": ["트러플봉지라면", "트러플라면"]}
+                ],
             },
             {
                 "term": "짜장",
                 "type": "ingredient",
                 "fromWord": "짜장",
                 "alternatives": [],
+                "compoundCandidates": [
+                    {"product": "봉지라면", "terms": ["짜장봉지라면"]}
+                ],
             },
             {
                 "term": "봉지라면",
                 "type": "product",
                 "fromWord": "봉지라면",
                 "alternatives": ["라면"],
+                "compoundCandidates": [],
             },
         ],
         "elementSource": "llm",

@@ -24,7 +24,7 @@ USER_PROMPT = Template(
 )
 
 # 프롬프트 파일(idea_elements_*.md)을 바꾸면 날짜를 고친다. 노드 로그와 LangSmith 메타데이터에 남는다(ai-agent-rules).
-PROMPT_VERSION = "idea-elements-2026-11-03"
+PROMPT_VERSION = "idea-elements-2026-11-04"
 # LLM 오류·출력 형식 오류·남은 요소 없음은 최대 2회 다시 생성한다(최초 포함 3번, ai-agent-rules).
 MAX_ATTEMPTS = 3
 MAX_ELEMENTS = 5
@@ -34,6 +34,10 @@ MAX_TERM_LENGTH = 10
 FALLBACK_WORDS = 3
 # 조합은 검색광고 검색 수만 볼 용도라 몇 개만 만든다.
 MAX_COMBINATIONS = 3
+# 합성어 후보(요소 + 상품 종류): 상품 종류마다 맨 앞 "그대로 붙인 형태"를 포함해 최대 3개, 후보 하나는 공백 없이 2~12자.
+MAX_COMPOUND_TERMS = 3
+MIN_COMPOUND_LENGTH = 2
+MAX_COMPOUND_LENGTH = 12
 # 재료 이름에 붙은 맛·향 꼬리말. 붙이면 단독으로 검색되지 않는다(2026-11-03 네이버 실측). 긴 것부터 비교한다.
 FLAVOR_SUFFIXES = ("풍미", "향", "맛")
 # 맛 표현. 단독으로는 검색·클릭이 적어 값이 없으므로 요소로 쓰지 않는다(ROC-87, 2026-11-03 결정).
@@ -93,6 +97,8 @@ BRAND_BANNED_WORDS = (
     "새우깡",
     "초코파이",
     "햇반",
+    # 기존 상품 이름. 검색 수가 아주 많아 합성어로 뽑히면 재료가 아니라 그 상품에 대한 관심이 섞인다(2026-11-04 실측).
+    "찰떡아이스",
 )
 FALLBACK_TYPE = "unknown"
 WHITESPACE = re.compile(r"\s+")
@@ -138,6 +144,10 @@ class RawElement(BaseModel):
     type: Literal["product", "ingredient", "form"]
     from_word: str = Field(alias="fromWord")
     alternatives: list[str] = Field(default_factory=list)
+    # 이 요소를 상품 종류에 붙인 소비자 검색 형태(1~3개). product 요소는 빈 목록이다. 서버 검사는 compound_terms가 한다.
+    compound_candidates: list[str] = Field(
+        default_factory=list, alias="compoundCandidates"
+    )
 
 
 class ElementsReply(BaseModel):
@@ -258,6 +268,8 @@ def check_elements(raw: list[RawElement], one_liner: str) -> list[dict]:
                 "type": element.type,
                 "fromWord": from_word,
                 "alternatives": alternatives[:MAX_ALTERNATIVES],
+                # 상품 종류와 합치는 지점(fill_compound_candidates)에서 채운다.
+                "compoundCandidates": [],
             }
         )
         if len(checked) == MAX_ELEMENTS:
@@ -277,7 +289,13 @@ def fallback_elements(one_liner: str) -> list[dict]:
         if is_search_word(w) and not is_taste_expression(w)
     ][:FALLBACK_WORDS]
     return [
-        {"term": w, "type": FALLBACK_TYPE, "fromWord": w, "alternatives": []}
+        {
+            "term": w,
+            "type": FALLBACK_TYPE,
+            "fromWord": w,
+            "alternatives": [],
+            "compoundCandidates": [],
+        }
         for w in picked
     ]
 
@@ -287,3 +305,80 @@ def combine(elements: list[dict]) -> list[str]:
     terms = [e["term"] for e in elements if e["type"] != "product"]
     pairs = itertools.combinations(terms, 2)
     return [a + b for a, b in itertools.islice(pairs, MAX_COMBINATIONS)]
+
+
+def candidate_hints(raw: list[RawElement]) -> dict[str, list[str]]:
+    """LLM이 낸 합성어 후보를 check_elements가 쓰는 term(꼬리말 뗀 형태)별로 모은다. 검사는 하지 않는다."""
+    hints: dict[str, list[str]] = {}
+    for element in raw:
+        if element.type == "product":
+            continue
+        term = strip_flavor_suffix(normalize(element.term))
+        if element.compound_candidates:
+            hints.setdefault(term, []).extend(
+                map(normalize, element.compound_candidates)
+            )
+    return hints
+
+
+def compound_terms(
+    element_term: str, product_words: list[str], llm_terms: list[str]
+) -> list[str]:
+    """한 요소·한 상품 종류의 합성어 후보. product_words[0]이 상품 종류 term, 나머지는 그 alternatives다.
+
+    맨 앞은 서버가 요소 term + 상품 term을 그대로 붙여 넣는다(LLM이 안 냈어도). 나머지 LLM 후보는 요소 term을 포함하고,
+    그것을 뺀 말이 상품 term이나 alternatives의 일부·전체이며, 공백 없이 2~12자이고, 브랜드·맛 표현이 없어야 한다.
+    중복은 하나만 남기고 전체 최대 3개다.
+    """
+    terms = [element_term + product_words[0]]
+    for candidate in llm_terms:
+        if len(terms) == MAX_COMPOUND_TERMS:
+            break
+        rest = candidate.replace(element_term, "", 1)
+        if (
+            candidate in terms
+            or element_term not in candidate
+            or not MIN_COMPOUND_LENGTH <= len(candidate) <= MAX_COMPOUND_LENGTH
+            or has_brand(candidate)
+            or not rest
+            or not any(rest in word for word in product_words)
+            # 1글자 목록 항목(단·신·불 등)은 다른 낱말 안에 흔히 들어 있어 통째 낱말일 때만(is_taste_expression) 거른다.
+            or is_taste_expression(rest)
+            or any(w in rest for w in (*FLAVOR_SUFFIXES, *TASTE_WORDS) if len(w) >= 2)
+        ):
+            continue
+        terms.append(candidate)
+    return terms
+
+
+def fill_compound_candidates(
+    elements: list[dict],
+    hints: dict[str, list[str]],
+    source: str,
+    category_name: str,
+) -> list[dict]:
+    """요소마다 compoundCandidates를 채운 새 목록을 돌려준다.
+
+    상품 종류(product) 요소마다 한 항목이고, 상품 종류 요소가 없으면 기업이 고른 세부 카테고리 이름(category_name)을 쓴다.
+    대체 낱말(fallback)은 종류를 모르므로 후보를 만들지 않는다.
+    """
+    products = [
+        [e["term"], *e["alternatives"]] for e in elements if e["type"] == "product"
+    ]
+    if not products and normalize(category_name):
+        products = [[normalize(category_name)]]
+    filled = []
+    for element in elements:
+        candidates = []
+        if source == "llm" and element["type"] in ("ingredient", "form"):
+            candidates = [
+                {
+                    "product": words[0],
+                    "terms": compound_terms(
+                        element["term"], words, hints.get(element["term"], [])
+                    ),
+                }
+                for words in products
+            ]
+        filled.append({**element, "compoundCandidates": candidates})
+    return filled

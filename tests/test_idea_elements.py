@@ -17,9 +17,13 @@ from app.agents.elements import (
     SYSTEM_PROMPT,
     ElementsOutputError,
     build_user_prompt,
+    candidate_hints,
     check_elements,
     combine,
+    compound_terms,
     fallback_elements,
+    fill_compound_candidates,
+    has_brand,
     parse_elements,
     strip_input_tags,
 )
@@ -51,13 +55,21 @@ EXPECTED_ELEMENTS = [
         "type": "ingredient",
         "fromWord": "트러플 향을",
         "alternatives": ["트러플오일"],
+        "compoundCandidates": [],
     },
-    {"term": "짜장", "type": "ingredient", "fromWord": "짜장", "alternatives": []},
+    {
+        "term": "짜장",
+        "type": "ingredient",
+        "fromWord": "짜장",
+        "alternatives": [],
+        "compoundCandidates": [],
+    },
     {
         "term": "봉지라면",
         "type": "product",
         "fromWord": "봉지라면",
         "alternatives": ["라면"],
+        "compoundCandidates": [],
     },
 ]
 
@@ -68,6 +80,7 @@ def element(term: str, type_: str = "ingredient", alternatives=None) -> dict:
         "type": type_,
         "fromWord": term,
         "alternatives": alternatives or [],
+        "compoundCandidates": [],
     }
 
 
@@ -171,7 +184,13 @@ def test_ingredient_with_taste_suffix_keeps_ingredient_name() -> None:
     result = check("감칠맛 나는 치즈맛 떡볶이", element("치즈맛"))
 
     assert result == [
-        {"term": "치즈", "type": "ingredient", "fromWord": "치즈맛", "alternatives": []}
+        {
+            "term": "치즈",
+            "type": "ingredient",
+            "fromWord": "치즈맛",
+            "alternatives": [],
+            "compoundCandidates": [],
+        }
     ]
 
 
@@ -231,6 +250,7 @@ def test_duplicate_terms_keep_first() -> None:
             "type": "ingredient",
             "fromWord": "트러플향",
             "alternatives": [],
+            "compoundCandidates": [],
         }
     ]
 
@@ -287,9 +307,27 @@ def test_fallback_uses_first_three_short_words() -> None:
     result = fallback_elements("아주아주아주아주긴낱말입니다 트러플 향을 더한 짜장")
 
     assert result == [
-        {"term": "트러플", "type": "unknown", "fromWord": "트러플", "alternatives": []},
-        {"term": "향을", "type": "unknown", "fromWord": "향을", "alternatives": []},
-        {"term": "더한", "type": "unknown", "fromWord": "더한", "alternatives": []},
+        {
+            "term": "트러플",
+            "type": "unknown",
+            "fromWord": "트러플",
+            "alternatives": [],
+            "compoundCandidates": [],
+        },
+        {
+            "term": "향을",
+            "type": "unknown",
+            "fromWord": "향을",
+            "alternatives": [],
+            "compoundCandidates": [],
+        },
+        {
+            "term": "더한",
+            "type": "unknown",
+            "fromWord": "더한",
+            "alternatives": [],
+            "compoundCandidates": [],
+        },
     ]
 
 
@@ -336,6 +374,7 @@ def test_element_node_returns_checked_elements(llm) -> None:
     result = split()
 
     assert result == {
+        "candidateHints": {},
         "elements": EXPECTED_ELEMENTS,
         "elementSource": "llm",
         "keywords": ["트러플", "짜장", "봉지라면"],
@@ -377,6 +416,7 @@ def test_three_failures_fall_back_to_words(llm) -> None:
 
     assert len(llm.calls) == 3
     assert result == {
+        "candidateHints": {},
         "elements": fallback_elements(ONE_LINER),
         "elementSource": "fallback",
         "keywords": ["트러플", "향을", "더한"],
@@ -428,6 +468,7 @@ def test_no_fallback_word_still_completes_with_empty_elements(llm, caplog) -> No
     result = split("농심 아주아주아주아주긴낱말입니다")
 
     assert result == {
+        "candidateHints": {},
         "elements": [],
         "elementSource": "fallback",
         "keywords": [],
@@ -531,3 +572,131 @@ def test_logs_do_not_contain_one_liner_or_reply(llm, caplog) -> None:
     assert "원문소개표식" not in caplog.text
     assert "원문응답표식" not in caplog.text
     assert "attempt" in caplog.text
+
+
+# ---------- 합성어 후보 ----------
+
+
+def test_compound_terms_always_start_with_plain_concatenation() -> None:
+    # LLM이 아무것도 내지 않아도 요소 + 상품 term을 그대로 붙인 형태가 맨 앞에 온다.
+    assert compound_terms("트러플", ["봉지라면", "라면"], []) == ["트러플봉지라면"]
+
+
+def test_compound_terms_keep_llm_candidates_after_first() -> None:
+    result = compound_terms(
+        "트러플", ["봉지라면", "라면"], ["트러플라면", "라면트러플"]
+    )
+
+    assert result == ["트러플봉지라면", "트러플라면", "라면트러플"]
+
+
+def test_compound_terms_rest_may_be_part_of_product_or_its_alternative() -> None:
+    # 라면 ⊂ 봉지라면, 냉동피자는 alternatives 전체
+    assert compound_terms("트러플", ["봉지라면"], ["트러플라면"])[1:] == ["트러플라면"]
+    assert compound_terms("치즈", ["피자", "냉동피자"], ["치즈냉동피자"])[1:] == [
+        "치즈냉동피자"
+    ]
+
+
+@pytest.mark.parametrize(
+    "candidate",
+    [
+        "라면",  # 요소 term이 없다
+        "트러플소스",  # 나머지가 상품 종류가 아니다
+        "트러플",  # 나머지가 없다
+        "트러플 라면",  # 공백
+        "트러플맛라면",  # 맛 꼬리말
+        "트러플매콤라면",  # 맛 표현 낱말
+        "농심트러플라면",  # 브랜드 금지어
+        "트러플봉지라면",  # 첫 후보와 중복
+    ],
+)
+def test_compound_terms_drop_invalid_llm_candidate(candidate: str) -> None:
+    assert compound_terms("트러플", ["봉지라면"], [candidate]) == ["트러플봉지라면"]
+
+
+def test_compound_terms_drop_candidate_longer_than_12() -> None:
+    assert compound_terms("치즈", ["피자"], ["치즈" + "피자" * 6]) == ["치즈피자"]
+
+
+def test_compound_terms_keep_at_most_three_without_duplicates() -> None:
+    llm_terms = ["치즈피자", "치즈피자", "피자치즈", "치즈냉동피자", "냉동치즈피자"]
+
+    assert compound_terms("치즈", ["피자", "냉동피자"], llm_terms) == [
+        "치즈피자",
+        "피자치즈",
+        "치즈냉동피자",
+    ]
+
+
+def test_existing_product_name_is_banned_word() -> None:
+    assert has_brand("찰떡아이스")
+    assert compound_terms("찰떡", ["아이스크림"], ["찰떡아이스"]) == ["찰떡아이스크림"]
+
+
+def test_candidate_hints_use_flavor_stripped_term_and_skip_products() -> None:
+    raw = parse_elements(
+        json.dumps(
+            {
+                "elements": [
+                    {**element("트러플향"), "compoundCandidates": ["트러플 라면"]},
+                    {**element("봉지라면", "product"), "compoundCandidates": ["x"]},
+                    element("짜장"),
+                ]
+            }
+        )
+    )
+
+    assert candidate_hints(raw) == {"트러플": ["트러플라면"]}
+
+
+def test_fill_gives_each_non_product_element_one_item_per_product() -> None:
+    elements = [
+        element("치즈"),
+        element("냉동", "form"),
+        element("피자", "product", ["냉동피자"]),
+        element("파스타", "product"),
+    ]
+
+    filled = fill_compound_candidates(elements, {"치즈": ["치즈냉동피자"]}, "llm", "x")
+
+    assert filled[0]["compoundCandidates"] == [
+        {"product": "피자", "terms": ["치즈피자", "치즈냉동피자"]},
+        {"product": "파스타", "terms": ["치즈파스타"]},
+    ]
+    assert filled[1]["compoundCandidates"][0] == {
+        "product": "피자",
+        "terms": ["냉동피자"],
+    }
+    assert filled[2]["compoundCandidates"] == filled[3]["compoundCandidates"] == []
+    # 입력은 바꾸지 않는다.
+    assert elements[0]["compoundCandidates"] == []
+
+
+def test_fill_uses_category_name_without_product_element() -> None:
+    filled = fill_compound_candidates([element("트러플")], {}, "llm", "봉지라면")
+
+    assert filled[0]["compoundCandidates"] == [
+        {"product": "봉지라면", "terms": ["트러플봉지라면"]}
+    ]
+
+
+def test_fill_makes_nothing_for_fallback_source() -> None:
+    elements = fallback_elements(ONE_LINER)
+
+    filled = fill_compound_candidates(elements, {}, "fallback", "봉지라면")
+
+    assert all(e["compoundCandidates"] == [] for e in filled)
+
+
+def test_compound_candidates_field_is_optional_in_llm_output() -> None:
+    raw = parse_elements(json.dumps(REPLY))
+
+    assert all(e.compound_candidates == [] for e in raw)
+
+
+def test_compound_candidates_must_be_list_of_strings() -> None:
+    reply = json.dumps({"elements": [{**element("치즈"), "compoundCandidates": [1]}]})
+
+    with pytest.raises(ElementsOutputError):
+        parse_elements(reply)

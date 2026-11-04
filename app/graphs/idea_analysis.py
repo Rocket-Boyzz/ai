@@ -21,9 +21,11 @@ from app import settings
 from app.agents.elements import (
     MAX_ATTEMPTS,
     ElementsOutputError,
+    candidate_hints,
     check_elements,
     combine,
     fallback_elements,
+    fill_compound_candidates,
     generate_elements,
 )
 from app.agents.elements import (
@@ -61,6 +63,8 @@ class IdeaAnalysisState(TypedDict):
     keywords: list[str]
     combinations: list[str]
     attempts: int  # 요소 분해 LLM 호출 횟수
+    # LLM이 낸 합성어 후보(검사 전). 상품 종류가 없으면 분류 결과(세부 카테고리 이름)가 필요해 finish에서 검사한다.
+    candidateHints: dict[str, list[str]]
     # 노드가 올린 JobFailed. 병렬 노드가 함께 쓰므로 합친다. 작업 결과에는 넣지 않는다.
     failures: Annotated[list[dict], operator.add]
 
@@ -108,7 +112,15 @@ async def finish(state: IdeaAnalysisState) -> dict:
     """두 노드가 끝난 뒤 실패가 있으면 우선순위가 가장 높은 것 하나로 작업을 끝낸다."""
     failures = state.get("failures") or []
     if not failures:
-        return {}
+        # 분류와 요소 분해가 끝났으므로 합성어 후보를 채운다. 상품 종류 요소가 없으면 세부 카테고리 이름을 쓴다.
+        return {
+            "elements": fill_compound_candidates(
+                state["elements"],
+                state.get("candidateHints") or {},
+                state["elementSource"],
+                state["category"]["path"][-1],
+            )
+        }
     chosen = min(failures, key=failure_rank)
     if len(failures) > 1:
         logger.warning(
@@ -184,8 +196,14 @@ async def classify(state: IdeaAnalysisState) -> dict:
     return {"category": category}
 
 
-def element_result(elements: list[dict], source: str, attempts: int) -> dict:
+def element_result(
+    elements: list[dict],
+    source: str,
+    attempts: int,
+    hints: dict[str, list[str]] | None = None,
+) -> dict:
     return {
+        "candidateHints": hints or {},
         "elements": elements,
         "elementSource": source,
         "keywords": [e["term"] for e in elements],
@@ -239,7 +257,7 @@ async def split_elements(state: IdeaAnalysisState) -> dict:
             "요소 검사 attempt=%d received=%d kept=%d", attempt, len(raw), len(elements)
         )
         if elements:
-            return element_result(elements, "llm", attempt)
+            return element_result(elements, "llm", attempt, candidate_hints(raw))
     elements = fallback_elements(one_liner)
     logger.warning("요소 대체 사용 attempts=%d kept=%d", MAX_ATTEMPTS, len(elements))
     return element_result(elements, "fallback", MAX_ATTEMPTS)
