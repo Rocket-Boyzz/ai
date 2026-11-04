@@ -24,3 +24,14 @@ def clean_langsmith_env(monkeypatch):
     ls_utils.get_env_var.cache_clear()
     yield
     ls_utils.get_env_var.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def empty_service_token(monkeypatch):
+    """개발자 셸에 AI_SERVICE_TOKEN이 있어도 기존 테스트는 검증 없이 돈다(ROC-193).
+
+    토큰 검증을 확인하는 테스트는 이 값을 직접 바꾼다.
+    """
+    from app import settings
+
+    monkeypatch.setattr(settings, "AI_SERVICE_TOKEN", "")
