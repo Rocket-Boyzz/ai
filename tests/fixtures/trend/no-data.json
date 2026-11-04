@@ -1,47 +1,51 @@
 {
-  "oneLiner": "매콤한 치즈맛 냉동피자",
-  "category": {
-    "path": [
-      "식품",
-      "냉동/간편조리식품",
-      "피자"
-    ]
-  },
-  "period": {
-    "startDate": "2026-09-07",
-    "endDate": "2026-11-01",
-    "timeUnit": "week"
-  },
-  "groups": [
+ "oneLiner": "트러플 향을 더한 짜장 봉지라면",
+ "category": {
+  "path": [
+   "식품",
+   "라면/면류",
+   "봉지라면"
+  ]
+ },
+ "period": {
+  "startDate": "2026-09-07",
+  "endDate": "2026-11-01",
+  "timeUnit": "week"
+ },
+ "groups": [
+  {
+   "scope": "elements",
+   "categoryName": "식품",
+   "items": [
     {
-      "scope": "elements",
-      "categoryName": "식품",
-      "items": [
-        {
-          "term": "치즈맛",
-          "queriedTerm": "치즈맛",
-          "type": "unknown",
-          "status": "no_data"
-        },
-        {
-          "term": "매콤한",
-          "queriedTerm": "매콤한",
-          "type": "unknown",
-          "status": "no_data"
-        }
-      ]
-    }
-  ],
-  "searchVolume": [
-    {
-      "term": "치즈맛",
-      "kind": "element",
-      "status": "no_data"
+     "term": "트러플",
+     "queriedTerm": "트러플",
+     "type": "unknown",
+     "status": "no_data",
+     "weekly": [],
+     "gender": [],
+     "age": []
     },
     {
-      "term": "매콤한",
-      "kind": "element",
-      "status": "no_data"
+     "term": "짜장",
+     "queriedTerm": "짜장",
+     "type": "unknown",
+     "status": "no_data",
+     "weekly": [],
+     "gender": [],
+     "age": []
+    },
+    {
+     "term": "봉지라면",
+     "queriedTerm": "봉지라면",
+     "type": "unknown",
+     "status": "no_data",
+     "weekly": [],
+     "gender": [],
+     "age": []
     }
-  ]
+   ]
+  }
+ ],
+ "searchVolume": []
 }

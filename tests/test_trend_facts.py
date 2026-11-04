@@ -1,397 +1,396 @@
-"""ROC-88: 트렌드 해석의 서버 계산(ADR 초안 4절 1단계). LLM 없이 요청 값만으로 계산한다."""
-
-import json
-from pathlib import Path
+"""ROC-88: 트렌드 해석 서버 계산(app/trends/facts.py)과 요청 검증(app/trends/schemas.py). ADR 초안 4절."""
 
 import pytest
+from pydantic import ValidationError
 
-from app.trends.facts import build_facts, monthly_searches, overview_evidence
-from app.trends.schemas import SearchVolume, TrendRequest
+from app.trends.facts import round2, searches_text
+from app.trends.schemas import TrendRequest
+from tests.trend_helpers import (
+    DOWN,
+    FULL,
+    UP,
+    analysed,
+    compound,
+    element,
+    fixture,
+    request_body,
+    volume,
+)
 
-FIXTURES = Path(__file__).parent / "fixtures" / "trend"
+
+def cards_of(body):
+    return {c.term: c for c in analysed(body)[1]}
 
 
-def load(name: str) -> TrendRequest:
-    return TrendRequest.model_validate(
-        json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+def test_direction_compares_last_four_weeks_with_previous_four() -> None:
+    cards = cards_of(
+        request_body([element("가", UP), element("나", DOWN), element("다", FULL)])
     )
 
+    assert cards["가"].facts["direction"] == "up"
+    assert cards["가"].facts["changePct"] == 100.0
+    assert (cards["가"].facts["prevAvg"], cards["가"].facts["lastAvg"]) == (10.0, 20.0)
+    assert cards["나"].facts["direction"] == "down"
+    assert cards["나"].facts["changePct"] == -50.0
+    assert cards["다"].facts["direction"] == "flat"
 
-def facts_by_term(name: str) -> dict[str, dict]:
-    return {item.term: item for item in build_facts(load(name))}
+
+def test_direction_is_undetermined_without_three_weeks_in_each_half() -> None:
+    values = [10.0, 10.0, None, None, 20.0, 20.0, 20.0, 20.0]
+    facts = cards_of(request_body([element("가", values)]))["가"].facts
+
+    assert facts["direction"] == "undetermined"
+    assert facts["changePct"] is None
+    assert facts["weeksWithData"] == 6
 
 
-def test_realistic_facts_match_measured_trends() -> None:
-    # ROC-88: 실측 "트러플 향을 더한 짜장 봉지라면"의 추이(ADR 초안 맥락의 실측 요약과 같은 값)
-    items = facts_by_term("realistic.json")
+def test_missing_weeks_are_not_zero() -> None:
+    values = [10.0, 30.0, None, None, None, None, None, None]
+    facts = cards_of(request_body([element("가", values)]))["가"].facts
 
-    assert items["트러플"].facts == {
-        "weeksWithData": 8,
-        "average": 74.14,
-        "direction": "up",
-        "changePct": 25.62,
-        "prevAvg": 65.72,
-        "lastAvg": 82.56,
-        "peakPeriod": "2026-10-05",
-        "peakRatio": 100.0,
-        "lowInterest": False,
-        "genderShare": {"여": 62.0, "남": 38.0},
-        "ageShare": {
-            "10대": 4.0,
-            "20대": 18.0,
-            "30대": 30.0,
-            "40대": 27.0,
-            "50대": 15.0,
-            "60대 이상": 6.0,
-        },
-        "ageTop": ["30대", "40대"],
-        "rankInGroup": 1,
-        "monthlySearches": 27590,
-    }
-    jjajang = items["짜장"].facts
-    assert (jjajang["average"], jjajang["direction"], jjajang["changePct"]) == (
-        10.48,
-        "down",
-        -15.15,
+    assert facts["average"] == 20.0
+
+
+def test_sparse_when_fewer_than_eight_weeks_or_age_buckets() -> None:
+    age = [
+        {"period": "2026-09-07", "group": g, "ratio": 10}
+        for g in ("10", "20", "30", "40", "50", "60")
+    ]
+    cards = cards_of(
+        request_body(
+            [
+                element("가", FULL, age=age),
+                element("나", FULL[:7] + [None], age=age),
+                element("다", FULL, age=age[:5]),
+                element("라", FULL),
+            ]
+        )
     )
-    assert (jjajang["prevAvg"], jjajang["lastAvg"]) == (11.34, 9.62)
-    assert jjajang["peakPeriod"] == "2026-09-21"
-    assert jjajang["peakRatio"] == 14.09
-    assert jjajang["ageTop"] == ["50대", "40대"]
-    assert jjajang["rankInGroup"] == 2
-    assert jjajang["monthlySearches"] == 5950
-    ramen = items["봉지라면"].facts
-    assert (ramen["average"], ramen["direction"], ramen["changePct"]) == (
-        72.52,
-        "up",
-        21.73,
+
+    assert cards["가"].facts["sparse"] is False
+    assert cards["나"].facts["sparse"] is True  # 7주
+    assert cards["다"].facts["sparse"] is True  # 연령 구간 5개
+    assert cards["라"].facts["sparse"] is False  # 연령을 조회하지 않았다
+
+
+def test_share_and_rank_in_food_need_two_ok_items() -> None:
+    cards = cards_of(
+        request_body([element("가", [80.0] * 8), element("나", [20.0] * 8)])
     )
-    assert (ramen["prevAvg"], ramen["lastAvg"]) == (65.41, 79.62)
-    # ROC-88: 그룹이 다르면 비교하지 않는다. 봉지라면 분야에는 봉지라면 하나뿐이라 순위를 내지 않는다.
-    assert ramen["rankInGroup"] is None
-    assert ramen["ageTop"] == ["50대", "40대"]
+    assert (cards["가"].facts["shareInFood"], cards["가"].facts["rankInFood"]) == (
+        100.0,
+        1,
+    )
+    assert (cards["나"].facts["shareInFood"], cards["나"].facts["rankInFood"]) == (
+        25.0,
+        2,
+    )
+
+    alone = cards_of(request_body([element("가", FULL), element("나", [None] * 8)]))
+    assert alone["가"].facts["shareInFood"] is None
+    assert alone["가"].facts["rankInFood"] is None
 
 
-def test_facts_keep_group_scope_and_request_order() -> None:
-    items = build_facts(load("realistic.json"))
+def test_tied_averages_share_a_rank() -> None:
+    cards = cards_of(request_body([element("가", FULL), element("나", FULL)]))
 
-    assert [(i.group_scope, i.term, i.status) for i in items] == [
-        ("elements", "트러플", "ok"),
-        ("elements", "짜장", "ok"),
-        ("product", "봉지라면", "ok"),
+    assert cards["가"].facts["rankInFood"] == cards["나"].facts["rankInFood"] == 1
+
+
+def test_low_interest_is_only_for_ingredient_and_form_below_one_percent() -> None:
+    cards = cards_of(
+        request_body(
+            [
+                element("재료", [100.0] * 8),
+                element("작은재료", [0.5] * 8),
+                element("작은형태", [0.5] * 8, type="form"),
+                element("상품", [0.5] * 8, type="product"),
+            ]
+        )
+    )
+
+    assert cards["작은재료"].facts["lowInterest"] is True
+    assert cards["작은형태"].facts["lowInterest"] is True
+    # 상품 종류의 식품 비중은 구조적으로 작으므로 비중 기반 판정을 하지 않는다.
+    assert cards["상품"].facts["lowInterest"] is False
+    assert cards["상품"].facts["shareInFood"] == 0.5
+    assert cards["재료"].facts["lowInterest"] is False
+
+
+def test_compound_rank_needs_two_compounds_with_three_weeks() -> None:
+    body = request_body(
+        [element("가", FULL), element("나", FULL)],
+        compounds=[
+            compound("가", "가상품", [40.0] * 8),
+            compound("나", "나상품", [10.0] * 8),
+        ],
+    )
+    ranked = {c.term: c for c in analysed(body)[1] if c.scope == "compound"}
+    assert ranked["가"].facts["compoundRank"] == 1
+    assert ranked["가"].facts["compoundShare"] == 100.0
+    assert ranked["나"].facts["compoundRank"] == 2
+    assert ranked["나"].facts["compoundShare"] == 25.0
+    assert ranked["가"].rank_n == 2
+
+    two_weeks_only = request_body(
+        [element("가", FULL), element("나", FULL)],
+        compounds=[
+            compound("가", "가상품", [40.0] * 8),
+            compound("나", "나상품", [10.0, 10.0] + [None] * 6),
+        ],
+    )
+    alone = {c.term: c for c in analysed(two_weeks_only)[1] if c.scope == "compound"}
+    assert alone["가"].facts["compoundRank"] is None
+    assert alone["나"].facts["compoundRank"] is None
+
+
+def test_compound_card_has_no_gender_age_or_food_share() -> None:
+    body = request_body(
+        [element("가", FULL)], compounds=[compound("가", "가상품", FULL)]
+    )
+    facts = next(c for c in analysed(body)[1] if c.scope == "compound").facts
+
+    assert "genderShare" not in facts
+    assert "shareInFood" not in facts
+    assert {"compoundRank", "compoundShare", "sparse", "monthlySearches"} <= set(facts)
+
+
+def test_compound_monthly_searches_comes_from_compound_volume() -> None:
+    body = request_body(
+        [element("가", FULL)],
+        compounds=[compound("가", "가상품", FULL)],
+        volumes=[volume("가상품", "compound", "< 10", 70)],
+    )
+    facts = next(c for c in analysed(body)[1] if c.scope == "compound").facts
+
+    assert facts["monthlySearches"] == "70회 이상"
+
+
+def test_monthly_searches_total_and_bounds() -> None:
+    body = request_body(
+        [element(t, FULL) for t in "가나다라"],
+        volumes=[
+            volume("가", "element", 100, 200),
+            volume("나", "element", "< 10", 175),
+            volume("다", "element", "< 10", "< 10"),
+            volume("라", "element", 1200, 26390),
+        ],
+    )
+    cards = cards_of(body)
+
+    assert cards["가"].facts["monthlySearches"] == "300회"
+    assert cards["나"].facts["monthlySearches"] == "175회 이상"
+    assert cards["다"].facts["monthlySearches"] == "20회 미만"
+    assert cards["라"].facts["monthlySearches"] == "27,590회"
+    assert searches_text(5) == "5회"
+
+
+def test_search_rank_needs_two_elements_with_volume() -> None:
+    body = request_body(
+        [element("가", FULL), element("나", FULL), element("다", FULL)],
+        volumes=[
+            volume("가", "element", 100, 200),
+            volume("나", "element", "< 10", 175),
+            volume("다", "element", "< 10", "< 10"),
+        ],
+    )
+    cards = cards_of(body)
+    assert [cards[t].search_rank for t in "가나다"] == [1, 2, 3]
+    assert cards["가"].search_n == 3
+
+    one = cards_of(
+        request_body(
+            [element("가", FULL), element("나", FULL)],
+            volumes=[volume("가", "element", 100, 200)],
+        )
+    )
+    assert one["가"].search_rank is None
+
+
+def test_calculation_uses_raw_values_and_rounds_half_up_at_the_end() -> None:
+    facts = cards_of(request_body([element("가", [0.005] * 8)]))["가"].facts
+
+    assert facts["average"] == 0.01
+    assert round2(None) is None
+
+
+def test_ok_item_without_weekly_in_period_becomes_no_data(caplog) -> None:
+    body = request_body([element("가", FULL), element("나", FULL)])
+    body["groups"][0]["items"][1]["weekly"] = [{"period": "2025-01-06", "ratio": 5}]
+
+    cards = cards_of(body)
+
+    assert cards["나"].status == "no_data"
+    assert cards["나"].facts is None
+    assert cards["가"].facts["rankInFood"] is None  # ok가 하나뿐이라 비교하지 않는다
+    assert "나" not in caplog.text
+
+
+FIXTURE_NAMES = (
+    "realistic",
+    "partial-failure",
+    "all-failed",
+    "no-data",
+    "sparse",
+    "ranked",
+    "single-element",
+)
+
+
+@pytest.mark.parametrize("name", FIXTURE_NAMES)
+def test_fixture_requests_parse(name) -> None:
+    TrendRequest.model_validate(fixture(name))
+
+
+def two_elements_groups(body):
+    body["groups"].insert(1, body["groups"][0])
+
+
+def no_elements_group(body):
+    body["groups"] = body["groups"][1:]
+
+
+def old_product_scope(body):
+    body["groups"][1]["scope"] = "product"
+
+
+def duplicate_compound_group(body):
+    body["groups"].append(body["groups"][1])
+
+
+def missing_product_term(body):
+    del body["groups"][1]["productTerm"]
+
+
+def compound_term_not_an_element(body):
+    body["groups"][1]["items"][0]["term"] = "없는요소"
+
+
+def compound_term_is_product(body):
+    body["groups"][1]["items"][0]["term"] = "봉지라면"
+
+
+def duplicate_term(body):
+    body["groups"][0]["items"][1]["term"] = body["groups"][0]["items"][0]["term"]
+
+
+def compound_with_gender(body):
+    body["groups"][1]["items"][0]["gender"] = [
+        {"period": "2026-09-07", "group": "f", "ratio": 1}
     ]
 
 
-def test_sparse_weeks_are_undetermined_and_missing_weeks_are_not_zero() -> None:
-    # ROC-88: 앞·뒤 4주에 값이 3주 이상씩 없으면 추이를 판단하지 않는다. 빠진 주는 0으로 세지 않는다.
-    items = facts_by_term("sparse.json")
-
-    breast = items["닭가슴살"].facts
-    assert breast["weeksWithData"] == 6
-    # 값 있는 6주의 평균. 빠진 2주를 0으로 세면 0.98이 된다.
-    assert breast["average"] == 1.31
-    assert breast["direction"] == "undetermined"
-    assert (breast["changePct"], breast["prevAvg"], breast["lastAvg"]) == (
-        None,
-        None,
-        None,
-    )
-    assert (breast["peakPeriod"], breast["peakRatio"]) == ("2026-10-05", 3.69)
-    assert items["닭가슴살피자"].facts["weeksWithData"] == 2
-    assert items["닭가슴살피자"].facts["average"] == 0.69
-    assert items["닭가슴살피자"].facts["direction"] == "undetermined"
-    pizza = items["피자"].facts
-    assert (pizza["direction"], pizza["changePct"]) == ("flat", 0.81)
-    assert [
-        items[t].facts["rankInGroup"] for t in ("피자", "닭가슴살", "닭가슴살피자")
-    ] == [1, 2, 3]
-
-
-def test_missing_gender_and_age_rows_give_no_share() -> None:
-    breast = facts_by_term("sparse.json")["닭가슴살"].facts
-
-    assert breast["genderShare"] is None
-    assert breast["ageShare"] is None
-    assert breast["ageTop"] is None
-
-
-def test_no_data_and_failed_items_have_no_facts() -> None:
-    # ROC-88: ok인 항목만 계산한다. 값 없음·실패를 0으로 채우지 않는다.
-    sparse = facts_by_term("sparse.json")
-    partial = facts_by_term("partial-failure.json")
-
-    assert (sparse["닭"].status, sparse["닭"].facts) == ("no_data", None)
-    assert (partial["짜장"].status, partial["짜장"].facts) == ("failed", None)
-    # 실패한 항목은 순위에 넣지 않는다. 남은 ok 항목이 하나뿐이면 순위를 내지 않는다.
-    assert partial["트러플"].facts["rankInGroup"] is None
-
-
-def make_request(weekly: list[dict], **period) -> TrendRequest:
-    return TrendRequest.model_validate(
+def too_many_elements(body):
+    body["groups"] = [
         {
-            "oneLiner": "시험용 소개",
-            "category": {"path": ["식품"]},
-            "period": {
-                "startDate": "2026-09-07",
-                "endDate": "2026-11-01",
-                "timeUnit": "week",
-                **period,
-            },
-            "groups": [
-                {
-                    "scope": "elements",
-                    "categoryName": "식품",
-                    "items": [
-                        {
-                            "term": "시험",
-                            "queriedTerm": "시험",
-                            "type": "ingredient",
-                            "status": "ok",
-                            "weekly": weekly,
-                        }
-                    ],
-                }
-            ],
-            "searchVolume": [],
+            "scope": "elements",
+            "categoryName": "식품",
+            "items": [element(f"요소{i}", FULL) for i in range(6)],
         }
-    )
+    ]
 
 
-WEEKS = [
-    "2026-09-07",
-    "2026-09-14",
-    "2026-09-21",
-    "2026-09-28",
-    "2026-10-05",
-    "2026-10-12",
-    "2026-10-19",
-    "2026-10-26",
+def too_many_compounds(body):
+    names = [f"재료{i}" for i in range(5)]
+    body["groups"][0]["items"] = [element(n, FULL) for n in names[:4]] + [
+        element("봉지라면", FULL, type="product")
+    ]
+    body["groups"][1]["items"] = [compound(n, n + "라면", FULL) for n in names]
+
+
+def too_many_volumes(body):
+    body["searchVolume"] = [volume(f"검색{i}", "compound", 1, 1) for i in range(21)]
+
+
+def duplicate_volume(body):
+    body["searchVolume"] = [volume("가", "element", 1, 1)] * 2
+
+
+def one_liner_too_long(body):
+    body["oneLiner"] = "가" * 201
+
+
+def blank_one_liner(body):
+    body["oneLiner"] = "  "
+
+
+def string_ratio(body):
+    body["groups"][0]["items"][0]["weekly"][0]["ratio"] = "73.2"
+
+
+def ok_without_weekly(body):
+    body["groups"][0]["items"][0]["weekly"] = []
+
+
+def month_unit(body):
+    body["period"]["timeUnit"] = "month"
+
+
+def flavor_type(body):
+    body["groups"][0]["items"][0]["type"] = "flavor"
+
+
+def requested_category_is_gone(body):
+    # 옛 product 그룹은 받지 않는다(상품 종류는 elements 그룹 안이다).
+    body["groups"][1] = {"scope": "product", "categoryName": "봉지라면", "items": []}
+
+
+INVALID = [
+    two_elements_groups,
+    no_elements_group,
+    old_product_scope,
+    duplicate_compound_group,
+    missing_product_term,
+    compound_term_not_an_element,
+    compound_term_is_product,
+    duplicate_term,
+    compound_with_gender,
+    too_many_elements,
+    too_many_compounds,
+    too_many_volumes,
+    duplicate_volume,
+    one_liner_too_long,
+    blank_one_liner,
+    string_ratio,
+    ok_without_weekly,
+    month_unit,
+    flavor_type,
+    requested_category_is_gone,
 ]
 
 
-def only_facts(ratios: list[float | None]) -> dict:
-    weekly = [
-        {"period": week, "ratio": ratio}
-        for week, ratio in zip(WEEKS, ratios, strict=True)
-        if ratio is not None
-    ]
-    return build_facts(make_request(weekly))[0].facts
+@pytest.mark.parametrize("breaker", INVALID, ids=lambda f: f.__name__)
+def test_invalid_requests_are_rejected(breaker) -> None:
+    body = fixture("realistic")
+    breaker(body)
 
-
-@pytest.mark.parametrize(
-    ("ratios", "direction", "change"),
-    [
-        # 앞 4주 평균 50, 뒤 4주 평균 55 → +10%는 '넘지' 않으므로 보합
-        ([50, 50, 50, 50, 55, 55, 55, 55], "flat", 10.0),
-        ([50, 50, 50, 50, 55.5, 55.5, 55.5, 55.5], "up", 11.0),
-        ([50, 50, 50, 50, 45, 45, 45, 45], "flat", -10.0),
-        ([50, 50, 50, 50, 44.5, 44.5, 44.5, 44.5], "down", -11.0),
-        # 앞·뒤 4주에 3주씩 있으면 판단한다
-        ([50, None, 50, 50, 60, 60, None, 60], "up", 20.0),
-    ],
-)
-def test_direction_thresholds(ratios, direction, change) -> None:
-    facts = only_facts(ratios)
-
-    assert (facts["direction"], facts["changePct"]) == (direction, change)
-
-
-def test_two_weeks_in_last_half_is_undetermined() -> None:
-    facts = only_facts([50, 50, 50, 50, 60, None, None, 60])
-
-    assert facts["direction"] == "undetermined"
-
-
-def test_rounding_is_half_up_to_two_decimals() -> None:
-    # ROC-88: 결과 숫자는 소수 둘째 자리 사사오입이다. 은행원 반올림이면 0.12가 된다.
-    facts = only_facts([0.125, None, None, None, None, None, None, None])
-
-    assert facts["average"] == 0.13
-    assert facts["peakRatio"] == 0.13
-
-
-def test_small_values_stay_distinguishable() -> None:
-    # ROC-88: 작은 지수(0.61 등)도 둘째 자리까지 내서 서로 구분된다. 계산은 원값으로 한다.
-    facts = only_facts([0.61234, 0.61234, 0.61234, 0.61234, 0.9, 0.9, 0.9, 0.9])
-
-    assert (facts["average"], facts["prevAvg"], facts["lastAvg"]) == (
-        0.76,
-        0.61,
-        0.9,
-    )
-    # 원값으로 계산한 변화율(0.9 / 0.61234 - 1). 반올림한 평균(0.61)으로 계산하면 47.54가 된다.
-    assert facts["changePct"] == 46.98
-
-
-def test_weekly_points_outside_period_are_ignored() -> None:
-    weekly = [
-        {"period": "2026-08-31", "ratio": 100},
-        {"period": "2026-09-07", "ratio": 40},
-    ]
-
-    facts = build_facts(make_request(weekly))[0].facts
-
-    assert (facts["weeksWithData"], facts["average"]) == (1, 40.0)
-
-
-def test_duplicate_week_keeps_first_value(caplog) -> None:
-    # ROC-88: 같은 주에 값이 둘 오면 처음 값을 쓰고 건수만 로그에 남긴다.
-    caplog.set_level("INFO")
-    weekly = [
-        {"period": "2026-09-07", "ratio": 40},
-        {"period": "2026-09-07", "ratio": 90},
-    ]
-
-    facts = build_facts(make_request(weekly))[0].facts
-
-    assert (facts["weeksWithData"], facts["average"]) == (1, 40.0)
-    assert "duplicates=1" in caplog.text
-
-
-def test_tie_in_average_shares_rank() -> None:
-    request = make_request([{"period": "2026-09-07", "ratio": 40}])
-    twin = request.groups[0].items[0].model_copy(update={"term": "쌍둥이"})
-    request.groups[0].items.append(twin)
-
-    assert [i.facts["rankInGroup"] for i in build_facts(request)] == [1, 1]
-
-
-def test_single_ok_item_has_no_rank() -> None:
-    # ROC-88: 그룹에 ok 항목이 2개 이상일 때만 순위를 낸다.
-    facts = only_facts([40, None, None, None, None, None, None, None])
-
-    assert facts["rankInGroup"] is None
-
-
-def group_request(averages: dict[str, float]) -> TrendRequest:
-    """항목마다 8주 같은 값을 넣은 한 그룹 요청."""
-    request = make_request([{"period": week, "ratio": 1} for week in WEEKS])
-    base = request.groups[0].items[0]
-    request.groups[0].items = [
-        base.model_copy(
-            update={
-                "term": term,
-                "weekly": [
-                    point.model_copy(update={"ratio": value}) for point in base.weekly
-                ],
-            }
-        )
-        for term, value in averages.items()
-    ]
-    return request
-
-
-@pytest.mark.parametrize(
-    ("small", "low"),
-    [(0.99, True), (1, False), (0.61, True)],
-)
-def test_low_interest_is_below_one_percent_of_group_max(small, low) -> None:
-    # ROC-88: 같은 그룹 최고 평균의 1% 미만이면 lowInterest다.
-    items = build_facts(group_request({"큰": 100, "작은": small}))
-
-    assert [i.facts["lowInterest"] for i in items] == [False, low]
-
-
-def test_low_interest_in_measured_group() -> None:
-    # 실측: 냉동/간편조리 분야에서 피자 평균 85.37, 닭가슴살피자 0.69(0.8%), 닭가슴살 1.31(1.5%)
-    items = facts_by_term("sparse.json")
-
-    assert items["닭가슴살피자"].facts["lowInterest"] is True
-    assert items["닭가슴살"].facts["lowInterest"] is False
-    assert items["피자"].facts["lowInterest"] is False
-
-
-def test_low_interest_compares_only_within_group() -> None:
-    # 봉지라면 분야의 봉지라면은 혼자라 자기 자신이 최고다.
-    items = facts_by_term("realistic.json")
-
-    assert [items[t].facts["lowInterest"] for t in ("트러플", "짜장", "봉지라면")] == [
-        False,
-        False,
-        False,
-    ]
-
-
-@pytest.mark.parametrize(
-    ("pc", "mobile", "expected"),
-    [
-        (4590, 23000, 27590),
-        ("< 10", 175, "175회 이상"),
-        (10, "< 10", "10회 이상"),
-        ("< 10", "< 10", "20회 미만"),
-        (0, 0, 0),
-    ],
-)
-def test_monthly_searches_is_one_total(pc, mobile, expected) -> None:
-    # ROC-88: PC+모바일 합계 하나. "< 10"이 있으면 추정하지 않고 숫자 쪽을 아래 기준으로 둔다.
-    volume = SearchVolume.model_validate(
-        {
-            "term": "시험",
-            "kind": "combination",
-            "status": "ok",
-            "monthlyPc": pc,
-            "monthlyMobile": mobile,
-        }
-    )
-
-    assert monthly_searches(volume) == expected
-
-
-def test_monthly_searches_of_failed_lookup_is_none() -> None:
-    volume = SearchVolume.model_validate(
-        {"term": "시험", "kind": "element", "status": "failed"}
-    )
-
-    assert monthly_searches(volume) is None
-
-
-def test_overview_evidence_crosses_groups_without_scores() -> None:
-    # ROC-88: 종합 근거는 오르는·내리는 요소, 겹치는 비중 상위 연령, 조합 검색 수다. 점수·평균은 만들지 않는다.
-    request = load("realistic.json")
-
-    evidence = overview_evidence(build_facts(request), request)
-
-    assert evidence == {
-        "up": ["트러플", "봉지라면"],
-        "down": ["짜장"],
-        "flat": [],
-        "sharedAgeTop": [
-            {"age": "40대", "terms": ["트러플", "짜장", "봉지라면"]},
-            {"age": "50대", "terms": ["짜장", "봉지라면"]},
-        ],
-        "lowInterest": [],
-        "combinations": [{"term": "트러플짜장", "monthlySearches": "175회 이상"}],
-    }
-
-
-def test_overview_evidence_skips_items_without_facts_and_unknown_searches() -> None:
-    sparse = load("sparse.json")
-    partial = load("partial-failure.json")
-
-    sparse_evidence = overview_evidence(build_facts(sparse), sparse)
-    partial_evidence = overview_evidence(build_facts(partial), partial)
-
-    # undetermined(닭가슴살·닭가슴살피자)와 no_data(닭)는 추이 목록에 넣지 않는다.
-    assert (
-        sparse_evidence["up"],
-        sparse_evidence["down"],
-        sparse_evidence["flat"],
-    ) == ([], [], ["피자"])
-    assert sparse_evidence["lowInterest"] == ["닭가슴살피자"]
-    assert sparse_evidence["combinations"] == [
-        {"term": "바베큐피자", "monthlySearches": "20회 미만"},
-        {"term": "매운피자", "monthlySearches": 150},
-    ]
-    # 실패한 짜장은 연령 겹침에도 넣지 않는다.
-    assert partial_evidence["sharedAgeTop"] == [
-        {"age": "40대", "terms": ["트러플", "봉지라면"]}
-    ]
-
-
-def test_flavor_type_is_rejected() -> None:
-    # ROC-88: 요소 종류는 product·ingredient·form·unknown이다. 맛 표현(flavor)은 요소로 뽑지 않는다.
-    body = json.loads((FIXTURES / "realistic.json").read_text(encoding="utf-8"))
-    body["groups"][0]["items"][0]["type"] = "flavor"
-
-    with pytest.raises(ValueError):
+    with pytest.raises(ValidationError):
         TrendRequest.model_validate(body)
+
+
+def test_inputs_at_limits_are_accepted() -> None:
+    body = fixture("realistic")
+    names = [f"재료{i}" for i in range(4)]
+    body["groups"][0]["items"] = [element(n, FULL) for n in names] + [
+        element("봉지라면", FULL, type="product")
+    ]
+    body["groups"][1]["items"] = [compound(n, n + "라면", FULL) for n in names]
+    body["searchVolume"] = [volume(f"검색{i}", "compound", 1, 1) for i in range(20)]
+    body["oneLiner"] = "가" * 200
+
+    TrendRequest.model_validate(body)
+
+
+def test_compound_group_may_be_absent_and_products_may_repeat() -> None:
+    body = fixture("realistic")
+    body["groups"] = body["groups"][:1]
+    TrendRequest.model_validate(body)
+
+    two_products = fixture("realistic")
+    second = {
+        **two_products["groups"][1],
+        "productTerm": "라면",
+        "categoryName": "라면",
+    }
+    two_products["groups"].append(second)
+    TrendRequest.model_validate(two_products)

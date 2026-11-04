@@ -1,39 +1,49 @@
-"""트렌드 해석의 서버 계산(ADR 초안 2026-11-03 4절 1단계). LLM 없이 요청 값만으로 계산하는 순수 함수다.
+"""트렌드 해석의 서버 계산(ADR 초안 2026-11-03 4절 그래프 1단계). LLM 없이 요청 값만으로 계산하는 순수 함수다.
 
 - ok인 항목만 계산한다. no_data·failed는 계산하지 않고 0으로 채우지 않는다(AIR-013).
 - 값이 없는 주는 빠진 주로 본다. 평균·추이에 0으로 넣지 않는다.
 - 결과 숫자는 소수 둘째 자리로 사사오입(ROUND_HALF_UP)한다. 계산은 네이버 원값(반올림 전)으로 한다.
   지수는 같은 요청 안 최고값을 100으로 둔 비례값이라, 작은 값(0.61 등)도 둘째 자리까지 내야 서로 구분된다.
-- 기준값(±10%, 앞·뒤 4주에 3주 이상, 관심 적음 1%)은 ADR 초안의 제안값이다.
-- 항목끼리 비교(순위·관심 적음)는 같은 그룹(같은 요청) 안에서만 한다.
+- 기준값(±10%, 앞·뒤 4주에 3주 이상, 클릭 적음 8주 미만·연령 6구간 미만, 관심 적음 1%)은 ADR 초안의 제안값이다.
+- 항목끼리 비교(식품 안 비중·순위, 합성어 순위)는 같은 그룹(같은 요청) 안에서만 한다.
+- 비중 기반 판정(관심 적음)은 재료·형태만 본다. 상품 종류의 식품 안 비중은 구조적으로 작다(ADR 초안 3절).
 """
 
 import logging
 import re
-from collections import Counter
-from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
-from app.trends.schemas import UNDER_TEN, Period, SearchVolume, TrendItem, TrendRequest
+from app.trends.schemas import (
+    UNDER_TEN,
+    BaseItem,
+    CompoundGroup,
+    ElementsGroup,
+    Period,
+    SearchVolume,
+    TrendRequest,
+)
 
 HALF_WEEKS = 4  # 최근 4주와 그 앞 4주를 비교한다
 MIN_WEEKS_PER_HALF = 3  # 앞·뒤 4주에 값이 이만큼 있어야 추이를 판단한다
 DIRECTION_THRESHOLD_PCT = Decimal(10)
 TWO_DECIMALS = Decimal("0.01")
-# 그룹 최고 평균의 이 비율 미만이면 관심이 적은 항목이다. 클릭 자체가 적어 변화율이 크게 튈 수 있다.
+# 값 있는 주가 이보다 적거나 연령 구간이 6개보다 적으면 클릭 적음(sparse)이다.
+FULL_WEEKS = 8
+AGE_BUCKETS = 6
+# 식품 안 최고 평균의 이 비율 미만이면 관심이 적은 재료·형태다. 클릭 자체가 적어 변화율이 크게 튈 수 있다.
 LOW_INTEREST_RATIO = Decimal("0.01")
 # 순위는 비교할 항목이 둘 이상일 때만 낸다. 혼자면 "가장 크다"가 의미 없다.
 MIN_ITEMS_FOR_RANK = 2
-# 비중 상위 연령이 이만큼의 요소에서 겹치면 종합 근거로 낸다.
-MIN_TERMS_FOR_SHARED_AGE = 2
+# 합성어 순위는 값 있는 주가 이만큼 이상인 합성어끼리 비교한다.
+MIN_WEEKS_FOR_COMPOUND_RANK = 3
 
 # 검색광고 월 검색 수 합계 표기. "< 10"은 0~9라 추정하지 않고 숫자 쪽을 아래 기준으로 둔다.
 SEARCHES_AT_LEAST = "{}회 이상"
 # PC·모바일 모두 "< 10"이면 합계는 20 미만이다.
 SEARCHES_BOTH_UNDER_TEN = "20회 미만"
-SEARCHES_BOUND = re.compile(r"^(\d+)회 (?:이상|미만)$")
+SEARCHES_BOUND = re.compile(r"^(\d+)회 (이상|미만)$")
 
 GENDER_LABELS = {"f": "여", "m": "남"}
 # 네이버 6구간을 그대로 쓴다. 서비스 5구간과 섞지 않는다(ADR-027).
@@ -51,92 +61,128 @@ logger = logging.getLogger(__name__)
 
 
 @dataclass
-class ItemFacts:
-    group_scope: str
+class Card:
+    """항목 하나(요소 또는 합성어)의 서버 계산 결과. facts는 ok가 아니면 None이다."""
+
+    scope: str  # elements | compound
     category_name: str
     term: str
+    queried_term: str
+    type: str
     status: str
-    facts: dict | None  # ok가 아니면 None
-    # 반올림 전 기간 평균. 관심 적음 판단에만 쓰고 결과에는 내지 않는다.
+    facts: dict | None
+    product_term: str | None = None  # compound만
+    tried: list[str] | None = None  # compound만
+    # 반올림 전 기간 평균. 비중·관심 적음 판단에만 쓰고 결과에는 내지 않는다.
     raw_average: Decimal | None = None
-    # 상위 카테고리로 올라가 조회했을 때의 원래 세부 카테고리. 해석 문장에 이 이름을 분야로 쓰면 안 된다.
-    requested_category_name: str | None = None
+    # elements만: 요소끼리 월 검색 수 순위와 비교한 요소 수(둘 이상일 때만). facts에는 넣지 않는다.
+    search_rank: int | None = None
+    search_n: int = 0
+    # compound만: 합성어 순위를 낸 합성어 수(둘 이상일 때만). facts에는 넣지 않는다.
+    rank_n: int = 0
+
+    @property
+    def is_product(self) -> bool:
+        return self.type == "product"
 
 
-def build_facts(request: TrendRequest) -> list[ItemFacts]:
-    """요청의 모든 항목을 요청 순서대로 계산한다. 순위·관심 적음은 같은 그룹 안에서만 본다."""
-    volumes = {
-        v.term: monthly_searches(v)
-        for v in request.search_volume
-        if v.kind == "element"
+def build_cards(request: TrendRequest) -> list[Card]:
+    """요청의 모든 항목을 요청 순서대로 계산한다. 순위·비중은 같은 그룹 안에서만 본다."""
+    element_volumes = {v.term: v for v in request.search_volume if v.kind == "element"}
+    compound_volumes = {
+        v.term: v for v in request.search_volume if v.kind == "compound"
     }
-    results = []
+    cards: list[Card] = []
     for group in request.groups:
-        group_items = []
+        group_cards = []
         for item in group.items:
-            result = ItemFacts(
-                group_scope=group.scope,
+            is_compound = isinstance(group, CompoundGroup)
+            volume = (compound_volumes if is_compound else element_volumes).get(
+                item.queried_term if is_compound else item.term
+            )
+            card = Card(
+                scope=group.scope,
                 category_name=group.category_name,
                 term=item.term,
+                queried_term=item.queried_term,
+                type=item.type,
                 status=item.status,
                 facts=None,
-                requested_category_name=group.requested_category_name,
+                product_term=group.product_term if is_compound else None,
+                tried=list(item.tried) if is_compound else None,
             )
             weeks = weekly_values(item, request.period) if item.status == "ok" else {}
             if item.status == "ok" and not weeks:
                 # ok인데 기간 안 주별 값이 없으면(모두 기간 밖) 값 없음으로 다룬다. 요청 전체를 400으로
                 # 거절하면 다른 요소 해석까지 못 보므로 이 항목만 no_data로 바꾸고 건수만 남긴다(term은 남기지 않는다).
                 logger.warning("기간 안 주별 값이 없는 ok 항목을 no_data로 다룸")
-                result.status = "no_data"
+                card.status = "no_data"
             elif item.status == "ok":
-                result.facts = item_facts(
-                    item, weeks, request.period, volumes.get(item.term)
+                card.facts = item_facts(
+                    item,
+                    weeks,
+                    request.period,
+                    monthly_text(volume),
+                    is_compound,
                 )
-                result.raw_average = average(list(weeks.values()))
-            group_items.append(result)
-        rank_in_group(group_items)
-        mark_low_interest(group_items)
-        results.extend(group_items)
-    return results
+                card.raw_average = average(list(weeks.values()))
+            group_cards.append(card)
+        if isinstance(group, ElementsGroup):
+            share_in_food(group_cards)
+            rank_by_searches(group_cards, element_volumes)
+        else:
+            rank_compounds(group_cards)
+        cards.extend(group_cards)
+    return cards
 
 
 def item_facts(
-    item: TrendItem,
+    item: BaseItem,
     weeks: dict[int, Decimal],
     period: Period,
-    monthly: int | str | None,
+    monthly: str | None,
+    is_compound: bool,
 ) -> dict:
     values = list(weeks.values())
-    peak_index = max(weeks, key=lambda i: weeks[i]) if weeks else None
+    peak_index = max(weeks, key=lambda i: weeks[i])
     age = shares(
         [(p.group, p.ratio) for p in item.age if in_period(p.period, period)],
         AGE_LABELS,
     )
-    return {
+    gender = shares(
+        [(p.group, p.ratio) for p in item.gender if in_period(p.period, period)],
+        GENDER_LABELS,
+    )
+    # 연령 구간이 6개보다 적으면 클릭 적음이다. 연령을 조회하지 않았거나(합성어, 호출 실패) 값이 없으면 보지 않는다.
+    sparse = len(values) < FULL_WEEKS or bool(age and len(age) < AGE_BUCKETS)
+    facts = {
         "weeksWithData": len(values),
         "average": round2(average(values)),
         **direction(weeks, week_count(period)),
-        "peakPeriod": week_start(peak_index, period)
-        if peak_index is not None
-        else None,
-        "peakRatio": round2(weeks[peak_index]) if peak_index is not None else None,
-        "lowInterest": False,  # mark_low_interest가 채운다
-        "genderShare": shares(
-            [(p.group, p.ratio) for p in item.gender if in_period(p.period, period)],
-            GENDER_LABELS,
-        ),
-        "ageShare": age,
-        "ageTop": top_groups(age, AGE_TOP_COUNT) if age else None,
-        "rankInGroup": None,  # rank_in_group가 채운다
-        "monthlySearches": monthly,
+        "peakPeriod": week_start(peak_index, period),
+        "peakRatio": round2(weeks[peak_index]),
     }
+    if is_compound:
+        facts |= {"sparse": sparse, "compoundRank": None, "compoundShare": None}
+    else:
+        facts |= {
+            "shareInFood": None,  # share_in_food가 채운다
+            "rankInFood": None,
+            "lowInterest": False,
+            "sparse": sparse,
+            "genderShare": gender,
+            "ageShare": age,
+            "ageTop": top_groups(age, AGE_TOP_COUNT) if age else None,
+        }
+    facts["monthlySearches"] = monthly
+    return facts
 
 
 def average(values: list[Decimal]) -> Decimal | None:
     return sum(values) / len(values) if values else None
 
 
-def weekly_values(item: TrendItem, period: Period) -> dict[int, Decimal]:
+def weekly_values(item: BaseItem, period: Period) -> dict[int, Decimal]:
     """기간 안의 주별 값을 주 번호(기간 시작 주가 0)로 묶는다. 기간 밖의 주는 뺀다.
 
     같은 주에 값이 둘 이상 오면 처음 값을 쓰고, 버린 건수만 로그에 남긴다(검색어는 남기지 않는다).
@@ -233,27 +279,75 @@ def top_groups(share: dict[str, float], count: int) -> list[str]:
     return sorted(share, key=lambda label: share[label], reverse=True)[:count]
 
 
-def rank_in_group(items: list[ItemFacts]) -> None:
-    """같은 그룹 안 ok 항목의 평균 지수 순위(1위가 가장 높음). 표시 값(반올림)이 같으면 같은 순위다.
+def rank_of(value: Decimal | float, others: list[Decimal | float]) -> int:
+    """값이 같으면 같은 순위(1위가 가장 큼)."""
+    return sum(1 for o in others if o > value) + 1
 
-    ok 항목이 둘 미만이면 비교할 대상이 없으므로 순위를 내지 않는다(None).
+
+def share_in_food(cards: list[Card]) -> None:
+    """elements 그룹 ok 항목의 평균을 최고값 대비 %로 낸다(shareInFood)와 순위(rankInFood).
+
+    ok 항목이 둘 미만이면 비교할 대상이 없으므로 내지 않는다. 상품 종류도 계산하지만 관심 적음(lowInterest)은
+    재료·형태만 판정한다. 순위는 표시 값(반올림)이 같으면 같은 순위다.
     """
-    ranked = [i for i in items if i.facts and i.facts["average"] is not None]
-    if len(ranked) < MIN_ITEMS_FOR_RANK:
+    rated = [c for c in cards if c.facts and c.raw_average is not None]
+    if len(rated) < MIN_ITEMS_FOR_RANK:
         return
-    for item in ranked:
-        higher = sum(1 for o in ranked if o.facts["average"] > item.facts["average"])
-        item.facts["rankInGroup"] = higher + 1
-
-
-def mark_low_interest(items: list[ItemFacts]) -> None:
-    """같은 그룹 최고 평균(원값)의 1% 미만인 ok 항목을 관심 적음으로 표시한다."""
-    rated = [i for i in items if i.facts and i.raw_average is not None]
-    top = max((i.raw_average for i in rated), default=None)
+    top = max(c.raw_average for c in rated)
     if not top:
         return
-    for item in rated:
-        item.facts["lowInterest"] = item.raw_average < top * LOW_INTEREST_RATIO
+    averages = [c.facts["average"] for c in rated]
+    for card in rated:
+        card.facts["shareInFood"] = round2(card.raw_average / top * 100)
+        card.facts["rankInFood"] = rank_of(card.facts["average"], averages)
+        card.facts["lowInterest"] = (
+            not card.is_product and card.raw_average < top * LOW_INTEREST_RATIO
+        )
+
+
+def rank_compounds(cards: list[Card]) -> None:
+    """같은 compound 그룹 안에서 값 있는 주 3주 이상인 합성어끼리 평균 순위·비중을 낸다. 2개 미만이면 내지 않는다."""
+    rated = [
+        c
+        for c in cards
+        if c.facts and c.facts["weeksWithData"] >= MIN_WEEKS_FOR_COMPOUND_RANK
+    ]
+    if len(rated) < MIN_ITEMS_FOR_RANK:
+        return
+    top = max(c.raw_average for c in rated)
+    averages = [c.facts["average"] for c in rated]
+    for card in rated:
+        card.rank_n = len(rated)
+        card.facts["compoundRank"] = rank_of(card.facts["average"], averages)
+        card.facts["compoundShare"] = (
+            round2(card.raw_average / top * 100) if top else None
+        )
+
+
+def rank_by_searches(cards: list[Card], volumes: dict[str, SearchVolume]) -> None:
+    """요소끼리 월 검색 수 순위. 검색 수가 있는 요소가 둘 이상일 때만 낸다(ok가 아닌 요소도 검색 수가 있으면 비교에 든다)."""
+    counted = {}
+    for card in cards:
+        volume = volumes.get(card.term)
+        value = rank_value(monthly_searches(volume)) if volume else None
+        if value is not None:
+            counted[card.term] = value
+    if len(counted) < MIN_ITEMS_FOR_RANK:
+        return
+    for card in cards:
+        if card.term in counted:
+            card.search_rank = rank_of(counted[card.term], list(counted.values()))
+            card.search_n = len(counted)
+
+
+def rank_value(searches: int | str | None) -> int | None:
+    """순위 비교용 숫자. "N회 이상"은 N, "20회 미만"은 19로 둔다(추정이 아니라 순서를 정하는 기준일 뿐이다)."""
+    if searches is None:
+        return None
+    if isinstance(searches, int):
+        return searches
+    match = SEARCHES_BOUND.match(searches)
+    return int(match.group(1)) - (1 if match.group(2) == "미만" else 0)
 
 
 def monthly_searches(volume: SearchVolume) -> int | str | None:
@@ -274,6 +368,12 @@ def monthly_searches(volume: SearchVolume) -> int | str | None:
     return pc + mobile
 
 
+def monthly_text(volume: SearchVolume | None) -> str | None:
+    """결과에 내는 월 검색 수 문장 조각("27,590회", "175회 이상", "20회 미만"). 값이 없으면 None이다."""
+    searches = monthly_searches(volume) if volume else None
+    return None if searches is None else searches_text(searches)
+
+
 def searches_number(value: object) -> Decimal | None:
     """월 검색 수 표기에 든 숫자("175회 이상" → 175, 27590 → 27590). 문장 수치 검사의 허용 값에 쓴다."""
     if isinstance(value, int) and not isinstance(value, bool):
@@ -282,50 +382,9 @@ def searches_number(value: object) -> Decimal | None:
     return Decimal(match.group(1)) if match else None
 
 
-def overview_evidence(items: list[ItemFacts], request: TrendRequest) -> dict:
-    """그룹을 가로지르는 종합 근거(ADR 초안 4절 1단계). 종합 문단(overview)은 이 사실만 인용한다.
-
-    추이 방향은 항목마다 서버가 판정한 값이라 그룹이 달라도 나란히 말할 수 있다.
-    지수 크기는 그룹이 다르면 비교할 수 없으므로 넣지 않는다. 점수를 만들거나 지수를 평균 내지 않는다(ADR-017).
-    """
-    rated = [item for item in items if item.facts is not None]
-    counts = Counter(item.term for item in rated)
-
-    def name(item: ItemFacts) -> str:
-        # 같은 term이 여러 그룹에 있으면 어느 분야 값인지 붙인다(예: "짜장(라면 분야)").
-        # 붙이지 않으면 "오른 요소: 짜장", "내린 요소: 짜장"처럼 같은 이름이 엇갈려 보인다.
-        if counts[item.term] > 1:
-            return f"{item.term}({item.category_name} 분야)"
-        return item.term
-
-    def terms_where(predicate: Callable[[dict], bool]) -> list[str]:
-        return unique(name(item) for item in rated if predicate(item.facts))
-
-    shared_age = []
-    for label in AGE_LABELS.values():
-        terms = unique(
-            name(item) for item in rated if label in (item.facts["ageTop"] or [])
-        )
-        if len(terms) >= MIN_TERMS_FOR_SHARED_AGE:
-            shared_age.append({"age": label, "terms": terms})
-    combinations = []
-    for volume in request.search_volume:
-        searches = monthly_searches(volume)
-        if volume.kind == "combination" and searches is not None:
-            combinations.append({"term": volume.term, "monthlySearches": searches})
-    return {
-        "up": terms_where(lambda facts: facts["direction"] == "up"),
-        "down": terms_where(lambda facts: facts["direction"] == "down"),
-        "flat": terms_where(lambda facts: facts["direction"] == "flat"),
-        "sharedAgeTop": shared_age,
-        "lowInterest": terms_where(lambda facts: facts["lowInterest"]),
-        "combinations": combinations,
-    }
-
-
-def unique(values: Iterable[str]) -> list[str]:
-    # 처음 나온 순서를 지키며 중복을 뺀다.
-    return list(dict.fromkeys(values))
+def searches_text(value: int | str) -> str:
+    # "175회 이상"·"20회 미만"은 이미 단위가 붙어 있다. 숫자는 천 단위 쉼표를 넣는다.
+    return value if isinstance(value, str) else f"{value:,}회"
 
 
 def round2(value: Decimal | None) -> float | None:
