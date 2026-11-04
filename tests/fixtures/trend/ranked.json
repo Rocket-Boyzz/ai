@@ -1454,7 +1454,7 @@
      "weekly": [
       {
        "period": "2026-09-14",
-       "ratio": 0.5698
+       "ratio": 6.66663
       }
      ]
     },
@@ -1469,35 +1469,35 @@
      "weekly": [
       {
        "period": "2026-09-07",
-       "ratio": 0.5698
+       "ratio": 6.66663
       },
       {
        "period": "2026-09-14",
-       "ratio": 3.4188
+       "ratio": 39.99978
       },
       {
        "period": "2026-09-21",
-       "ratio": 1.9943
+       "ratio": 23.33334
       },
       {
        "period": "2026-09-28",
-       "ratio": 1.4245
+       "ratio": 16.66644
       },
       {
        "period": "2026-10-05",
-       "ratio": 1.7094
+       "ratio": 19.99989
       },
       {
        "period": "2026-10-12",
-       "ratio": 0.5698
+       "ratio": 6.66663
       },
       {
        "period": "2026-10-19",
-       "ratio": 1.7094
+       "ratio": 19.99989
       },
       {
        "period": "2026-10-26",
-       "ratio": 1.7094
+       "ratio": 19.99989
       }
      ]
     },
@@ -1512,66 +1512,66 @@
      "weekly": [
       {
        "period": "2026-09-21",
-       "ratio": 0.8547
+       "ratio": 9.99981
       },
       {
        "period": "2026-09-28",
-       "ratio": 0.2849
+       "ratio": 3.33318
       },
       {
        "period": "2026-10-05",
-       "ratio": 0.8547
+       "ratio": 9.99981
       },
       {
        "period": "2026-10-19",
-       "ratio": 0.8547
+       "ratio": 9.99981
       },
       {
        "period": "2026-10-26",
-       "ratio": 0.2849
+       "ratio": 3.33318
       }
      ]
     },
     {
      "term": "찰떡",
-     "queriedTerm": "찰떡아이스",
+     "queriedTerm": "찰떡아이스크림",
      "type": "ingredient",
      "status": "ok",
      "tried": [
-      "찰떡아이스"
+      "찰떡아이스크림"
      ],
      "weekly": [
       {
        "period": "2026-09-07",
-       "ratio": 100
+       "ratio": 100.0
       },
       {
        "period": "2026-09-14",
-       "ratio": 61.82336
+       "ratio": 59.99995
       },
       {
        "period": "2026-09-21",
-       "ratio": 49.57264
+       "ratio": 43.33323
       },
       {
        "period": "2026-09-28",
-       "ratio": 58.40455
+       "ratio": 70.00003
       },
       {
        "period": "2026-10-05",
-       "ratio": 75.21367
+       "ratio": 66.66658
       },
       {
        "period": "2026-10-12",
-       "ratio": 86.89458
+       "ratio": 56.6665
       },
       {
        "period": "2026-10-19",
-       "ratio": 77.49287
+       "ratio": 43.33323
       },
       {
        "period": "2026-10-26",
-       "ratio": 64.67236
+       "ratio": 36.6666
       }
      ]
     }
@@ -1657,11 +1657,11 @@
    "monthlyMobile": 160
   },
   {
-   "term": "찰떡아이스",
+   "term": "찰떡아이스크림",
    "kind": "compound",
    "status": "ok",
-   "monthlyPc": 1100,
-   "monthlyMobile": 7840
+   "monthlyPc": 70,
+   "monthlyMobile": 390
   }
  ]
 }
