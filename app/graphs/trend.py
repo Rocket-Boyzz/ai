@@ -23,6 +23,7 @@ from langgraph.graph import END, START, StateGraph
 
 from app.agents.trend import request_interpretation
 from app.jobs import JobFailed
+from app.llm import is_config_error
 from app.trends.factlist import CAUTION_LABELS, LLM_LABEL, Analysis, analyse
 from app.trends.facts import Card, build_cards, monthly_searches, searches_text
 from app.trends.schemas import TrendRequest
@@ -40,15 +41,6 @@ logger = logging.getLogger(__name__)
 # 최초 포함 3번(api-convention "AI 재시도")
 MAX_ATTEMPTS = 3
 
-# 다시 시도해도 같은 결과인 LLM 호출 오류(키·권한·요청·모델 이름). 하위 클래스(문맥 길이 초과 등)도 포함된다.
-CONFIG_ERRORS = (
-    litellm.AuthenticationError,
-    litellm.PermissionDeniedError,
-    litellm.BadRequestError,
-    litellm.NotFoundError,
-)
-# 공급자에 따라 위 클래스 대신 상태 코드만 붙은 APIError로 올 때가 있어 상태 코드로도 본다.
-CONFIG_ERROR_STATUS = frozenset({400, 401, 403, 404})
 # 다시 시도할 LLM 호출 오류. 마지막 openai.APIError는 그 밖의 LLM API 오류(422, 응답 형식 오류 등)를 받는다.
 # LiteLLM 예외는 모두 openai 예외를 상속한다(Timeout은 openai.APITimeoutError라 litellm.APIError가 아니다).
 LLM_ERRORS = (
@@ -197,12 +189,6 @@ def known_names(request: TrendRequest) -> frozenset[str]:
             names.update(getattr(item, "tried", []))
     names.update(volume.term for volume in request.search_volume)
     return frozenset(strip_tags(name) for name in names)
-
-
-def is_config_error(exc: Exception) -> bool:
-    return isinstance(exc, CONFIG_ERRORS) or (
-        getattr(exc, "status_code", None) in CONFIG_ERROR_STATUS
-    )
 
 
 async def assemble(state: TrendState) -> dict:

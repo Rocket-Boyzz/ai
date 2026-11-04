@@ -7,6 +7,8 @@ import os
 
 # LiteLLM 모델 이름은 '공급자/모델' 형식이다.
 INSIGHT_MODEL = os.getenv("INSIGHT_MODEL") or "openai/gpt-5-mini"
+# 1차 분석 요소 분해 에이전트 모델(ROC-87)
+IDEA_MODEL = os.getenv("IDEA_MODEL") or "openai/gpt-5-mini"
 # 트렌드 해석 에이전트 모델(ROC-88)
 # JSON 스키마 strict 구조화 출력을 지원하는 모델이어야 한다. 지원하지 않으면 400으로 작업이 FAILED(AI_UNAVAILABLE)가 된다.
 TREND_MODEL = os.getenv("TREND_MODEL") or "openai/gpt-5-mini"
