@@ -92,3 +92,36 @@ def analysed(body: dict):
     request = TrendRequest.model_validate(body)
     cards = build_cards(request)
     return request, cards, analyse(request, cards)
+
+
+# 트렌드 해석은 1차 분석 그래프를 이어 가서 돈다. 사례 요청의 한 줄 소개·카테고리로 1차 분석을 접수할 때 쓰는 값.
+PHASE_ONE_CODE = "50000000"
+
+
+def phase_one_body(body: dict) -> dict:
+    """사례 요청에서 1차 분석 접수 본문을 만든다. 카테고리는 사례의 분류 경로 하나다."""
+    category = {
+        "id": 1,
+        "path": body["category"]["path"],
+        "naverCategoryCode": PHASE_ONE_CODE,
+    }
+    return {"oneLiner": body["oneLiner"], "categories": [category]}
+
+
+def naver_part(body: dict) -> dict:
+    """사례 요청에서 백엔드가 보내는 네이버 조회 결과(naver-results 본문)만 남긴다."""
+    return {k: v for k, v in body.items() if k not in ("oneLiner", "category")}
+
+
+class PhaseOneDecisions:
+    """분류 결정 API 대신 늘 PHASE_ONE_CODE를 고른다."""
+
+    def create(self, **request) -> dict:
+        answer = {
+            "type": "choice",
+            "name": "category",
+            "choice": PHASE_ONE_CODE,
+            "confidence": 0.93,
+            "probabilities": [{"value": PHASE_ONE_CODE, "probability": 0.93}],
+        }
+        return {"answers": [answer]}

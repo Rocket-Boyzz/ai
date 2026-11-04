@@ -61,8 +61,9 @@
 | `http_requests_total` | counter | `method`, `path`, `status` |
 | `http_request_duration_seconds` | histogram | `method`, `path` |
 | `ai_jobs_in_progress` | gauge | `type` |
-| `ai_jobs_total` | counter | `type`, `status`(`COMPLETED`·`FAILED`) |
+| `ai_jobs_total` | counter | `type`, `status`(`COMPLETED`·`FAILED`·`WAITING`) |
 | `ai_job_duration_seconds` | histogram | `type` |
 
 - `http_request_duration_seconds`는 응답이 시작될 때까지라, 응답 뒤에 도는 작업 실행 시간은 `ai_job_duration_seconds`에만 잡힌다.
+- 1차 분석(`idea_analysis`)은 멈출 때(`WAITING`)와 이어 간 뒤 끝날 때 한 번씩 세므로, 작업 하나가 두 번 잡히고 처리 시간도 두 구간으로 나뉜다.
 - 시리즈는 처음 발생할 때 생긴다(예: `FAILED`는 첫 실패 뒤). 작업을 새로 만들 때 `jobs.py`의 `run_job` 데코레이터(`@track_job`)를 유지하면 자동으로 잡힌다.

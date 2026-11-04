@@ -1,5 +1,6 @@
 """ROC-86·87: POST /ai/v1/idea-analyses가 202로 접수하고, 한 줄 소개를 서비스 세부 카테고리 하나로
-분류하면서(ROC-86) 같은 그래프에서 병렬로 요소를 나눈다(ROC-87).
+분류하면서(ROC-86) 같은 그래프에서 병렬로 요소를 나눈다(ROC-87). 1차 결과가 나오면 작업은 WAITING이 되고
+백엔드의 네이버 조회 결과를 기다린다(이어 가기는 tests/test_idea_resume.py).
 
 Decisions API와 LLM은 부르지 않는다. 가짜 결정 클라이언트와 가짜 complete_json으로 처리만 확인한다.
 """
@@ -8,6 +9,7 @@ import asyncio
 import json
 import threading
 import time
+import uuid
 from types import SimpleNamespace
 
 import httpx
@@ -162,7 +164,7 @@ def test_confident_category_is_mapped_to_service_category(decisions) -> None:
 
     job = run()
 
-    assert job["status"] == "COMPLETED"
+    assert job["status"] == "WAITING"
     assert job["result"]["category"] == {
         "id": 12,
         "path": ["식품", "라면/면류", "봉지라면"],
@@ -232,7 +234,7 @@ def test_job_result_has_category_and_elements(decisions) -> None:
 
     job = run()
 
-    assert job["status"] == "COMPLETED"
+    assert job["status"] == "WAITING"
     assert job["result"] == {
         "category": {
             "id": 12,
@@ -297,7 +299,7 @@ def test_classification_and_elements_run_in_parallel(decisions, llm) -> None:
     job = run()
 
     assert seen == {"classify": True, "elements": True}
-    assert job["status"] == "COMPLETED"
+    assert job["status"] == "WAITING"
     assert set(job["result"]) >= {"category", "elements"}
 
 
@@ -307,7 +309,9 @@ def test_graph_starts_both_nodes_from_start() -> None:
     assert {("__start__", "classify"), ("__start__", "split_elements")} <= edges
     # 두 노드가 모두 끝난 뒤 한 곳(finish)에서 실패 여부를 정한다.
     assert {("classify", "finish"), ("split_elements", "finish")} <= edges
-    assert ("finish", "__end__") in edges
+    # 요소가 있으면 멈춰서 네이버 조회 결과를 기다리고, 없으면 바로 끝난다.
+    assert {("finish", "wait_naver"), ("finish", "__end__")} <= edges
+    assert ("wait_naver", "trend_analysis") in edges
 
 
 def test_low_confidence_category_needs_confirmation(decisions) -> None:
@@ -315,7 +319,7 @@ def test_low_confidence_category_needs_confirmation(decisions) -> None:
 
     job = run()
 
-    assert job["status"] == "COMPLETED"
+    assert job["status"] == "WAITING"
     assert job["result"]["category"]["id"] == 13
     assert job["result"]["category"]["needsConfirmation"] is True
 
@@ -570,7 +574,8 @@ def test_classify_run_metadata_has_model_and_prompt_version(decisions) -> None:
 
     asyncio.run(
         idea_analysis_module.idea_analysis_graph.ainvoke(
-            graph_input, {"callbacks": [recorder]}
+            graph_input,
+            {"callbacks": [recorder], "configurable": {"thread_id": str(uuid.uuid4())}},
         )
     )
 
@@ -599,7 +604,8 @@ def test_elements_run_metadata_has_model_and_prompt_version(decisions) -> None:
 
     asyncio.run(
         idea_analysis_module.idea_analysis_graph.ainvoke(
-            graph_input, {"callbacks": [recorder]}
+            graph_input,
+            {"callbacks": [recorder], "configurable": {"thread_id": str(uuid.uuid4())}},
         )
     )
 
