@@ -8,7 +8,8 @@
   (예: '50대' → '연령대 50대+'), 없으면 같은 앞말 규칙으로 만든다('연령대 40대').
 - 연령대·성별 고객군: 나이 토큰(30대)과 성별 표현(여성·여자·여)이 붙어 있을 때. 사이에는 공백·'·'·','·괄호만 허용하고
   순서가 반대(여성 30대)여도 찾는다. 예: '30대 여성', '30대·여', '20대(여성)'.
-- 연령대 고객군: 나이 토큰(10대~90대). 앞이 숫자면(130대) 아니다.
+- 연령대 고객군: 10 단위 나이 토큰(10대·20대…). 앞이 숫자면(130대) 아니다. 입력에 위가 열린 구간('50대+')이 있으면
+  그보다 높은 나이(60대·70대)는 그 구간으로 본다. '60대 여성'은 '연령대·성별 50대+·여'다.
 - 성별 고객군: 여성·여자(남성·남자), 또는 '성별 여' 표기. '여성용', '여자친구'는 아니다.
 - 연령대·성별, 연령대, 성별 순서로 찾고, 찾은 글자는 가린 뒤 다음을 찾는다. '20대 여성'은 연령대·성별 20대·여 하나로만 센다.
 - 한계
@@ -32,9 +33,11 @@ KEY_TARGET_CANDIDATES_KEY = "핵심 타깃 후보"
 DIMENSION_NAMES = sorted(SEGMENT_DIMENSIONS.values(), key=len, reverse=True)
 AGE_TOKEN = re.compile(r"\d+대")
 # 나이 표기 패턴. 실제 연령대 구간은 10대·20대·30대·40대·50대+ 5개다(ADR-027).
-# 60대~90대도 찾되 입력에 없는 고객군으로 돌려주므로, target에 쓰면 judgement가 실패한다.
+# 60대~90대는 입력에 위가 열린 구간(50대+)이 있으면 그 구간으로 본다(find_groups).
 # 10 단위만 보는 것은 '3대 기업' 같은 말을 거르기 위해서다. 앞이 숫자면(130대) 나이 토큰이 아니다.
 AGE = r"(?<!\d)[1-9]0대"
+# 위가 열린 구간 라벨: '50대+', '50대 이상'
+OPEN_AGE = re.compile(r"(\d+)대\s*(?:\+|이상)")
 SEPARATORS = r"[\s·,()]*"
 # 가린 글자. 숫자도 한글도 공백도 아니라 앞뒤 규칙에 걸리지 않는다.
 MASK = "\x00"
@@ -95,12 +98,37 @@ def gender_pattern(gender: str, with_notation: bool) -> str:
     return rf"(?:{words}|{gender}(?![가-힣]))"
 
 
+def open_age(name: str) -> int | None:
+    """'연령대 50대+'·'연령대·성별 50대+·여'처럼 위가 열린 구간이면 아래 끝 나이(50). 아니면 None."""
+    parts = split_group(name)
+    match = OPEN_AGE.search(parts[1]) if parts else None
+    return int(match.group(1)) if match else None
+
+
 def find_groups(text: str, names: list[str]) -> list[str]:
     """문장에 나온 고객군 이름을 나온 순서로 돌려준다. names는 입력의 고객군 이름이고, 규칙은 모듈 설명 참고."""
     known = {}
+    # (아래 끝 나이, 성별) → 위가 열린 구간 이름. 60대는 '50대+'에 들어간다.
+    open_ranges: dict[tuple[int, str | None], str] = {}
     for name in names:
         if (key := group_key(name)) is not None:
             known.setdefault(key, name)
+            if (lower := open_age(name)) is not None:
+                open_ranges.setdefault((lower, key[1]), name)
+
+    def resolve(key: tuple[str | None, str | None]) -> str | None:
+        if key in known:
+            return known[key]
+        age, gender = key
+        if age is None:
+            return None
+        years = int(age.removesuffix("대"))
+        covering = [
+            (lower, name)
+            for (lower, g), name in open_ranges.items()
+            if g == gender and lower <= years
+        ]
+        return max(covering)[1] if covering else None
 
     masked = unicodedata.normalize("NFC", text)
     found: list[tuple[int, str]] = []
@@ -109,7 +137,7 @@ def find_groups(text: str, names: list[str]) -> list[str]:
         nonlocal masked
         for match in list(re.finditer(pattern, masked)):
             key = key_of(match.group())
-            found.append((match.start(), known.get(key) or make_name(key)))
+            found.append((match.start(), resolve(key) or make_name(key)))
             start, end = match.span()
             masked = masked[:start] + MASK * (end - start) + masked[end:]
 

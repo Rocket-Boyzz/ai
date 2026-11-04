@@ -149,3 +149,27 @@ def test_no_warning_when_all_labels_found(caplog) -> None:
     with caplog.at_level("WARNING", logger="app.tools.metrics"):
         to_key_target_candidates(raw)
     assert not caplog.records
+
+
+OPEN_ALL = ALL + ["연령대·성별 50대+·여"]
+
+
+@pytest.mark.parametrize(
+    ("sentence", "expected"),
+    [
+        ("60대 반응이 높습니다", ["연령대 50대+"]),
+        ("70대는 표본이 적습니다", ["연령대 50대+"]),
+        ("50대 이상 반응", ["연령대 50대+"]),
+        ("60대 여성이 많습니다", ["연령대·성별 50대+·여"]),
+    ],
+)
+def test_ages_above_open_range_belong_to_that_range(sentence, expected) -> None:
+    assert find_groups(sentence, OPEN_ALL) == expected
+
+
+def test_age_below_open_range_is_not_merged() -> None:
+    assert find_groups("40대 반응", OPEN_ALL) == ["연령대 40대"]
+
+
+def test_age_above_without_open_range_gets_made_up_name() -> None:
+    assert find_groups("60대 반응", [AGE]) == ["연령대 60대"]
