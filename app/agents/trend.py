@@ -148,10 +148,16 @@ async def request_interpretation(
 ) -> str:
     """LLM을 한 번 불러 응답 본문(JSON 문자열)을 돌려준다. 검사는 그래프가 한다."""
     schema = build_response_schema([f.id for f in analysis.facts], analysis.codes)
+    effort = (
+        {"reasoning_effort": settings.TREND_REASONING_EFFORT}
+        if settings.TREND_REASONING_EFFORT
+        else {}
+    )
     content = await complete_json(
         settings.TREND_MODEL,
         SYSTEM_PROMPT,
         build_user_prompt(request, cards, analysis, problems),
         response_format=json_schema_format(SCHEMA_NAME, schema),
+        **effort,
     )
     return content or ""

@@ -33,7 +33,11 @@ def llm(monkeypatch) -> SimpleNamespace:
     fake = SimpleNamespace(calls=[], replies=[])
 
     async def fake_complete_json(
-        model: str, system_prompt: str, user_prompt: str, response_format=None
+        model: str,
+        system_prompt: str,
+        user_prompt: str,
+        response_format=None,
+        reasoning_effort=None,
     ):
         fake.calls.append(
             {

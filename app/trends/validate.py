@@ -9,6 +9,8 @@
 - polarity: 강점 근거에 부정 사실 금지·긍정 사실 1개 이상, 약점 근거가 긍정 사실뿐이면 실패
 - codes: 서버 코드마다 그 코드의 약점이 있고 그 코드의 근거 사실을 포함한다
 - clauses: 절 단위 의미. 요소 하나만 있는 절의 추이 방향·클릭 적음·순위, 합성어 순위, 조합 판정과 반대인 표현
+  (판정이 다른 조합이 한 절에 섞이거나, 요소 이름으로 합성어를 말하는 절은 해당 판정을 보지 않는다)
+- 가설 확인도 '가상 쇼핑몰' 안에서 확인한다(schema)
 검사로 못 잡는 것(자료에 없는 개념, 서비스 밖 방법, 상품명 상표 겹침, 한글 외래어)은 프롬프트와 사람 검토로 다룬다(미정).
 """
 
@@ -74,7 +76,9 @@ SUPERLATIVE_HIGH = re.compile(r"가장 (?:[크큰큽]|높|많|강)|1위")
 SUPERLATIVE_LOW = re.compile(r"가장 (?:작|낮|적|약)")
 # 연령·성별 이야기("30대 비중이 가장 큽니다")는 요소 순위가 아니다.
 DEMOGRAPHIC = re.compile(r"\d+대|연령|성별|여성|남성")
-SPLIT_CLAUSES = re.compile(r"[.,]|지만|반면|면서|고,")
+SPLIT_CLAUSES = re.compile(r"[.,]|지만|반면|면서|고,|으나|는데")
+# 요소 이름만 쓰고 합성어("고구마를 붙인 검색", "고구마 합성어")를 말하는 절. 요소 추이로 판정하지 않는다.
+COMPOUND_TALK = re.compile(r"합성어|붙인|붙여|붙은")
 
 
 class Insight(BaseModel):
@@ -201,10 +205,9 @@ def check_schema(reply: Reply, analysis: Analysis, _names: frozenset[str]) -> li
             reasons.append(
                 f"actions의 kind는 {', '.join(ACTION_KINDS)} 중 하나여야 한다."
             )
-        if a.kind == "가상 쇼핑몰 확인" and VIRTUAL_MALL not in a.text:
-            reasons.append(
-                f"'가상 쇼핑몰 확인' 문장에 '{VIRTUAL_MALL}'이 없다: {a.text}"
-            )
+        # 가설 확인도 서비스 안(가상 쇼핑몰)에서 확인한다(2026-11-04 결정).
+        if a.kind in ("가상 쇼핑몰 확인", HYPOTHESIS) and VIRTUAL_MALL not in a.text:
+            reasons.append(f"'{a.kind}' 문장에 '{VIRTUAL_MALL}'이 없다: {a.text}")
     if sum(a.kind == HYPOTHESIS for a in reply.actions) > 2:
         reasons.append("'가설 확인'은 2개까지다.")
     allowed_codes = {*analysis.codes, LLM}
@@ -326,7 +329,13 @@ def check_clauses(
 
 
 def clause_reason(clause: str, analysis: Analysis, combos: list[str]) -> str | None:
-    for name in combos:
+    named = [n for n in combos if n in clause]
+    if len({analysis.combinations[n] for n in named}) > 1:
+        # 판정이 다른 조합이 한 절에 섞이면 어느 조합의 말인지 가를 수 없어 조합 판정은 보지 않는다.
+        for name in named:
+            clause = clause.replace(name, " ")
+        named = []
+    for name in named:
         if name in clause:
             few = analysis.combinations[name]
             if few and re.search(r"많", clause):
@@ -335,6 +344,9 @@ def clause_reason(clause: str, analysis: Analysis, combos: list[str]) -> str | N
                 return "조합 판정과 다르다(적지 않음인데 적다고 함)"
             clause = clause.replace(name, " ")
     compound = [q for q in analysis.compounds if q in clause]
+    if len(compound) > 1:
+        # 합성어가 둘 이상 나오는 절은 어느 합성어의 순위인지 가를 수 없어 보지 않는다.
+        return None
     if compound:
         rank = analysis.compounds[compound[0]][1]
         if SUPERLATIVE_HIGH.search(clause) and rank != 1:
@@ -353,7 +365,7 @@ def clause_reason(clause: str, analysis: Analysis, combos: list[str]) -> str | N
         and not re.search(r"클릭이 적|흔들", clause)
     ):
         return "클릭이 적은 요소의 오르내림을 말했다"
-    if not info.sparse and "검색" not in clause:
+    if not info.sparse and "검색" not in clause and not COMPOUND_TALK.search(clause):
         if info.direction == "down" and has_up:
             return "추이와 반대다(내리는데 오른다고 함)"
         if info.direction == "up" and has_down:

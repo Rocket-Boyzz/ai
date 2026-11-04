@@ -133,6 +133,14 @@ def test_virtual_mall_action_names_virtual_mall() -> None:
     assert "schema" in failed(**with_action(1, text="조회 반응을 비교합니다."))
 
 
+def test_hypothesis_action_is_checked_in_virtual_mall() -> None:
+    # 가설 확인도 서비스 안(가상 쇼핑몰)에서 확인한다. 설문·시식 같은 서비스 밖 방법은 받지 않는다.
+    outside = with_action(
+        2, text="트러플 향이 구매 이유인지는 가설이며 소비자 설문으로 확인합니다."
+    )
+    assert "schema" in failed(**outside)
+
+
 def test_basis_must_exist_and_be_nonempty() -> None:
     assert "schema" in failed(**with_insight(0, basis=[]))
     assert "schema" in failed(**with_insight(0, basis=["F99"]))
@@ -287,6 +295,13 @@ def test_trend_direction_in_clause() -> None:
     assert "clauses" not in failed(verdict="트러플은 오르내림이 큽니다.")
 
 
+def test_element_name_used_for_compound_is_not_checked_by_element_trend() -> None:
+    # "트러플을 붙인 검색"은 합성어 이야기라 요소 트러플의 추이(오름)로 판정하지 않는다.
+    assert "clauses" not in failed(verdict="트러플을 붙인 봉지라면 클릭은 내렸습니다.")
+    assert "clauses" not in failed(verdict="트러플 합성어 클릭은 내렸습니다.")
+    assert "clauses" in failed(verdict="트러플은 최근 4주 클릭이 내렸습니다.")
+
+
 def test_clause_with_two_elements_is_not_checked() -> None:
     assert "clauses" not in failed(verdict="트러플은 오르지만 짜장은 내립니다.")
     assert "clauses" not in failed(verdict="트러플과 짜장은 오르고 내립니다.")
@@ -311,6 +326,10 @@ def test_compound_rank_in_clause() -> None:
     # 합성어 순위: 짜장라면 1위, 트러플라면 2위
     assert "clauses" in failed(verdict="트러플라면은 합성어 중 클릭이 가장 큽니다.")
     assert "clauses" not in failed(verdict="짜장라면은 합성어 중 클릭이 가장 큽니다.")
+    # 합성어가 둘 나오는 절은 어느 쪽 순위인지 가를 수 없어 보지 않는다.
+    assert "clauses" not in failed(
+        verdict="트러플라면과 짜장라면 중 짜장라면이 합성어 1위입니다."
+    )
 
 
 def test_combination_judgement_in_clause() -> None:
@@ -319,6 +338,27 @@ def test_combination_judgement_in_clause() -> None:
     assert "clauses" not in failed(
         verdict="트러플짜장은 함께 찾는 검색이 적지 않습니다."
     )
+
+
+def test_combination_judgement_with_mixed_combinations_is_not_checked() -> None:
+    # ranked: 단호박고구마·단호박찰떡은 적지 않음, 단호박밤은 적음
+    request, _, analysis = analysed(fixture("ranked"))
+    names = known_names(request)
+
+    def combo_reasons(text: str) -> list[str]:
+        content = reply_json(verdict=text)
+        return [
+            r
+            for r in validate_reply(content, analysis, names).reasons
+            if "조합 판정" in r
+        ]
+
+    assert not combo_reasons(
+        "단호박고구마와 단호박찰떡 조합은 검색이 적지 않아 여지가 있으나 단호박밤 조합은 검색이 적습니다."
+    )
+    # 판정이 다른 조합을 한 절에 섞으면 어느 조합의 말인지 가를 수 없어 보지 않는다.
+    assert not combo_reasons("단호박고구마와 단호박밤 조합은 검색이 적습니다.")
+    assert combo_reasons("단호박고구마 조합은 검색이 적습니다.")
 
 
 def sparse_reasons(verdict: str) -> list[str]:

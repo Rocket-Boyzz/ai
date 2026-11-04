@@ -27,11 +27,14 @@ async def complete_json(
     system_prompt: str,
     user_prompt: str,
     response_format: dict | None = None,
+    reasoning_effort: str | None = None,
 ) -> str | None:
     """JSON 출력으로 한 번 호출하고 응답 본문(JSON 문자열)을 돌려준다.
 
     response_format이 없으면 JSON 객체 모드, json_schema_format()으로 만든 값을 주면 구조화 출력이다.
+    reasoning_effort를 주면 추론 모델의 생각 정도로 넘기고, 없으면 보내지 않는다(모델 기본값).
     """
+    extra = {"reasoning_effort": reasoning_effort} if reasoning_effort else {}
     response = await litellm.acompletion(
         model=model,
         messages=[
@@ -42,5 +45,6 @@ async def complete_json(
         timeout=settings.LLM_TIMEOUT_SECONDS,
         # 재시도 횟수는 그래프의 재시도 정책(최초 포함 3번, ROC-97)으로만 센다. SDK 자체 재시도는 끈다.
         num_retries=0,
+        **extra,
     )
     return response.choices[0].message.content
