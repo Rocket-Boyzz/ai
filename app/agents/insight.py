@@ -9,9 +9,13 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from app import settings
 from app.llm import complete_json
+from app.rules.banned_phrases import banned_phrases_for_prompt
 
 PROMPT_DIR = Path(__file__).resolve().parent.parent / "prompts"
-SYSTEM_PROMPT = (PROMPT_DIR / "insight_system.md").read_text(encoding="utf-8")
+# 금지 표현 목록은 검사(validate_insight)와 같은 파일에서 읽어 $banned_phrases 자리에 넣는다.
+SYSTEM_PROMPT = Template(
+    (PROMPT_DIR / "insight_system.md").read_text(encoding="utf-8")
+).substitute(banned_phrases=banned_phrases_for_prompt())
 USER_PROMPT = Template((PROMPT_DIR / "insight_user.md").read_text(encoding="utf-8"))
 
 
