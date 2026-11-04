@@ -1,0 +1,236 @@
+# AI 인사이트 입력 명세 (backend → AI)
+
+backend가 AI 인사이트를 요청할 때 AI 서버에 넘기는 집계·서버 판정의 경로, 필드 이름, 값 규칙, 인증을 정한다.
+
+- 상태: **제안**. BE 확인 후 확정한다. 확정되면 공통 ADR-030의 미정 항목(입력 경로·필드 이름·서비스 간 인증·0명 고객군 표기)을 닫는다.
+- 관련: Jira ROC-94 · 선행 ROC-92(완료), ROC-138(backend PR #115) · 함께 보는 일 ROC-93(수치 검사), ROC-95(소표본 검사), ROC-161(카테고리 비교 범위)
+- 근거: 공통 ADR-001·016·025·029·030·037·039·040·042·043, AI 서버 API 명세서 §3·§6·§8, 요구사항 AIR-005·009·010, `docs/metrics/dashboard-metrics.md`(ROC-157, PR #57)
+- 기준 코드: backend `feat/ROC-138`(PR #115, `ProductMetricsResponse.Proposed`), ai `develop`(`app/tools/metrics.py`의 `to_agent_input`)
+
+## 1. 요약
+
+1. **전달 방식:** backend가 `POST /ai/v1/insights` 요청 본문의 `input`에 AI 입력을 담아 보낸다. AI 서버는 backend를 다시 부르지 않는다.
+2. **만드는 곳:** `input`은 backend가 대시보드 지표 응답과 같은 계산으로 만든다. AI 서버는 값을 고치거나 계산하지 않고 그대로 프롬프트와 검사에 쓴다(ADR-030).
+3. **형식:** 바깥 필드는 영문 camelCase다. 지표는 `metrics` 하나에 `한국어 지표 이름 → 값`으로 펼친다. 비율은 퍼센트다.
+4. **값이 없을 때:** 분모가 0이라 값이 없는 지표(조회자 0명 고객군의 전환율 등)는 키를 넣지 않는다. 0으로 채우지 않는다.
+5. **인증:** AI 서버가 backend를 부르지 않으므로 이 API만을 위한 새 인증은 없다. backend → AI 서버 인증은 다른 AI API와 같이 따로 정한다(7절).
+
+## 2. 전달 방식
+
+```
+브라우저 → POST /api/v1/company/products/{productId}/insights   (backend: 권한·NO_DATA 확인)
+backend  → 대시보드와 같은 계산으로 input 생성
+backend  → POST /ai/v1/insights { productId, from, to, unit, input }   (AI: 202 + jobId)
+AI 서버  → input으로 리포트 생성 → 검사 → 작업 결과
+```
+
+- 1차 분석의 트렌드 해석(ROC-88, `POST /ai/v1/trend-interpretations`)과 같은 방식이다. 거기서도 backend가 네이버 값을 조회해 요청 본문으로 넘긴다(ADR-025).
+- 대시보드와 리포트가 같은 시점의 같은 값을 본다. backend는 대시보드 지표와 같은 트랜잭션·같은 코드로 `input`을 만든다.
+- AI 서버에는 backend 주소·인증 정보가 필요 없다. backend에 AI 전용 내부 API를 열지 않아도 된다.
+
+**고려한 대안**
+
+- **AI 서버가 backend AI 전용 API를 부름(pull):** AI 서버 API 명세서 §8의 `get_aggregated_metrics` 도구 모양에 가깝다. 하지만 AI → backend 방향 인증, 브라우저에서 닫힌 내부 경로, AI 서버의 backend 주소 설정이 새로 필요하다. 인사이트 하나에 서버를 한 번 더 왕복하고, 접수 시점과 조회 시점의 값이 달라질 수 있어 택하지 않았다.
+- **AI 서버가 대시보드 응답을 받아 바꿈:** ADR-030에서 택하지 않았다(지표 이름을 두 곳에서 맞춰야 함).
+
+## 3. 요청 본문 `POST /ai/v1/insights`
+
+| 필드 | 타입 | 필수 | 내용 |
+| --- | --- | --- | --- |
+| `productId` | string(UUID) | 필수 | 로그·추적용. 지금과 같다 |
+| `from`, `to` | string(YYYY-MM-DD) | 필수 | 고른 기간(Asia/Seoul, 양 끝 포함). 지금과 같다 |
+| `unit` | `week` | 필수 | 인사이트는 늘 `week`다(ADR-040, 인사이트 탭). 서버 판정의 기간 추이도 주 칸으로 계산한다 |
+| `input` | object | 필수 | AI 입력. 아래 표 |
+
+`input`
+
+| 필드 | 타입 | 필수 | 내용 | 원천(대시보드 응답) |
+| --- | --- | --- | --- | --- |
+| `range.from`, `range.to` | string | 필수 | 고른 기간 | `range.from`·`range.to` |
+| `range.unitLabel` | `"주"` | 필수 | 지표 이름 앞의 칸 단위 | `range.unit` |
+| `range.timezone` | string | 필수 | `"Asia/Seoul"` | `range.timezone` |
+| `collectionBasis` | string | 필수 | 수집 기준 문장(FR-038) | `collection.basis` |
+| `smallSampleRule` | string | 필수 | `"고유 조회자 30명 미만"`. 숫자는 설정값으로 만든다 | 설정 |
+| `smallSample` | boolean | 필수 | 상품 전체가 소표본인지(ADR-039) | `core.smallSample` |
+| `metrics` | object | 필수 | `한국어 지표 이름 → 숫자`. 4절·5절 | `core`·`trend`·`segments`·`proposed` |
+| `smallSampleGroups` | string[] | 필수 | 소표본 고객군 이름(4절 이름 규칙). 없으면 `[]` | `segments.*[].smallSample` |
+| `keyTargetGroups` | string[] | 필수 | 핵심 타깃 후보 고객군 이름(4절 이름 규칙). 없으면 `[]` | `proposed.keyTargetGroups` |
+| `judgements` | object[] | 필수 | 서버 판정 카드. 대시보드 응답과 같은 모양 그대로. 6절 | `proposed.judgements` |
+
+- 개인 단위 데이터(소비자 ID, 개별 이벤트)는 넣지 않는다(AIR-010).
+- 상품명·기업 입력 문장은 넣지 않는다. 넣게 되면 입력 보호 태그(ROC-96)를 먼저 정한다.
+- 화면 전용 값(`tone`을 뺀 나머지 표시 문구, `trend[].days`, `previous`)은 넣지 않아도 된다. `previous`는 `trend`의 끝에서 두 번째 칸과 같은 값이라 뺀다.
+
+### 예
+
+ai `app/tools/sample_metrics.py`의 고정 예시 수치(고유 조회자 100명, 고유 가상 구매자 15명)를 이 형식으로 옮긴 것이다. 지표는 일부만 적었다.
+
+```json
+{
+  "productId": "3f2b8c1e-7d4a-4c9e-9b1a-2e6f5d8c0a17",
+  "from": "2026-10-20",
+  "to": "2026-11-02",
+  "unit": "week",
+  "input": {
+    "range": { "from": "2026-10-20", "to": "2026-11-02", "unitLabel": "주", "timezone": "Asia/Seoul" },
+    "collectionBasis": "로그인한 소비자의 상세 조회·가상 구매",
+    "smallSampleRule": "고유 조회자 30명 미만",
+    "smallSample": false,
+    "metrics": {
+      "조회 수": 130,
+      "가상 구매 수": 17,
+      "고유 조회자 수": 100,
+      "고유 가상 구매자 수": 15,
+      "가상 구매 전환율(%)": 15,
+      "가상 구매 전환율 95% 구간 하한(%)": 9.3,
+      "가상 구매 전환율 95% 구간 상한(%)": 23.3,
+      "2026-10-19 주 고유 조회자 수": 32,
+      "2026-10-19 주 고유 가상 구매자 수": 4,
+      "2026-10-19 주 가상 구매 전환율(%)": 12.5,
+      "2026-10-19 주 가상 구매 전환율 95% 구간 하한(%)": 5,
+      "2026-10-19 주 가상 구매 전환율 95% 구간 상한(%)": 28.1,
+      "연령대 10대 고유 조회자 수": 0,
+      "연령대 10대 고유 가상 구매자 수": 0,
+      "연령대 20대 고유 조회자 수": 40,
+      "연령대 20대 고유 가상 구매자 수": 8,
+      "연령대 20대 가상 구매 전환율(%)": 20,
+      "연령대 20대 가상 구매 전환율 95% 구간 하한(%)": 10.5,
+      "연령대 20대 가상 구매 전환율 95% 구간 상한(%)": 34.8,
+      "연령대·성별 20대·여 고유 조회자 수": 24,
+      "연령대·성별 20대·여 고유 가상 구매자 수": 6,
+      "연령대·성별 20대·여 가상 구매 전환율(%)": 25
+    },
+    "smallSampleGroups": ["연령대 10대", "연령대 40대", "연령대·성별 20대·여"],
+    "keyTargetGroups": [],
+    "judgements": [
+      {
+        "key": "sample",
+        "label": "표본 충분도",
+        "judgement": { "code": "judgeable", "tone": "positive", "label": "판정 가능" },
+        "basis": "고른 기간의 고유 조회자 100명입니다. 30명 미만은 판정 보류, 30~99명은 예비, 100명 이상은 판정 가능입니다."
+      },
+      {
+        "key": "trend",
+        "label": "기간 추이",
+        "judgement": { "code": "insufficient", "tone": "neutral", "label": "판정 보류" },
+        "basis": "첫 주 또는 마지막 주의 고유 조회자가 30명 미만이라 판정하지 않습니다."
+      },
+      {
+        "key": "target",
+        "label": "핵심 타깃",
+        "judgement": { "code": "none", "tone": "neutral", "label": "후보 없음" },
+        "basis": "조회자 30명 이상, 전체 전환율 대비 1.2배 이상, 95% 구간 하한이 전체 전환율(15.0%)보다 높은 고객군이 없습니다."
+      }
+    ]
+  }
+}
+```
+
+- `연령대 10대`는 조회자 0명이라 전환율·구간 키가 없다(5절). 소표본 목록에는 들어간다.
+- `judgement.code`·`tone` 값은 backend `ProposedMetricsBuilder`·`JudgementTone`을 따른다. 위 `tone` 값은 예시다.
+
+## 4. 지표 이름 규칙
+
+지표 이름은 backend가 만든다(ADR-030). AI 서버는 이름을 코드에 박아 두지 않고, 리포트가 인용한 이름이 `metrics`에 있는지와 값이 같은지만 본다(ROC-93). 처음 이름은 지금 ai `to_agent_input`과 평가 사례(ROC-91)가 쓰는 이름을 그대로 쓴다.
+
+**이름 = `{앞말} {지표}`**. 앞말이 없으면 지표만 쓴다.
+
+| 앞말 | 형식 | 예 |
+| --- | --- | --- |
+| 상품 전체 | 없음 | `고유 조회자 수` |
+| 추이 칸 | `{period} {unitLabel}` (period = 칸 시작일) | `2026-10-19 주 고유 조회자 수` |
+| 연령대 | `연령대 {group}` | `연령대 50대+ 가상 구매 전환율(%)` |
+| 성별 | `성별 {group}` | `성별 여 고유 조회자 수` |
+| 연령대×성별 | `연령대·성별 {group}` | `연령대·성별 30대·여 고유 가상 구매자 수` |
+
+`smallSampleGroups`·`keyTargetGroups`의 고객군 이름도 같은 앞말(`연령대 20대`, `성별 여`, `연령대·성별 20대·여`)을 쓴다. 소표본 검사(ROC-95)가 앞말로 지표를 찾는다.
+
+| 지표 | 상품 전체 | 추이 칸 | 연령대·성별 | 연령대×성별 | 원천 |
+| --- | --- | --- | --- | --- | --- |
+| `조회 수` | ○ | ○ | | | `core.views`, `trend[].views` |
+| `가상 구매 수` | ○ | ○ | | | `core.purchases`, `trend[].purchases` |
+| `고유 조회자 수` | ○ | ○ | ○ | ○ | `uniqueViewers` |
+| `고유 가상 구매자 수` | ○ | ○ | ○ | ○ | `uniqueBuyers` |
+| `가상 구매 전환율(%)` | ○ | ○ | ○ | ○ | `conversionRate`, `trend[].conversionRate`, `segments.*[].rate` |
+| `가상 구매 전환율 95% 구간 하한(%)`, `… 상한(%)` | ○ | ○ | ○ | | `proposed.conversionInterval`, `trendIntervals`, `segmentIntervals` |
+| `고유 노출자 수`, `노출 대비 조회율(%)` | ○ | | | | `proposed.impression` |
+| `테스트 상품 100{g·ml}당 가격(원)` | ○ | | | | `proposed.pricePosition.unitPrice` |
+| `카테고리 100{g·ml}당 가격 중앙값(원)`, `… 25% 값(원)`, `… 75% 값(원)` | ○ | | | | `proposed.pricePosition.medianPrice`·`p25Price`·`p75Price` |
+| `카테고리 중앙값 대비 가격 차이(%)` | ○ | | | | `proposed.pricePosition.diffRate` |
+| `같은 카테고리 기존 상품 평균 가상 구매 전환율(%)`, `기존 상품 대비 상대 반응(배)` | ○ | | | | ROC-161 뒤 `proposed.categoryBaseline` |
+
+- **단위는 이름 끝에 둔다.** 비율 `(%)`, 금액 `(원)`, 배수 `(배)`. 사람 수는 `…자 수`, 건수는 `조회 수`·`가상 구매 수`로 끝낸다. AI 수치 검사가 이름으로 단위를 정한다.
+- 가격 단위(`g`·`ml`)는 `pricePosition.amountUnit`을 따른다(아이스크림은 `ml`).
+- 이름을 바꾸거나 지표를 더하면 ai에 알려 준다. AI 코드는 그대로 동작하지만 프롬프트 예시와 평가 사례(ROC-91)를 고쳐야 한다.
+
+## 5. 값 규칙
+
+| 값 | 규칙 | 예 |
+| --- | --- | --- |
+| 비율 → 퍼센트 | 대시보드 응답 비율(소수 셋째 자리 HALF_UP, dashboard-metrics 6절) × 100. 다시 반올림하지 않는다 | `0.153` → `15.3`, `0.15` → `15` |
+| 가격 차이 | `diffRate` × 100. 음수·100 초과 가능 | `0.118` → `11.8`, `-0.05` → `-5` |
+| 배수 | 소수 둘째 자리 HALF_UP(ADR-037 `times`) | `1.51` |
+| 개수·금액 | 정수 그대로 | `130`, `1863` |
+| 소수 끝 0 | JSON 숫자라 `15.0`과 `15`는 같은 값이다. AI 검사도 같게 본다 | |
+
+**값이 없는 지표는 키를 넣지 않는다.** `null`도, `0`도 넣지 않는다.
+
+| 경우 | 넣지 않는 키 | 그대로 넣는 키 |
+| --- | --- | --- |
+| 조회자 0명인 추이 칸·고객군 | 그 칸의 `가상 구매 전환율(%)`과 구간 | `고유 조회자 수` 0, `고유 가상 구매자 수` 0 |
+| 노출 0명(`proposed.impression` null) | `고유 노출자 수`, `노출 대비 조회율(%)` | |
+| 가격 위치 없음(`proposed.pricePosition` null) | 가격 지표 5개 | |
+| 카테고리 비교 없음(ROC-161 전) | 비교 지표 2개 | |
+
+- 이유: 값이 없는 지표를 리포트가 인용하지 못하게 한다. `0`은 "전환율 0%"로 읽혀 사실과 달라진다.
+- 0명 고객군도 `smallSampleGroups`에 넣는다(30명 미만).
+- **데이터 없음**(조회·구매 0건)이면 backend가 접수 단계에서 422 `NO_DATA`로 끝내고 AI 서버를 부르지 않는다(ADR-040 3-1). AI 서버도 `고유 조회자 수`가 0이면 `NO_DATA`로 끝낸다.
+- 소표본이어도 요청한다. 리포트는 막지 않는다(ADR-039).
+
+## 6. 서버 판정 `judgements`
+
+- 대시보드 응답 `proposed.judgements[]`를 바꾸지 않고 그대로 넣는다: `{ key, label, judgement: { code, tone, label }, basis }`.
+- 지금은 3장(`sample`·`trend`·`target`)이다. `category`(카테고리 대비, ROC-161 뒤)와 `price`(가격 검토 방향)는 생기면 같은 배열에 더한다. 순서는 상관없다.
+- 카드가 없으면 AI는 그 항목을 판정하지 않은 것으로 읽는다. 예: `category`가 없으면 리포트에 "기존 상품보다 반응이 높다·낮다"를 쓰지 않는다.
+- AI는 `judgement.code`로 판정을 읽는다. `label`·`basis` 문구가 바뀌어도 AI 코드는 바꾸지 않아도 된다.
+- **`basis`의 숫자:** 리포트는 `basis` 문장의 숫자를 인용할 수 있다. 그래서 `basis`에는 `metrics`에 있는 값이나 설정 기준값(30명·100명·1.2배 등)만 쓴다.
+- **`basis`의 날짜:** `YYYY-MM-DD`로 써 달라. 지금 `trendBasis`의 `MM-dd`(예: `10-19`)는 AI 수치 검사가 날짜가 아닌 숫자 두 개로 읽는다.
+
+## 7. 인증
+
+- 이 방식에서는 AI 서버가 backend를 부르지 않는다. AI → backend 인증은 필요 없다.
+- backend → AI 서버 인증은 인사이트만의 문제가 아니다. 1차 분석·트렌드 해석·작업 조회 API에도 같이 적용되므로 따로 정한다(ADR-001, AI 서버 API 명세서 §3 "방식 미정").
+  - 지금 dev: AI 서버는 보안 그룹으로 backend에서만 접근할 수 있다(ADR-031). 토큰은 없다.
+  - 제안: 공유 토큰 하나를 `Authorization: Bearer {AI_SERVICE_TOKEN}`로 보낸다. 값은 GitHub Environment `dev` Secrets로 두 서버의 `.env`에 넣는다(ADR-018). 틀리면 401 `UNAUTHORIZED`.
+  - ROC-94는 이 인증이 정해지기 전에도 진행한다. 정해지면 AI 서버 전체에 한 번에 넣는다.
+
+## 8. 오류 (AI 서버 → backend)
+
+| 상태 | 코드 | 상황 |
+| --- | --- | --- |
+| 400 | `INVALID_INPUT` | `input`이 없거나 필수 필드가 빠짐, `metrics` 값이 숫자가 아님. `details.fields`에 필드 경로 |
+| 400 | `INVALID_RANGE` | `from`이 `to`보다 늦음(지금과 같음) |
+
+실행 중 오류(`NO_DATA`, `INSIGHT_VALIDATION_FAILED`, `AI_UNAVAILABLE`)는 지금처럼 작업 `FAILED`의 `error`로 돌려준다.
+
+## 9. 할 일
+
+| 누가 | 할 일 | Jira |
+| --- | --- | --- |
+| BE | 대시보드 지표 계산에서 `input` 만들기(4·5절 이름·값 규칙), `POST /ai/v1/insights` 호출에 담기 | ROC-138 후속(인사이트 접수) |
+| BE | `trendBasis` 날짜를 `YYYY-MM-DD`로 | ROC-138 |
+| AI | `InsightRequest`에 `input` 받기, `fetch_metrics`·`to_agent_input` 지우기, 고정 예시는 테스트로 옮기기 | ROC-94 |
+| AI | 검사·프롬프트가 `metrics`·`smallSampleGroups`·`judgements[].code`를 읽게 바꾸기. `(원)`·`(배)` 단위 추가 | ROC-94, ROC-93·95 |
+| AI·QA | 평가 사례(ROC-91 `tests/fixtures/insight`)를 이 형식으로 맞추기 | ROC-94 |
+| 문서 | 공통 ADR-030 미정 항목 닫기, AI 서버 API 명세서 §6·§8, 백엔드 API 명세서 §11 | 확정 후 |
+
+- 참고 구현: 지금 ai `app/tools/metrics.py`의 `to_agent_input`이 이름 규칙(4절)대로 지표를 펼친다. BE가 옮길 때 참고할 수 있다. 다만 소표본은 BE `smallSample` 값을 쓰고, 0명 칸 전환율은 키를 뺀다(지금 코드와 다름).
+
+## 10. 확인 필요
+
+- [ ] **BE:** 전달 방식(요청 본문에 담기, 2절)으로 가도 되는지
+- [ ] **BE:** 바깥 필드 이름(`input`, `smallSampleGroups`, `keyTargetGroups`, `judgements`)과 지표 이름 표(4절)
+- [ ] **BE:** 구간 지표를 연령대·성별까지만 넣는 것(교차 칸은 `segmentIntervals`에 없음)
+- [ ] **BE·FE:** 리포트 머리의 기간·고유 조회자를 작업 결과에 담을지(ADR-040 3-3 ❓). 담는다면 AI가 `input.range`·`고유 조회자 수`를 그대로 돌려줄 수 있다
+- [ ] **팀:** backend → AI 서버 인증 방식(7절)
+- [ ] 가격 평가(`'비싸다' 비율`, FR-039)를 넣을지는 ADR-029 미정 그대로다. 정해지면 `가격 평가 응답 수`, `가격 평가 '비싸다' 비율(%)`로 더한다
