@@ -2,8 +2,8 @@
 
 상품 등록 화면의 가격 참고(FR-007)와 대시보드 가격 위치(ADR-029)에 쓰는 세부 카테고리별 가격 통계(`categoryPriceStat`)를 계산하는 방법이다.
 
-- 관련: Jira ROC-159 · 구현 ROC-123(가격 통계 API) · 표본 부족 처리 ROC-124 · 입력·저장 변경 ROC-172
-- 기준 스키마: backend `develop`의 `V1__init_schema.sql`(`categoryPriceStat`). 중량 칸(`totalAmount`·`amountUnit`)과 중앙값 칸(`medianPrice`)은 아직 제안 단계다(5절)
+- 관련: Jira ROC-159 · 구현 ROC-123(가격 통계 API) · 표본 부족 처리 ROC-124 · 전체 중량 입력·저장 ROC-180 · 공통 ADR-035(중앙값·25~75%)·ADR-041(전체 중량)
+- 기준 스키마: backend `develop`의 V1(`categoryPriceStat`), V8(`totalAmount`·`amountUnit`), V9(`medianPrice`). 구현 기록은 backend `docs/adr/2026-11-03-category-price-stats.md`·`2026-11-03-product-total-amount.md`
 - 담당 확인: [ROC-159 댓글](https://rocket-boyzz.atlassian.net/browse/ROC-159?focusedCommentId=10084)(백엔드·프론트 확인 요청, 2026-11-02)
 
 ## 1. 비교 기준
@@ -35,22 +35,26 @@
 
 가격 비교의 기준값은 **중앙값**(가운데 값)이다. 표본의 절반은 이보다 싸고 절반은 비싸다.
 
-| 칸 | 값 |
-| --- | --- |
-| `sampleCount` | 표본 수 |
-| `medianPrice` | 100g당 가격의 중앙값(50% 분위수, PostgreSQL `percentile_cont(0.5)`). **기준값**: 대시보드 세로선, 가격 위치 계산, 등록 화면 가격 참고 |
-| `refLowPrice` | 100g당 가격의 25% 분위수(`percentile_cont(0.25)`). 참고 범위 아래쪽 |
-| `refHighPrice` | 100g당 가격의 75% 분위수(`percentile_cont(0.75)`). 참고 범위 위쪽 |
-| `avgPrice` | 100g당 가격의 평균. 참고용으로 저장만 하고 화면·계산에는 쓰지 않는다 |
-| `sampleProductIds` | 표본 상품 ID 목록 |
-| `methodVersion` | `v1-per100-median-iqr` |
-| `status` | 표본이 5개 이상이면 `ok`, 5개 미만이면 `insufficient` |
-| `computedAt` | 계산 시각 |
+| 칸(`categoryPriceStat`) | 응답 이름 | 값 |
+| --- | --- | --- |
+| `sampleCount` | `sampleCount` | 표본 수 |
+| `medianPrice` | `medianPrice` | 100g당 가격의 중앙값(50% 분위수, PostgreSQL `percentile_cont(0.5)`). **기준값**: 대시보드 세로선, 가격 위치 계산, 등록 화면 가격 참고 |
+| `refLowPrice` | `p25Price` | 100g당 가격의 25% 분위수(`percentile_cont(0.25)`). 참고 범위 아래쪽 |
+| `refHighPrice` | `p75Price` | 100g당 가격의 75% 분위수(`percentile_cont(0.75)`). 참고 범위 위쪽 |
+| `avgPrice` | (응답에 없음) | 100g당 가격의 평균. 참고용으로 저장만 하고 화면·계산에는 쓰지 않는다 |
+| `sampleProductIds` | (응답에 없음) | 표본 상품 ID 목록 |
+| `methodVersion` | `methodVersion` | `v1-per100-median-iqr` |
+| `status` | `status` | 표본이 5개 이상이면 `ok`, 5개 미만이면 `insufficient` |
+| `computedAt` | `computedAt` | 이 결과가 처음 계산된 시각(6절). 화면 문구는 "기준 시점" |
+| (`category.amountUnit`) | `amountUnit` | 카테고리 단위 `g`·`ml`. 화면이 "100g당"·"100ml당"을 고른다 |
+
+- DB 칸 `refLowPrice`·`refHighPrice`는 이름을 그대로 두고 뜻만 100g(ml)당 25%·75% 분위수로 바꿨다(backend V9). API 응답 이름은 `p25Price`·`p75Price`다.
+- backend V9 CHECK: `ok`면 네 가격이 모두 있고 `insufficient`면 모두 NULL, `refLowPrice ≤ medianPrice ≤ refHighPrice`. 평균은 범위 밖일 수 있어 순서 검사에 넣지 않았다.
 
 - 분위수는 모두 선형 보간이다(4절 예시).
 - 각 상품의 100g당 가격은 반올림하지 않고 계산하고, 마지막 네 가격 값만 원 단위 정수로 반올림한다.
 - 반올림은 0.5에서 올린다. PostgreSQL에서는 `numeric`으로 바꾼 뒤 `round()`를 쓴다(`double precision`의 `round()`는 0.5를 짝수 쪽으로 보낸다).
-- `insufficient`이면 네 가격 값(`medianPrice`·`refLowPrice`·`refHighPrice`·`avgPrice`)은 `NULL`이고, `sampleCount`와 `sampleProductIds`는 채운다(화면은 "같은 소분류 상품이 N개뿐" 안내, ROC-124).
+- `insufficient`이면 네 가격 값(`medianPrice`·`refLowPrice`·`refHighPrice`·`avgPrice`)은 `NULL`이고, `sampleCount`와 `sampleProductIds`는 채운다. 응답은 200이고 가격 세 개가 `null`이다. 화면은 "같은 소분류 상품이 N개뿐"(0 포함)을 안내한다(ROC-124, ADR-014: 기준가가 없으면 가격을 만들지 않음).
 
 ### 평균이 아니라 중앙값을 쓰는 이유
 
@@ -133,31 +137,33 @@ FROM s;
 
 테스트 상품도 같은 식으로 100g당 가격을 낸다. 예: 판매 가격 5,000원, 전체 중량 240g이면 5,000 ÷ 240 × 100 = 2,083.3원.
 
-- 대시보드 가격 위치(ADR-029): (테스트 상품 100g당 가격 − `medianPrice`) ÷ `medianPrice` = (2,083.3 − 1,863) ÷ 1,863 = 0.118(가운데 값보다 11.8% 높음). 표시 형식은 ADR-029를 따른다.
+- 대시보드 가격 위치(ADR-029·035): (테스트 상품 100g당 가격 − `medianPrice`) ÷ `medianPrice` = (2,083.3 − 1,863) ÷ 1,863 = 0.118(가운데 값보다 11.8% 높음). 응답은 `proposed.pricePosition.diffRate`이고 다른 비율과 같이 소수 셋째 자리 HALF_UP이다(음수 가능). 테스트 상품 100g당 가격은 `unitPrice`(원 단위 반올림, 표시용)로 함께 온다(backend #115).
 - 화면에 보이는 값과 맞도록 반올림해 저장한 `medianPrice`로 나눈다. 테스트 상품의 100g당 가격은 계산 중에 반올림하지 않는다.
 - 대시보드 그림:
   - 띠: `refLowPrice`~`refHighPrice`
   - 세로선: `medianPrice`(이름표 "가운데 값")
   - 점: 테스트 상품 100g당 가격과 위 퍼센트
 
-## 5. 새로 필요한 칸 (제안, ROC-159 댓글로 확인 중)
+## 5. 저장 칸 (backend V8·V9, ROC-180·ROC-123)
 
 | 표 | 칸 | 형식 | 뜻 |
 | --- | --- | --- | --- |
 | `category` | `amountUnit` | text NOT NULL DEFAULT `'g'`, `g`·`ml` | 세부 카테고리 단위. 아이스크림(50023080)만 `ml` |
 | `product`·`productRevision` | `totalAmount` | numeric(10,2), 0보다 큼 | 상품 전체 중량. 묶음은 합계 |
-| `product`·`productRevision` | `amountUnit` | text, `g`·`ml` | 저장할 때의 카테고리 단위 |
+| `product`·`productRevision` | `amountUnit` | text, `g`·`ml` | 저장할 때의 카테고리 단위. `totalAmount`와 둘 다 있거나 둘 다 없다(CHECK) |
 | `categoryPriceStat` | `medianPrice` | integer, `insufficient`이면 NULL | 100g당 가격 중앙값(기준값) |
 
-- 기업은 전체 중량을 필수로 입력하고, 단위는 고르지 않는다(고른 세부 카테고리의 단위로 고정).
-- 기존 상품은 적재할 때 상품명의 용량 표기에서 채운다. `×N`·`×N입`·`×N봉`은 곱하고, kg·L은 g·ml로 바꾼다. 무게가 전체인지 한 봉인지 알 수 없는 "N번들" 표기 상품 2개는 적재하지 않았다.
-- `categoryPriceStat`의 가격 칸은 모두 100g당 값이 된다. 이름을 바꿀지(예: `medianPricePer100`)와 응답에 단위를 넣는 방식은 백엔드와 확인 중이다.
+- 기업은 전체 중량(`totalAmount`)을 필수로 입력하고, 단위는 고르지 않는다. 수정본을 저장할 때 고른 세부 카테고리의 `amountUnit`을 복사하고, 승인 때 진열 상품으로 옮긴다.
+- 기존 상품은 적재할 때 상품명의 용량 표기에서 채운다. `×N`·`×N입`·`×N봉`은 곱하고, kg·L은 g·ml로 바꾼다. 무게가 전체인지 한 봉인지 알 수 없는 "N번들" 표기 상품 2개는 적재하지 않았다. 적재는 `totalAmount`·`amountUnit`을 함께 넣어야 하고(짝 CHECK), 카테고리 시드는 아이스크림 행에 `amountUnit = 'ml'`을 넣어야 한다(V8의 update는 V8 적용 때 있던 행만 바꾼다).
+- 가격 칸 이름은 바꾸지 않았다(3절). `totalAmount`는 `virtualOrder.totalAmount`(주문 합계, 원)와 이름이 같지만 표가 달라 그대로 쓴다.
 
 ## 6. 계산 시점
 
-- 기존 상품을 적재할 때(추가·삭제·가격 변경) 모든 세부 카테고리를 다시 계산해 새 행으로 넣는다. 이전 행은 지우지 않는다.
-- API(`GET /categories/{categoryId}/price-stats`)는 그 카테고리의 가장 최근 `computedAt` 행을 돌려준다.
-- 기업 테스트 상품 등록·진열은 표본에 들지 않으므로 다시 계산하지 않는다.
+- 백엔드가 `GET /categories/{categoryId}/price-stats`를 받을 때마다 그 카테고리의 지금 표본으로 3절 SQL을 계산한다. AI 서버나 적재 스크립트는 계산하지 않는다.
+- 가장 최근 행(`computedAt`이 가장 늦은 행)과 비교해, 행이 없거나 결과(`status`·`sampleCount`·네 가격·`sampleProductIds`)가 다르면 새 행으로 넣고 그 행을 돌려준다. 같으면 기존 행을 돌려준다. 이전 행은 지우지 않는다.
+- 그래서 기존 상품을 추가·수정·삭제하거나 카테고리 단위를 바꾸면 다음 조회에 바로 반영된다. `computedAt`은 "이 결과가 처음 나온 시각"이라 결과가 오래 같으면 오래된 시각이 보인다.
+- 기업 테스트 상품과 내린 기존 상품은 표본에 들지 않는다.
+- 자세한 비교 규칙과 오류(400 `NOT_LEAF_CATEGORY`, 없는 카테고리 404 등)는 backend `docs/adr/2026-11-03-category-price-stats.md`를 따른다.
 
 ## 7. 지금 데이터로 본 결과
 
@@ -193,11 +199,11 @@ FROM s;
 
 ## 8. 확인 필요
 
-- 계산을 누가 실행할지: 기존 상품 적재 스크립트가 적재 뒤 바로 넣을지, 백엔드가 배치·시작 시점에 계산할지(ROC-123 담당과 정함)
-- `categoryPriceStat` 칸 이름과 응답의 단위 필드(5절)
-- ADR-029의 가격 위치 기준을 "카테고리 평균가"에서 "카테고리 중앙값"으로 바꾸는 것(공통 ADR 수정 필요)
 - 표본 최소 수 5개는 지금 데이터로 23개 카테고리를 계산할 수 있는 값으로 정했다. 시연 카테고리 중 5개 미만이라 `insufficient`인 곳:
   - 밀키트: 구이 3개, 세트요리 1개, 간식/디저트·밥/죽 0개
   - 스낵/과자: 팝콘/강냉이류 4개, 과자/쿠키세트·기타시리얼·시리얼바·기타과자 0개
   - 라면(봉지라면·컵라면)은 모두 계산된다
   - 시연에서 이 카테고리로 등록할 계획이면 기존 상품을 더 모으거나 시연 카테고리를 바꿔야 한다
+- 표본 부족과 공급처(적재) 실패의 구분(ROC-124): 백엔드는 요청 시점에 적재 실패를 알 수 없어 둘 다 `insufficient`로 낸다. 구분하려면 카테고리별 적재 결과(성공·실패와 시각)를 DB에 남겨야 한다. 지금은 구분하지 않는다.
+- 공통 ADR-029·035·040의 가격 위치 문구 "테스트 가격 − 카테고리 평균가(중앙값)"를 "테스트 상품 100g(ml)당 가격 − 카테고리 중앙값"으로 고친다(Confluence, 팀 합의 후).
+- `proposed.pricePosition.unitPrice`·`amountUnit` 이름과 화면 사용은 frontend와 확정이 필요하다(backend #115).
