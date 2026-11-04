@@ -1,4 +1,11 @@
-"""1차 분석 AI 작업 1 그래프. 카테고리 분류(ROC-86)와 요소 분해(ROC-87)를 병렬로 실행한다.
+"""1차 분석 그래프. 작업 1(카테고리 분류 ROC-86 ∥ 요소 분해 ROC-87)과 작업 2(트렌드 해석 ROC-88)를 한 그래프로 잇는다.
+
+START → classify ∥ split_elements → finish → wait_naver(멈춤) → trend_analysis(서브그래프) → END (2026-11-04 결정)
+- wait_naver는 1차 결과(분류·요소·합성어 후보)를 내고 멈춘다. 작업은 WAITING이 되고 그 값이 result에 들어간다.
+- 백엔드가 네이버를 조회해 POST /ai/v1/idea-analyses/{jobId}/naver-results로 보내면 멈춘 곳부터 이어 가
+  트렌드 해석(app/graphs/trend.py)을 돌린다. 받은 값은 API가 형식만 검사한다. 1차 결과와 맞는지는 보지 않는다
+  (백엔드 결과를 믿는다). 끝나면 result는 1차 결과에 `trend`를 더한 것이다.
+- 요소가 하나도 없으면(elements: []) 조회할 것이 없으므로 멈추지 않고 끝낸다(`trend` 없음).
 
 맞는 카테고리가 없으면 CATEGORY_UNMAPPED, 결정 모델을 쓸 수 없으면 AI_UNAVAILABLE로 작업을 끝낸다.
 요소 분해는 일시 오류(시간 초과·429·5xx·연결)나 쓸 요소가 없으면 다시 만들고, 3번 모두 안 되면 소개의 낱말로 대신한다.
@@ -12,9 +19,10 @@ import logging
 import operator
 import time
 from collections.abc import Awaitable, Callable
-from typing import Annotated, TypedDict
+from typing import Annotated, NotRequired, TypedDict
 
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import interrupt
 from openai import OpenAIError
 
 from app import settings
@@ -39,7 +47,8 @@ from app.classification.category import (
 )
 from app.classification.decisions import DecisionUnavailable, decision_model
 from app.classification.prompts import PROMPT_VERSION
-from app.jobs import JobFailed
+from app.graphs.trend import trend_graph
+from app.jobs import JobFailed, checkpointer
 from app.llm import is_config_error
 
 logger = logging.getLogger(__name__)
@@ -67,6 +76,10 @@ class IdeaAnalysisState(TypedDict):
     candidateHints: dict[str, list[str]]
     # 노드가 올린 JobFailed. 병렬 노드가 함께 쓰므로 합친다. 작업 결과에는 넣지 않는다.
     failures: Annotated[list[dict], operator.add]
+    # 백엔드가 보낸 네이버 조회 결과 + 한 줄 소개·카테고리(TrendRequest JSON). 트렌드 서브그래프의 입력이다.
+    request: dict
+    # 트렌드 서브그래프 출력(app/graphs/trend.py TrendResult)
+    trend: dict
 
 
 # 작업 결과(result)에는 출력 항목만 담는다.
@@ -77,6 +90,19 @@ class IdeaAnalysisOutput(TypedDict):
     keywords: list[str]
     combinations: list[str]
     attempts: int
+    # 트렌드 해석 결과. 요소가 없어 멈추지 않고 끝난 작업에는 없다.
+    trend: NotRequired[dict]
+
+
+# 멈출 때(WAITING) result에 넣는 1차 결과 항목
+PHASE_ONE_KEYS = (
+    "category",
+    "elements",
+    "elementSource",
+    "keywords",
+    "combinations",
+    "attempts",
+)
 
 
 Node = Callable[[IdeaAnalysisState], Awaitable[dict]]
@@ -263,6 +289,19 @@ async def split_elements(state: IdeaAnalysisState) -> dict:
     return element_result(elements, "fallback", MAX_ATTEMPTS)
 
 
+def after_finish(state: IdeaAnalysisState) -> str:
+    return "wait_naver" if state["elements"] else END
+
+
+async def wait_naver(state: IdeaAnalysisState) -> dict:
+    """1차 결과를 내고 멈춘다. 이어 갈 때 interrupt가 백엔드가 보낸 값(TrendRequest JSON)을 돌려준다.
+
+    이어 갈 때 이 노드는 처음부터 다시 실행되므로 interrupt 앞에 부수 효과를 두지 않는다.
+    """
+    naver = interrupt({key: state[key] for key in PHASE_ONE_KEYS})
+    return {"request": naver}
+
+
 # 분류와 요소 분해는 서로의 결과를 쓰지 않아 START에서 함께 시작하고, 둘 다 끝나면 finish로 모인다.
 builder = StateGraph(IdeaAnalysisState, output_schema=IdeaAnalysisOutput)
 # 로그에는 실패를 ok=False로 남기고(logged 안쪽), 실패는 finish까지 미룬다(collect_failure 바깥쪽).
@@ -278,8 +317,18 @@ builder.add_node(
     metadata={"model": settings.IDEA_MODEL, "promptVersion": ELEMENTS_PROMPT_VERSION},
 )
 builder.add_node("finish", finish)
+builder.add_node("wait_naver", logged("wait_naver", wait_naver))
+# 트렌드 해석은 서브그래프로 붙여 get_graph(xray=True)에 안쪽 노드까지 보이게 한다. 노드 이름은 상태 키(trend)와 달라야 한다.
+builder.add_node(
+    "trend_analysis",
+    trend_graph,
+    metadata={"model": settings.TREND_MODEL},
+)
 builder.add_edge(START, "classify")
 builder.add_edge(START, "split_elements")
 builder.add_edge(["classify", "split_elements"], "finish")
-builder.add_edge("finish", END)
-idea_analysis_graph = builder.compile()
+builder.add_conditional_edges("finish", after_finish, ["wait_naver", END])
+builder.add_edge("wait_naver", "trend_analysis")
+builder.add_edge("trend_analysis", END)
+# 멈춘 상태는 jobs.py의 메모리 체크포인터에 jobId(thread_id)로 둔다.
+idea_analysis_graph = builder.compile(checkpointer=checkpointer)

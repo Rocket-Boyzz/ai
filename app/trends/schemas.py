@@ -1,6 +1,9 @@
-"""트렌드 해석(AI 작업 2) 요청 스키마. 1차 분석 흐름 ADR 초안(2026-11-03) 4절 "요청"을 따른다.
+"""트렌드 해석(AI 작업 2) 입력 스키마. 1차 분석 흐름 ADR 초안(2026-11-03) 4절 "요청"을 따른다.
 
-백엔드가 네이버 쇼핑인사이트·검색광고 응답으로 만든다. 원값(ratio, 검색 수)은 고치지 않고 그대로 받는다.
+- `NaverResults`: 백엔드가 네이버 쇼핑인사이트·검색광고 응답으로 만들어 멈춰 있는 1차 분석 작업에 보내는 본문
+  (`POST /ai/v1/idea-analyses/{jobId}/naver-results`). 원값(ratio, 검색 수)은 고치지 않고 그대로 받는다.
+  형식만 검사하고 1차 결과(요소·합성어 후보)와 맞는지는 보지 않는다(백엔드 결과를 믿는다, 2026-11-04 결정).
+- `TrendRequest`: 위 본문에 그래프 상태의 한 줄 소개·카테고리를 붙인 트렌드 해석 입력.
 - `elements` 그룹은 정확히 1개(식품 분야 한 요청). 재료·형태·상품 종류가 모두 이 그룹 안에 있다.
 - `compound` 그룹은 상품 종류마다 0~1개(세부 카테고리에서 확인한 "재료·형태 + 상품 종류" 합성어). 성별·연령은 받지 않는다.
 """
@@ -165,24 +168,17 @@ class SearchVolume(CamelModel):
     monthly_mobile: MonthlyCount | None = Field(default=None, alias="monthlyMobile")
 
 
-class TrendRequest(CamelModel):
-    one_liner: str = Field(alias="oneLiner", max_length=ONE_LINER_MAX_LENGTH)
-    category: Category
+class NaverResults(CamelModel):
+    """백엔드가 보내는 네이버 조회 결과. 한 요청 안의 형식(그룹 수·이름 겹침·합성어 term)만 검사한다."""
+
     period: Period
     groups: list[TrendGroup] = Field(min_length=1, max_length=MAX_GROUPS)
     search_volume: list[SearchVolume] = Field(
         default=[], alias="searchVolume", max_length=MAX_SEARCH_VOLUMES
     )
 
-    @field_validator("one_liner")
-    @classmethod
-    def one_liner_not_blank(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("한 줄 소개가 비어 있습니다.")
-        return value
-
     @model_validator(mode="after")
-    def check_groups(self) -> "TrendRequest":
+    def check_groups(self) -> "NaverResults":
         elements = [g for g in self.groups if isinstance(g, ElementsGroup)]
         if len(elements) != 1:
             raise ValueError("elements 그룹은 정확히 1개여야 합니다.")
@@ -207,3 +203,17 @@ class TrendRequest(CamelModel):
         if len(volume_keys) != len(set(volume_keys)):
             raise ValueError("같은 kind·term의 searchVolume이 둘 이상 있습니다.")
         return self
+
+
+class TrendRequest(NaverResults):
+    """트렌드 해석 입력. 한 줄 소개·카테고리는 1차 분석 그래프 상태에서 붙인다(백엔드가 다시 보내지 않는다)."""
+
+    one_liner: str = Field(alias="oneLiner", max_length=ONE_LINER_MAX_LENGTH)
+    category: Category
+
+    @field_validator("one_liner")
+    @classmethod
+    def one_liner_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("한 줄 소개가 비어 있습니다.")
+        return value

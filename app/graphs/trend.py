@@ -1,5 +1,8 @@
 """트렌드 해석 그래프(AI 작업 2, ROC-88). 서버 계산 → 사실 목록·유의할 점 코드 → 해석 문장(LLM, 검사·재시도) → 결과 조립 순서로 실행한다.
 
+1차 분석 그래프(app/graphs/idea_analysis.py)의 서브그래프(trend_analysis 노드)로 붙는다. 입력은 `request`
+(TrendRequest 또는 그 JSON)이고 출력은 `trend` 하나다. 안쪽 칸(attempts 등)은 부모 상태와 섞이지 않는다.
+
 규칙은 1차 분석 흐름 ADR 초안(2026-11-03) 4절을 따른다.
 - 결과 틀은 고정이다. 서버가 cards(facts·trend)·facts·limits와 유의할 점 코드·label을 쓰고, LLM은 verdict·insights·
   strengths·weaknesses·actions 문장만 채운다(구조화 출력).
@@ -54,26 +57,27 @@ LLM_ERRORS = (
 )
 
 
-class TrendOutput(TypedDict):
-    """작업 결과(result). 필드와 순서는 ADR 초안 4절 "결과"를 따른다."""
-
-    cards: list[dict]
-    facts: list[dict]
-    interpretation: dict
-    combinations: list[dict]
-    textSource: str
-    limits: list[str]
-    source: list[str]
-    period: dict
-    attempts: int
+class TrendInput(TypedDict):
+    # 부모 그래프는 체크포인트에 넣기 쉽게 JSON(dict)으로 넘긴다. compute_facts가 TrendRequest로 읽는다.
+    request: TrendRequest | dict
 
 
-class TrendState(TrendOutput, total=False):
-    request: TrendRequest
+class TrendResult(TypedDict):
+    """작업 결과의 `trend`. 안의 필드와 순서는 ADR 초안 4절 "결과"를 따른다.
+
+    cards, facts, interpretation, combinations, textSource, limits, source, period, attempts
+    """
+
+    trend: dict
+
+
+class TrendState(TrendInput, TrendResult, total=False):
     computed: list[Card]  # 서버 계산 결과(항목별)
     analysis: Analysis  # 사실 목록·유의할 점 코드
     # LLM이 쓰는 칸. verdict, insights, strengths, weaknesses, actions
     texts: dict
+    textSource: str
+    attempts: int
 
 
 Node = Callable[[TrendState], Awaitable[dict]]
@@ -104,6 +108,8 @@ def logged(name: str, node: Node) -> Node:
 
 async def compute_facts(state: TrendState) -> dict:
     request = state["request"]
+    if isinstance(request, dict):
+        request = TrendRequest.model_validate(request)
     cards = build_cards(request)
     analysis = analyse(request, cards)
     logger.info(
@@ -113,7 +119,7 @@ async def compute_facts(state: TrendState) -> dict:
         len(analysis.facts),
         ",".join(c.code for c in analysis.cautions),
     )
-    return {"computed": cards, "analysis": analysis}
+    return {"request": request, "computed": cards, "analysis": analysis}
 
 
 def has_ok_element(state: TrendState) -> str:
@@ -193,7 +199,7 @@ def known_names(request: TrendRequest) -> frozenset[str]:
 
 async def assemble(state: TrendState) -> dict:
     request, analysis, texts = state["request"], state["analysis"], state["texts"]
-    return {
+    trend = {
         "cards": [card_result(card) for card in state["computed"]],
         "facts": [fact.public() for fact in analysis.facts],
         "interpretation": {
@@ -217,10 +223,13 @@ async def assemble(state: TrendState) -> dict:
             for v in request.search_volume
             if v.kind == "combination" and (searches := monthly_searches(v)) is not None
         ],
+        "textSource": state["textSource"],
         "limits": list(LIMITS),
         "source": list(SOURCE),
         "period": request.period.model_dump(mode="json", by_alias=True),
+        "attempts": state["attempts"],
     }
+    return {"trend": trend}
 
 
 def card_result(card: Card) -> dict:
@@ -248,7 +257,7 @@ def card_result(card: Card) -> dict:
     }
 
 
-builder = StateGraph(TrendState, output_schema=TrendOutput)
+builder = StateGraph(TrendState, input_schema=TrendInput, output_schema=TrendResult)
 builder.add_node("compute_facts", logged("compute_facts", compute_facts))
 builder.add_node("interpret", logged("interpret", interpret))
 builder.add_node("skip_llm", logged("skip_llm", skip_llm))

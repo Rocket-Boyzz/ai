@@ -1,12 +1,25 @@
-"""AI 비동기 작업(ADR-013). 요청에는 202와 jobId로 바로 응답하고, 그래프는 응답 뒤에 실행한다."""
+"""AI 비동기 작업(ADR-013). 요청에는 202와 jobId로 바로 응답하고, 그래프는 응답 뒤에 실행한다.
+
+멈췄다 이어 가는 작업(1차 분석, 2026-11-04 결정):
+- 그래프가 interrupt로 멈추면 작업은 WAITING이 되고, 멈출 때 낸 값(1차 결과)을 result에 둔다.
+- 백엔드가 이어 갈 값을 보내면 resume_job이 상태를 바로 RUNNING으로 바꾸고(같은 작업을 두 번 이어 가지 못한다)
+  멈춘 곳부터 다시 실행한다.
+- WAITING은 IDEA_WAIT_TTL_SECONDS가 지나면 FAILED(WAIT_EXPIRED)가 된다. 작업 조회·이어 가기·새 작업 접수 때 확인한다.
+- 끝난(COMPLETED·FAILED) 작업의 그래프 상태(체크포인트)는 지운다. 작업 결과는 jobs에 남는다.
+- FAILED 작업에는 다른 작업처럼 error만 둔다. 이어 간 뒤 실패해도 1차 결과(result)는 지운다(백엔드는 WAITING 때 받았다).
+"""
 
 import logging
 import uuid
+from datetime import UTC, datetime, timedelta
 
 from fastapi import BackgroundTasks
+from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.types import Command
 from langsmith import tracing_context
 
+from app import settings
 from app.metrics import track_job
 from app.tracing import run_config, tracing_enabled
 
@@ -16,6 +29,13 @@ logger = logging.getLogger(__name__)
 # ponytail: 재시작하면 사라지고, 워커가 여럿이면 다른 워커의 작업을 못 찾으므로 워커는 하나로 띄운다.
 # 끝난 작업도 지우지 않는다. 메모리가 문제가 되면 오래된 작업부터 지운다.
 jobs: dict[str, dict] = {}
+# 멈췄다 이어 가는 그래프의 상태 보관소. 작업과 같이 프로세스 메모리에만 둔다(thread_id = jobId).
+checkpointer = InMemorySaver()
+
+WAIT_EXPIRED = (
+    "WAIT_EXPIRED",
+    "네이버 조회 결과를 기다리는 시간이 지났습니다. 1차 분석부터 다시 요청해 주세요.",
+)
 
 
 class JobFailed(Exception):
@@ -31,6 +51,10 @@ class JobFailed(Exception):
         self.details = details
 
 
+def thread_config(job_id: str) -> dict:
+    return {"configurable": {"thread_id": job_id}}
+
+
 def start_job(
     background_tasks: BackgroundTasks,
     job_type: str,
@@ -38,6 +62,7 @@ def start_job(
     graph_input: dict,
 ) -> dict:
     """작업을 만들고 그래프 실행을 응답 뒤로 미룬다. 접수 응답 본문을 돌려준다."""
+    expire_waiting()
     trace_id = uuid.uuid4()
     job = {
         "jobId": str(uuid.uuid4()),
@@ -50,15 +75,52 @@ def start_job(
     return {"jobId": job["jobId"], "type": job_type, "status": "CREATED"}
 
 
+def resume_job(
+    background_tasks: BackgroundTasks,
+    job: dict,
+    graph: CompiledStateGraph,
+    value: dict,
+) -> dict:
+    """WAITING 작업을 value로 이어 간다. 부르는 쪽이 WAITING인지 확인하고, 확인과 이 호출 사이에 await를 두지 않는다.
+
+    traceId는 이어 간 실행의 것으로 바꾼다(LangSmith 실행 ID는 실행마다 달라야 한다).
+    """
+    trace_id = uuid.uuid4()
+    job["status"] = "RUNNING"
+    job["traceId"] = str(trace_id)
+    job.pop("expiresAt", None)
+    background_tasks.add_task(run_job, job, graph, Command(resume=value), trace_id)
+    return {"jobId": job["jobId"], "type": job["type"], "status": "RUNNING"}
+
+
 @track_job
 async def run_job(
-    job: dict, graph: CompiledStateGraph, graph_input: dict, trace_id: uuid.UUID
+    job: dict,
+    graph: CompiledStateGraph,
+    graph_input: dict | Command,
+    trace_id: uuid.UUID,
 ) -> None:
     job["status"] = "RUNNING"
+    config = run_config(job, trace_id)
+    # 체크포인터가 있는 그래프(멈췄다 이어 가는 그래프)만 thread_id가 필요하다.
+    if getattr(graph, "checkpointer", None) is not None:
+        config["configurable"] = thread_config(job["jobId"])["configurable"]
     try:
         # 추적은 tracing_enabled()일 때만 켠다. 꺼져 있거나 키가 없으면 LangSmith로 보내지 않는다.
         with tracing_context(enabled=tracing_enabled()):
-            job["result"] = await graph.ainvoke(graph_input, run_config(job, trace_id))
+            output = await graph.ainvoke(graph_input, config)
+        waiting = (
+            output.pop("__interrupt__", None) if isinstance(output, dict) else None
+        )
+        if waiting:
+            job["result"] = waiting[0].value
+            job["status"] = "WAITING"
+            expires = datetime.now(UTC) + timedelta(
+                seconds=settings.IDEA_WAIT_TTL_SECONDS
+            )
+            job["expiresAt"] = expires.isoformat(timespec="seconds")
+            return
+        job["result"] = output
         job["status"] = "COMPLETED"
     except JobFailed as exc:
         logger.warning(
@@ -78,3 +140,29 @@ async def run_job(
             "details": {},
         }
         job["status"] = "FAILED"
+    finally:
+        if job["status"] == "FAILED":
+            job.pop("result", None)
+        if job["status"] != "WAITING":
+            checkpointer.delete_thread(job["jobId"])
+
+
+def expire_if_due(job: dict) -> bool:
+    """기다리는 시간이 지난 WAITING 작업을 FAILED(WAIT_EXPIRED)로 바꾸고 그래프 상태를 지운다. 바꿨으면 True."""
+    if job["status"] != "WAITING":
+        return False
+    if datetime.now(UTC) < datetime.fromisoformat(job["expiresAt"]):
+        return False
+    code, message = WAIT_EXPIRED
+    job["status"] = "FAILED"
+    job["error"] = {"code": code, "message": message, "details": {}}
+    job.pop("expiresAt", None)
+    job.pop("result", None)
+    checkpointer.delete_thread(job["jobId"])
+    logger.warning("작업 대기 시간 지남 jobId=%s", job["jobId"])
+    return True
+
+
+def expire_waiting() -> None:
+    for job in list(jobs.values()):
+        expire_if_due(job)

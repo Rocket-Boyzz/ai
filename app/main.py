@@ -5,22 +5,30 @@ from typing import Literal
 from fastapi import BackgroundTasks, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from starlette.exceptions import HTTPException
 
 from app.graphs.idea_analysis import idea_analysis_graph
 from app.graphs.insight import insight_graph
 from app.graphs.ping import ping_graph
-from app.graphs.trend import trend_graph
-from app.jobs import jobs, start_job
+from app.jobs import expire_if_due, jobs, resume_job, start_job, thread_config
 from app.metrics import metrics_response, record_http_metrics
-from app.trends.schemas import TrendRequest
+from app.trends.schemas import NaverResults, TrendRequest
 
 app = FastAPI(title="내일의 장 AI 서버")
 app.middleware("http")(record_http_metrics)
 
 INVALID_INPUT = ("INVALID_INPUT", "입력 값을 확인해 주세요.")
 INVALID_RANGE = ("INVALID_RANGE", "조회 시작일이 종료일보다 늦습니다.")
+JOB_NOT_FOUND = ("JOB_NOT_FOUND", "작업이 없거나 보관 기간이 지났습니다.")
+JOB_NOT_WAITING = (
+    "JOB_NOT_WAITING",
+    "네이버 조회 결과를 받을 수 있는 상태가 아닙니다. 이미 받았거나 작업이 끝났습니다.",
+)
+JOB_EXPIRED = (
+    "JOB_EXPIRED",
+    "네이버 조회 결과를 기다리는 시간이 지났습니다. 1차 분석부터 다시 요청해 주세요.",
+)
 ONE_LINER_REQUIRED = ("ONE_LINER_REQUIRED", "한 줄 소개를 입력해 주세요.")
 # 한 줄 소개 길이 상한(글자 수). 넘으면 INVALID_INPUT이다.
 ONE_LINER_MAX_LENGTH = 200
@@ -149,15 +157,47 @@ async def create_insight(
     return start_job(background_tasks, "insight", insight_graph, graph_input)
 
 
-@app.post("/ai/v1/trend-interpretations", status_code=202, response_model=None)
-async def create_trend_interpretation(
-    body: TrendRequest, request: Request, background_tasks: BackgroundTasks
+@app.post(
+    "/ai/v1/idea-analyses/{job_id}/naver-results", status_code=202, response_model=None
+)
+async def submit_naver_results(
+    job_id: str,
+    body: NaverResults,
+    request: Request,
+    background_tasks: BackgroundTasks,
 ) -> dict | JSONResponse:
-    """AI 작업 2: 백엔드가 조회한 네이버 값으로 서버 계산과 해석 문장을 만든다(ROC-88)."""
+    """AI 작업 2(ROC-88): 멈춰 있는(WAITING) 1차 분석에 백엔드가 조회한 네이버 값을 넣고 트렌드 해석을 이어 간다.
+
+    본문은 형식만 검사한다. 1차 결과(요소·합성어 후보)와 맞는지는 보지 않는다(백엔드 결과를 믿는다, 2026-11-04 결정).
+    한 줄 소개·카테고리는 그래프 상태에서 붙인다.
+    """
+    job = jobs.get(job_id)
+    if job is None or job["type"] != "idea_analysis":
+        return error_response(request, 404, *JOB_NOT_FOUND)
     if body.period.start_date > body.period.end_date:
         return error_response(request, 400, *INVALID_RANGE)
-    return start_job(
-        background_tasks, "trend_interpretation", trend_graph, {"request": body}
+    state = (await idea_analysis_graph.aget_state(thread_config(job_id))).values
+    # 아래부터 resume_job까지는 await가 없다. 같은 작업에 두 요청이 와도 한쪽만 RUNNING으로 바꾼다.
+    if expire_if_due(job):
+        return error_response(request, 409, *JOB_EXPIRED)
+    if job["status"] != "WAITING" or not state:
+        return error_response(request, 409, *JOB_NOT_WAITING, {"status": job["status"]})
+    try:
+        trend_request = TrendRequest.model_validate(
+            {
+                **body.model_dump(mode="json", by_alias=True),
+                "oneLiner": state["one_liner"],
+                "category": {"path": state["category"]["path"]},
+            }
+        )
+    except ValidationError:
+        # 1차 분석 접수 때 같은 규칙으로 검사했으므로 정상이면 오지 않는다.
+        return error_response(request, 400, *INVALID_INPUT)
+    return resume_job(
+        background_tasks,
+        job,
+        idea_analysis_graph,
+        trend_request.model_dump(mode="json", by_alias=True),
     )
 
 
@@ -165,7 +205,6 @@ async def create_trend_interpretation(
 async def get_job(job_id: str, request: Request) -> dict | JSONResponse:
     job = jobs.get(job_id)
     if job is None:
-        return error_response(
-            request, 404, "JOB_NOT_FOUND", "작업이 없거나 보관 기간이 지났습니다."
-        )
+        return error_response(request, 404, *JOB_NOT_FOUND)
+    expire_if_due(job)
     return job

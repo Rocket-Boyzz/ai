@@ -1,6 +1,6 @@
 # 트렌드 해석 요청 사례
 
-ROC-88. `POST /ai/v1/trend-interpretations`(AI 작업 2) 요청 본문을 사례별로 모아 둔 테스트 데이터다.
+ROC-88. 트렌드 해석(AI 작업 2) 입력을 사례별로 모아 둔 테스트 데이터다. `oneLiner`·`category`를 뺀 나머지가 `POST /ai/v1/idea-analyses/{jobId}/naver-results` 본문이다(`tests/trend_helpers.py`의 `naver_part()`). 한 줄 소개·카테고리는 1차 분석 접수(`phase_one_body()`)에 쓴다.
 형식은 1차 분석 흐름 ADR 초안(2026-11-03, 11-04 고침) 4절 "요청"을 따른다. 백엔드가 3절 네이버 조회 결과로 만드는 모양이다.
 
 - `groups`: `elements` 그룹 1개(식품 분야 한 요청, 재료·형태·상품 종류) + `compound` 그룹(상품 종류마다 0~1개, 세부 카테고리에서 확인한 합성어)

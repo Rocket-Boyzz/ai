@@ -1,4 +1,5 @@
-"""ROC-88: POST /ai/v1/trend-interpretations(AI 작업 2).
+"""ROC-88: 트렌드 해석(AI 작업 2). 1차 분석 작업이 WAITING일 때 POST /ai/v1/idea-analyses/{jobId}/naver-results로
+네이버 조회 결과를 받아 멈춘 그래프를 이어 간다.
 
 서버 계산 → 사실 목록·유의할 점 코드 → 해석 문장(LLM, 고정 틀·구조화 출력) → 검사·재시도 → 결과 조립.
 결과 틀은 ADR 초안(2026-11-03) 4절 "결과"를 따른다.
@@ -13,15 +14,33 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import settings
+from app.agents import elements as elements_module
 from app.agents import trend as trend_agent
 from app.agents.trend import SYSTEM_PROMPT, USER_PROMPT
+from app.classification import category as category_module
 from app.main import app
 from app.trends.sentences import LIMITS
-from tests.trend_helpers import fixture
+from tests.trend_helpers import (
+    PhaseOneDecisions,
+    fixture,
+    naver_part,
+    phase_one_body,
+)
 from tests.trend_reply import REPLY, reply, reply_json
 
 client = TestClient(app)
 REALISTIC = fixture("realistic")
+
+
+@pytest.fixture(autouse=True)
+def phase_one(monkeypatch) -> None:
+    """1차 분석(분류·요소 분해)은 가짜로 돌린다. 요소 LLM은 빈 목록을 내 한 줄 소개 낱말로 대신한다."""
+    monkeypatch.setattr(category_module, "default_client", PhaseOneDecisions)
+
+    async def no_elements(model: str, system_prompt: str, user_prompt: str):
+        return json.dumps({"elements": []})
+
+    monkeypatch.setattr(elements_module, "complete_json", no_elements)
 
 
 @pytest.fixture
@@ -57,10 +76,29 @@ def llm(monkeypatch) -> SimpleNamespace:
     return fake
 
 
-def run(body: dict) -> dict:
-    accepted = client.post("/ai/v1/trend-interpretations", json=body)
+def waiting_job(body: dict) -> str:
+    """사례의 한 줄 소개로 1차 분석을 접수하고 WAITING이 된 작업 ID를 돌려준다."""
+    accepted = client.post("/ai/v1/idea-analyses", json=phase_one_body(body))
     assert accepted.status_code == 202
-    return client.get(f"/ai/v1/jobs/{accepted.json()['jobId']}").json()
+    job_id = accepted.json()["jobId"]
+    assert client.get(f"/ai/v1/jobs/{job_id}").json()["status"] == "WAITING"
+    return job_id
+
+
+def submit(job_id: str, body: dict):
+    return client.post(
+        f"/ai/v1/idea-analyses/{job_id}/naver-results", json=naver_part(body)
+    )
+
+
+def run(body: dict) -> dict:
+    """1차 분석 → 네이버 조회 결과 보내기 → 끝난 작업. result는 트렌드 해석 부분(result.trend)만 돌려준다."""
+    job_id = waiting_job(body)
+    assert submit(job_id, body).status_code == 202
+    job = client.get(f"/ai/v1/jobs/{job_id}").json()
+    if "trend" in job.get("result", {}):
+        job = {**job, "result": job["result"]["trend"]}
+    return job
 
 
 def facts_in_prompt(user: str) -> dict[str, str]:
@@ -68,16 +106,22 @@ def facts_in_prompt(user: str) -> dict[str, str]:
     return {line.split(" ", 1)[0]: line for line in block.strip().splitlines()}
 
 
-def test_request_is_accepted_with_job(llm) -> None:
-    accepted = client.post("/ai/v1/trend-interpretations", json=REALISTIC)
-    body = accepted.json()
+def test_naver_results_resume_the_waiting_job(llm) -> None:
+    job_id = waiting_job(REALISTIC)
+
+    accepted = submit(job_id, REALISTIC)
 
     assert accepted.status_code == 202
-    assert body == {
-        "jobId": body["jobId"],
-        "type": "trend_interpretation",
-        "status": "CREATED",
+    assert accepted.json() == {
+        "jobId": job_id,
+        "type": "idea_analysis",
+        "status": "RUNNING",
     }
+    job = client.get(f"/ai/v1/jobs/{job_id}").json()
+    assert job["status"] == "COMPLETED"
+    # 1차 결과는 그대로 두고 트렌드 해석을 trend에 더한다.
+    assert {"category", "elements", "keywords", "trend"} <= set(job["result"])
+    assert "expiresAt" not in job
 
 
 def test_valid_reply_completes_with_the_new_result_shape(llm) -> None:
@@ -617,7 +661,7 @@ def test_reversed_period_returns_invalid_range(llm) -> None:
         body["period"]["startDate"],
     )
 
-    response = client.post("/ai/v1/trend-interpretations", json=body)
+    response = submit(waiting_job(body), body)
 
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "INVALID_RANGE"
@@ -645,10 +689,6 @@ def string_ratio(body):
     body["groups"][0]["items"][0]["weekly"][0]["ratio"] = "73.2"
 
 
-def blank_one_liner(body):
-    body["oneLiner"] = " "
-
-
 def missing_groups(body):
     body["groups"] = []
 
@@ -661,20 +701,22 @@ def missing_groups(body):
         compound_term_unknown,
         compound_with_age,
         string_ratio,
-        blank_one_liner,
         missing_groups,
     ],
     ids=lambda f: f.__name__,
 )
 def test_invalid_body_returns_invalid_input(llm, change) -> None:
     body = fixture("realistic")
+    job_id = waiting_job(body)
     change(body)
 
-    response = client.post("/ai/v1/trend-interpretations", json=body)
+    response = submit(job_id, body)
 
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "INVALID_INPUT"
     assert llm.calls == []
+    # 형식이 틀린 본문은 작업을 쓰지 않는다. 고쳐서 다시 보낼 수 있다.
+    assert client.get(f"/ai/v1/jobs/{job_id}").json()["status"] == "WAITING"
 
 
 def test_prompt_files_set_policy_without_concrete_examples() -> None:
