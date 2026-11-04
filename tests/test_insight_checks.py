@@ -30,11 +30,11 @@ def agent_input(small=(), candidates=()) -> dict:
         metrics[f"{name} 고유 조회자 수"] = 25 if name in small else 60
         metrics[f"{name} 가상 구매 전환율(%)"] = 20
     return {
-        "소표본 기준": "고유 조회자 30명 미만",
-        "지표": metrics,
-        "소표본 고객군": list(small),
-        "핵심 타깃 후보": list(candidates),
-        "서버 판정": {},
+        "smallSampleRule": "고유 조회자 30명 미만",
+        "metrics": metrics,
+        "smallSampleGroups": list(small),
+        "keyTargetGroups": list(candidates),
+        "judgements": [],
     }
 
 

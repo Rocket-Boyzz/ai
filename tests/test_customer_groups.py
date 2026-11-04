@@ -1,13 +1,11 @@
 """ROC-95: 문장에서 고객군 찾기(find_groups)와 입력에서 고객군 목록 읽기."""
 
-import copy
 import unicodedata
 
 import pytest
 
 from app.tools.customer_groups import find_groups, known_groups
-from app.tools.metrics import to_agent_input, to_key_target_candidates
-from app.tools.sample_metrics import SAMPLE_METRICS
+from tests.insight_inputs import sample_input
 
 BOTH = "연령대·성별 30대·여"
 AGE = "연령대 30대"
@@ -77,7 +75,7 @@ def test_sentence_is_nfc_normalized() -> None:
 
 
 def test_known_groups_come_from_metric_names_and_lists() -> None:
-    groups = known_groups(to_agent_input(SAMPLE_METRICS))
+    groups = known_groups(sample_input())
     assert "연령대 20대" in groups
     assert "성별 여" in groups
     assert "연령대·성별 20대·여" in groups
@@ -85,19 +83,23 @@ def test_known_groups_come_from_metric_names_and_lists() -> None:
     assert not any(g.startswith(("2026", "같은 카테고리")) for g in groups)
 
 
-def test_key_target_candidates_get_prefix_from_segment_dimension() -> None:
-    raw = copy.deepcopy(SAMPLE_METRICS)
-    raw["keyTargetGroups"] = ["20대", "여", "20대·여", "없는그룹"]
-    assert to_key_target_candidates(raw) == [
-        "연령대 20대",
-        "성별 여",
-        "연령대·성별 20대·여",
-    ]
-    assert to_agent_input(raw)["핵심 타깃 후보"] == to_key_target_candidates(raw)
+def test_known_groups_include_small_sample_and_key_target_lists() -> None:
+    inp = {
+        "metrics": {},
+        "smallSampleGroups": ["성별 남"],
+        "keyTargetGroups": ["연령대 20대"],
+    }
+    assert known_groups(inp) == ["성별 남", "연령대 20대"]
 
 
-def test_sample_metrics_have_no_key_target_candidates() -> None:
-    assert to_agent_input(SAMPLE_METRICS)["핵심 타깃 후보"] == []
+def test_groups_without_viewer_metric_are_not_known_from_metrics() -> None:
+    # 조회자 0명 칸은 전환율 키가 없고, 고유 조회자 수(0)는 있다.
+    inp = {"metrics": {"연령대 10대 고유 조회자 수": 0}}
+    assert known_groups(inp) == ["연령대 10대"]
+
+
+def test_missing_lists_are_empty() -> None:
+    assert known_groups({}) == []
 
 
 # --- 입력에 없는 고객군, 오탐, 표기 변형 ---
@@ -131,24 +133,6 @@ def test_brackets_between_age_and_gender_are_attached(sentence) -> None:
 def test_spaced_age_token_is_a_known_limit() -> None:
     # "30 대 여성"처럼 숫자와 대 사이가 떨어진 표기는 못 찾는다(문서에 적은 한계).
     assert find_groups("30 대 여성", ALL) == [FEMALE]
-
-
-def test_missing_key_target_label_logs_warning(caplog) -> None:
-    raw = copy.deepcopy(SAMPLE_METRICS)
-    raw["keyTargetGroups"] = ["20대", "없는그룹", "또없음"]
-    with caplog.at_level("WARNING", logger="app.tools.metrics"):
-        assert to_key_target_candidates(raw) == ["연령대 20대"]
-    assert len(caplog.records) == 1
-    message = caplog.records[0].getMessage()
-    assert "2" in message and "없는그룹" in message and "또없음" in message
-
-
-def test_no_warning_when_all_labels_found(caplog) -> None:
-    raw = copy.deepcopy(SAMPLE_METRICS)
-    raw["keyTargetGroups"] = ["20대"]
-    with caplog.at_level("WARNING", logger="app.tools.metrics"):
-        to_key_target_candidates(raw)
-    assert not caplog.records
 
 
 OPEN_ALL = ALL + ["연령대·성별 50대+·여"]
