@@ -47,11 +47,29 @@ NUMBER = re.compile(r"(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?: ?(%|명|건|회|원|�
 UNITS = {"%": "%", "명": "명", "건": "건", "회": "건", "원": "원", "배": "배"}
 
 
+# 숫자 앞에 붙으면 부호로 보는 글자: -, +, 마이너스 기호(U+2212), 전각 -·+. en dash(–)는 범위 표기라 부호가 아니다.
+SIGNS = "-+−－＋"
+# 부호 앞에 이 글자가 있으면 부호가 아니라 범위 표기다(5-10%, 5%-10%, 5명-10건).
+RANGE_BEFORE = "%명건회원배"
+# 구의 끝. 방향 말은 같은 구 안에서만 찾는다.
+CLAUSE_END = ".!?,;" + chr(10)
+# 방향 말(NFC 정규화 후 찾는다). '위'·'아래'는 '위치'·'위험' 오탐 때문에 넣지 않는다. '비싸'의 '싸'는 낮음이 아니다.
+LOW_WORDS = re.compile(r"낮|저렴|(?<!비)[싸싼]|밑돌")
+HIGH_WORDS = re.compile(r"높|비[싸싼쌉쌌쌀]|웃돌")
+# 값의 부호가 방향을 뜻하는 지표는 이름에 '차이'가 들어간 지표다(카테고리 중앙값 대비 가격 차이(%)).
+DIRECTION_METRIC_WORD = "차이"
+
+
 @dataclass(frozen=True)
 class Number:
     value: Decimal
     unit: str | None  # %, 명, 건, 원, 배. 단위가 없으면 None
     text: str  # 문장에 쓰인 그대로(실패 사유에 씀)
+    start: int = 0  # prepare()한 문장 안의 위치
+    end: int = 0
+    sign: str | None = (
+        None  # 숫자 바로 앞에 붙은 부호(공백 0~1칸 건너뜀). 범위 표기의 하이픈은 None
+    )
 
 
 @dataclass
@@ -112,12 +130,85 @@ def check_numbers(insight: Insight, agent_input: dict) -> list[str]:
 
     allowed = allowed_numbers(agent_input)
     any_unit = set().union(*allowed.values())
+    directional = direction_metrics(metrics)
+    others = allowed_numbers(agent_input, skip_direction=True)
     for name, sentence in sentences(insight):
-        for number in extract_numbers(sentence):
+        text = prepare(sentence)
+        numbers = extract_numbers(sentence)
+        for index, number in enumerate(numbers):
             candidates = allowed.get(number.unit, set()) if number.unit else any_unit
             if number.value not in candidates:
                 reasons.append(f"numbers: {name}에 집계에 없는 수치 '{number.text}'")
+            if number.sign:
+                reasons.append(
+                    f"numbers: {name}에 부호를 붙인 수치 '{number.sign}{number.text}'"
+                )
+                continue
+            reasons += check_direction(name, text, numbers, index, directional, others)
     return reasons
+
+
+def direction_metrics(metrics: dict) -> dict[tuple[Decimal, str | None], dict]:
+    """방향 지표(이름에 '차이'가 있고 값이 0이 아닌 것)를 (|값|, 단위) → {지표 이름: 값}으로 모은다."""
+    found: dict[tuple[Decimal, str | None], dict] = {}
+    for name, value in metrics.items():
+        if DIRECTION_METRIC_WORD in name and to_decimal(value) != 0:
+            key = (abs(to_decimal(value)), metric_unit(name))
+            found.setdefault(key, {})[name] = value
+    return found
+
+
+def check_direction(
+    name: str,
+    text: str,
+    numbers: list[Number],
+    index: int,
+    directional: dict[tuple[Decimal, str | None], dict],
+    others: dict[str | None, set[Decimal]],
+) -> list[str]:
+    """방향 지표의 |값|·단위와 같은 수치는 '낮다·높다' 방향이 값의 부호와 맞아야 한다.
+
+    한계(건너뛰는 경우): 단위가 없는 수치, 방향 아닌 같은 단위 허용 값에도 있는 값, 방향이 다른 방향 지표 둘에 같은 |값|이 있는 값.
+    """
+    number = numbers[index]
+    metrics = directional.get((number.value, number.unit)) if number.unit else None
+    if not metrics or number.value in others.get(number.unit, set()):
+        return []
+    expected = {"낮" if to_decimal(v) < 0 else "높" for v in metrics.values()}
+    if len(expected) != 1:
+        return []
+    (expected_word,) = expected
+    metric, value = next(iter(metrics.items()))
+    previous_end = numbers[index - 1].end if index else 0
+    next_start = numbers[index + 1].start if index + 1 < len(numbers) else len(text)
+    after = clause(text[number.end : next_start], first=True)
+    before = clause(text[previous_end : number.start], first=False)
+    found = direction_of(after) or direction_of(before)
+    if found is None:
+        return [f"numbers: {name}의 '{number.text}'는 방향 없이 쓴 차이 수치"]
+    if found != expected_word:
+        return [
+            f"numbers: {name}의 '{number.text}'는 '{metric}'({value})라 '{expected_word}다' 쪽으로 써야 함"
+        ]
+    return []
+
+
+def clause(text: str, first: bool) -> str:
+    """숫자 뒤쪽(first=True)은 구 끝 전까지, 앞쪽은 마지막 구 끝 뒤부터를 돌려준다."""
+    ends = [i for i, ch in enumerate(text) if ch in CLAUSE_END]
+    if first:
+        return text[: ends[0]] if ends else text
+    return text[ends[-1] + 1 :] if ends else text
+
+
+def direction_of(text: str) -> str | None:
+    """구 안에서 먼저 나온 방향 말로 '낮'·'높'을 정한다. 방향 말이 없으면 None."""
+    low, high = LOW_WORDS.search(text), HIGH_WORDS.search(text)
+    if low and high:
+        return "낮" if low.start() < high.start() else "높"
+    if low:
+        return "낮"
+    return "높" if high else None
 
 
 def check_banned_phrases(insight: Insight, agent_input: dict) -> list[str]:
@@ -184,26 +275,57 @@ def sentences(insight: Insight) -> list[tuple[str, str]]:
     return items
 
 
-def extract_numbers(text: str) -> list[Number]:
-    """문장에서 수치를 뽑는다. ISO 날짜와 연령대 표기는 뺀다. 한글 수사(두 배)는 수치로 보지 않는다."""
+def prepare(text: str) -> str:
+    """NFC로 정규화하고 ISO 날짜·연령대 표기를 같은 길이의 공백으로 가린다(수치 위치가 바뀌지 않게)."""
     text = unicodedata.normalize("NFC", text)
-    text = AGE_GROUP.sub(" ", ISO_DATE.sub(" ", text))
+
+    def mask(match: re.Match) -> str:
+        return " " * len(match.group())
+
+    return AGE_GROUP.sub(mask, ISO_DATE.sub(mask, text))
+
+
+def extract_numbers(text: str) -> list[Number]:
+    """문장에서 수치를 뽑는다. ISO 날짜와 연령대 표기는 뺀다. 한글 수사(두 배)는 수치로 보지 않는다.
+
+    숫자 바로 앞(공백 0~1칸)의 부호는 sign에 담는다. 부호 앞이 숫자·단위면 범위 표기라 부호가 아니다(5-10%).
+    값은 부호와 상관없이 절댓값이다. 허용 값을 뽑을 때는 sign을 보지 않는다.
+    """
+    text = prepare(text)
     return [
         Number(
             value=Decimal(integer.replace(",", "") + (fraction or "")),
             unit=UNITS[unit] if unit else None,
             text=match.group(0),
+            start=match.start(),
+            end=match.end(),
+            sign=sign_before(text, match.start()),
         )
         for match in NUMBER.finditer(text)
         for integer, fraction, unit in [match.groups()]
     ]
 
 
-def allowed_numbers(agent_input: dict) -> dict[str | None, set[Decimal]]:
+def sign_before(text: str, start: int) -> str | None:
+    pos = start - 1
+    if pos >= 0 and text[pos] == " ":
+        pos -= 1
+    if pos < 0 or text[pos] not in SIGNS:
+        return None
+    before = text[:pos].rstrip()
+    if before and (before[-1].isdigit() or before[-1] in RANGE_BEFORE):
+        return None
+    return text[pos]
+
+
+def allowed_numbers(
+    agent_input: dict, skip_direction: bool = False
+) -> dict[str | None, set[Decimal]]:
     """문장에 쓸 수 있는 수치를 단위별로 모은다: metrics 값, judgements[].basis의 수치, smallSampleRule의 수치.
 
     문장 수치는 부호를 떼고 뽑으므로(ADR 결정 2-3) metrics 값도 절댓값으로 담는다(-5 → 5).
-    한계: 부호(높다·낮다 방향)는 보지 않는다. 가격 차이가 -5%일 때 '5% 높습니다'도 통과한다.
+    부호(높다·낮다 방향)는 여기서 보지 않는다. 방향은 check_direction이 방향 지표(이름에 '차이')에 대해서만 본다.
+    skip_direction=True면 방향 지표를 빼고 모은다(방향 아닌 다른 허용 값에도 같은 값이 있는지 볼 때).
     """
     allowed: dict[str | None, set[Decimal]] = {}
 
@@ -211,6 +333,8 @@ def allowed_numbers(agent_input: dict) -> dict[str | None, set[Decimal]]:
         allowed.setdefault(unit, set()).add(value)
 
     for name, value in agent_input.get(METRICS_KEY, {}).items():
+        if skip_direction and DIRECTION_METRIC_WORD in name:
+            continue
         add(abs(to_decimal(value)), metric_unit(name))
     texts = [card.get("basis", "") for card in agent_input.get("judgements", [])]
     texts.append(agent_input.get("smallSampleRule", ""))

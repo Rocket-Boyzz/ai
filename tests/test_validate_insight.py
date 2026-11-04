@@ -267,31 +267,146 @@ def test_every_spec_metric_name_gets_a_unit() -> None:
     assert [n for n in names if metric_unit(n) is None] == []
 
 
-def negative_check(summary: str, evidence_value: int) -> dict[str, str]:
-    agent_input = {"metrics": {"카테고리 중앙값 대비 가격 차이(%)": -5}}
+PRICE_DIFF = "카테고리 중앙값 대비 가격 차이(%)"
+
+
+def numbers_reasons(summary: str, metrics: dict) -> list[str]:
+    """summary 한 문장만 바꿔 numbers 사유 목록을 돌려준다. evidence는 첫 지표를 그대로 인용한다."""
+    name, value = next(iter(metrics.items()))
     reply = {
         "conclusion": "결론",
         "summary": summary,
-        "evidence": [
-            {"metric": "카테고리 중앙값 대비 가격 차이(%)", "value": evidence_value}
-        ],
+        "evidence": [{"metric": name, "value": value}],
         "target": "타깃",
         "improve": "개선",
         "limit": "한계",
         "risk": "위험",
         "next": ["다음"],
     }
-    return validate_insight(json.dumps(reply, ensure_ascii=False), agent_input).checks
+    result = validate_insight(
+        json.dumps(reply, ensure_ascii=False), {"metrics": metrics}
+    )
+    return [r for r in result.reasons if r.startswith("numbers:")]
+
+
+DIFF_MINUS_5 = {PRICE_DIFF: -5}
 
 
 @pytest.mark.parametrize(
-    "summary", ["카테고리 중앙값보다 5% 낮습니다.", "차이는 -5%입니다."]
+    "summary",
+    [
+        "카테고리 중앙값보다 5% 낮습니다.",
+        "카테고리 중앙값보다 5% 저렴합니다.",
+        "중앙값보다 낮은 5% 차이입니다.",
+        "5% 싸게 책정되어 있습니다.",
+    ],
 )
-def test_negative_metric_can_be_cited_without_sign(summary) -> None:
-    # 문장 수치는 부호를 떼고 뽑으므로 허용 값도 절댓값이다. 높다·낮다 방향은 보지 않는다(한계).
-    assert negative_check(summary, -5)["numbers"] == "pass"
+def test_negative_metric_is_cited_by_size_and_low_direction(summary) -> None:
+    assert numbers_reasons(summary, DIFF_MINUS_5) == []
+
+
+@pytest.mark.parametrize("sign", ["-", "−", "－", "+", "＋", " -", "- "])
+def test_sign_before_number_fails(sign) -> None:
+    reasons = numbers_reasons(f"차이는{sign}5%입니다.", DIFF_MINUS_5)
+    assert any("부호를 붙인 수치" in r for r in reasons), reasons
+
+
+def test_sign_reason_text() -> None:
+    reasons = numbers_reasons("차이는 -5% 낮습니다.", DIFF_MINUS_5)
+    assert reasons == ["numbers: summary에 부호를 붙인 수치 '-5%'"]
+
+
+@pytest.mark.parametrize(
+    "summary",
+    [
+        "카테고리 중앙값보다 5% 높습니다.",
+        "카테고리 중앙값보다 5% 비쌉니다.",
+        "카테고리 중앙값보다 5% 비싸게 책정되어 있습니다.",
+    ],
+)
+def test_wrong_direction_fails(summary) -> None:
+    assert numbers_reasons(summary, DIFF_MINUS_5) == [
+        f"numbers: summary의 '5%'는 '{PRICE_DIFF}'(-5)라 '낮다' 쪽으로 써야 함"
+    ]
+
+
+def test_no_direction_word_fails() -> None:
+    assert numbers_reasons("가격 차이는 5%입니다.", DIFF_MINUS_5) == [
+        "numbers: summary의 '5%'는 방향 없이 쓴 차이 수치"
+    ]
+
+
+def test_expensive_word_is_not_read_as_low() -> None:
+    # '비싸'의 '싸'가 낮음으로 잡히지 않는다. 양수 지표에서 '비쌉니다'·'비싸다'는 높음이다.
+    assert numbers_reasons("11.8% 비싸게 책정됐습니다.", {PRICE_DIFF: 11.8}) == []
+
+
+def test_positive_metric_direction() -> None:
+    metrics = {PRICE_DIFF: 11.8}
+    assert numbers_reasons("카테고리 중앙값보다 11.8% 높습니다.", metrics) == []
+    assert len(numbers_reasons("카테고리 중앙값보다 11.8% 낮습니다.", metrics)) == 1
+
+
+def test_zero_difference_has_no_direction() -> None:
+    assert numbers_reasons("가격 차이는 0%입니다.", {PRICE_DIFF: 0}) == []
+
+
+def test_range_hyphen_is_not_a_sign() -> None:
+    metrics = {"고유 조회자 수": 5, "조회 수": 10, "가상 구매 전환율(%)": 10}
+    for text in ("5-10%", "5 – 10%", "5%-10%", "5명-10건", "1,863원-1,900원"):
+        reasons = numbers_reasons(f"범위 {text}입니다.", metrics)
+        assert not any("부호" in r for r in reasons), (text, reasons)
+
+
+def test_direction_is_skipped_when_same_value_is_in_another_metric() -> None:
+    # 같은 단위의 다른 허용 값에도 5가 있으면 어느 지표인지 모르므로 방향을 보지 않는다(한계).
+    metrics = {PRICE_DIFF: -5, "가상 구매 전환율(%)": 5}
+    assert numbers_reasons("전환율은 5%입니다.", metrics) == []
+    assert numbers_reasons("5% 높습니다.", metrics) == []
+
+
+def test_direction_is_skipped_for_other_unit_values() -> None:
+    # 단위가 다르면 다른 값이다. 5명은 방향 지표(%)와 상관없다.
+    assert numbers_reasons("5명입니다.", {PRICE_DIFF: -5, "고유 조회자 수": 5}) == []
+
+
+def test_direction_is_skipped_when_two_difference_metrics_disagree() -> None:
+    metrics = {PRICE_DIFF: -5, "기준 가격 차이(%)": 5}
+    assert numbers_reasons("5% 높습니다.", metrics) == []
+    assert numbers_reasons("5% 낮습니다.", metrics) == []
+
+
+def test_first_direction_word_in_range_decides() -> None:
+    assert numbers_reasons("5% 낮지만 높습니다.", DIFF_MINUS_5) == []
+    assert len(numbers_reasons("5% 높지만 낮습니다.", DIFF_MINUS_5)) == 1
+
+
+def test_direction_word_of_other_clause_is_not_used() -> None:
+    # 쉼표 뒤의 말은 다른 구다. 이 구에는 방향 말이 없어 실패한다.
+    assert len(numbers_reasons("차이는 5%입니다, 높습니다.", DIFF_MINUS_5)) == 1
+
+
+def test_direction_words_stop_at_next_number() -> None:
+    metrics = {PRICE_DIFF: -5, "고유 조회자 수": 100}
+    assert numbers_reasons("5%이고 100명이 높습니다.", metrics) != []
 
 
 def test_negative_evidence_value_keeps_sign() -> None:
-    assert negative_check("요약", -5)["numbers"] == "pass"
-    assert negative_check("요약", 5)["numbers"] == "fail"
+
+    def reply(value: int) -> str:
+        return json.dumps(
+            {
+                "conclusion": "결론",
+                "summary": "요약",
+                "evidence": [{"metric": PRICE_DIFF, "value": value}],
+                "target": "타깃",
+                "improve": "개선",
+                "limit": "한계",
+                "risk": "위험",
+                "next": ["다음"],
+            }
+        )
+
+    inp = {"metrics": DIFF_MINUS_5}
+    assert validate_insight(reply(-5), inp).checks["numbers"] == "pass"
+    assert validate_insight(reply(5), inp).checks["numbers"] == "fail"
