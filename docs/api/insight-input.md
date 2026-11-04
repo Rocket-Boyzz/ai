@@ -3,9 +3,9 @@
 backend가 AI 인사이트를 요청할 때 AI 서버에 넘기는 집계·서버 판정의 경로, 필드 이름, 값 규칙, 인증을 정한다.
 
 - 상태: **제안**. BE 확인 후 확정한다. 확정되면 공통 ADR-030의 미정 항목(입력 경로·필드 이름·서비스 간 인증·0명 고객군 표기)을 닫는다.
-- 관련: Jira ROC-94 · 선행 ROC-92(완료), ROC-138(backend PR #115) · 함께 보는 일 ROC-93(수치 검사), ROC-95(소표본 검사), ROC-161(카테고리 비교 범위)
+- 관련: Jira ROC-94 · 선행 ROC-92(완료), ROC-138(backend PR #115, 2026-11-04 병합) · 함께 보는 일 ROC-93(수치 검사), ROC-95(소표본 검사), ROC-161(카테고리 비교 범위)
 - 근거: 공통 ADR-001·016·025·029·030·037·039·040·042·043, AI 서버 API 명세서 §3·§6·§8, 요구사항 AIR-005·009·010, `docs/metrics/dashboard-metrics.md`(ROC-157, PR #57)
-- 기준 코드: backend `feat/ROC-138`(PR #115, `ProductMetricsResponse.Proposed`), ai `develop`(`app/tools/metrics.py`의 `to_agent_input`)
+- 기준 코드: backend `develop`(PR #115 병합 후, `ProductMetricsResponse.Proposed`, `docs/adr/2026-11-03-dashboard-judgements.md`)·backend PR #124(AI 서버 호출 클라이언트), ai `develop`(`app/tools/metrics.py`의 `to_agent_input`)
 
 ## 1. 요약
 
@@ -194,15 +194,21 @@ ai `app/tools/sample_metrics.py`의 고정 예시 수치(고유 조회자 100명
 - 카드가 없으면 AI는 그 항목을 판정하지 않은 것으로 읽는다. 예: `category`가 없으면 리포트에 "기존 상품보다 반응이 높다·낮다"를 쓰지 않는다.
 - AI는 `judgement.code`로 판정을 읽는다. `label`·`basis` 문구가 바뀌어도 AI 코드는 바꾸지 않아도 된다.
 - **`basis`의 숫자:** 리포트는 `basis` 문장의 숫자를 인용할 수 있다. 그래서 `basis`에는 `metrics`에 있는 값이나 설정 기준값(30명·100명·1.2배 등)만 쓴다.
-- **`basis`의 날짜:** `YYYY-MM-DD`로 써 달라. 지금 `trendBasis`의 `MM-dd`(예: `10-19`)는 AI 수치 검사가 날짜가 아닌 숫자 두 개로 읽는다.
+- **`basis`의 날짜:** `YYYY-MM-DD`로 쓴다. `MM-dd`(예: `10-19`)는 AI 수치 검사가 날짜가 아닌 숫자 두 개로 읽는다. backend #115에서 반영됐다(`2026-10-19 주`).
+- **`basis`의 숫자를 AI가 어떻게 보나 (backend ADR 2026-11-03 확인 필요 항목에 대한 답):** AI 수치 검사는 `basis` 문장에서 뽑은 숫자를 모두 인용할 수 있는 값으로 본다(ai ADR 2026-11-02 결정 2-5). 그래서 아래도 그대로 통과한다.
+  - "95% 구간"의 `95`: 응답·설정에 없는 고정 신뢰 수준이어도 `basis`에 있으면 인용할 수 있다.
+  - `25.0%`: `25`와 같은 값으로 본다(표기 차이). 응답 값 × 100을 소수 첫째 자리로 쓴 것이라 `metrics`의 `25`와도 맞는다.
+  - `unit=day`의 주 칸 숫자: 인사이트 입력은 늘 `unit=week`라 생기지 않는다.
 
 ## 7. 인증
 
 - 이 방식에서는 AI 서버가 backend를 부르지 않는다. AI → backend 인증은 필요 없다.
 - backend → AI 서버 인증은 인사이트만의 문제가 아니다. 1차 분석·트렌드 해석·작업 조회 API에도 같이 적용되므로 따로 정한다(ADR-001, AI 서버 API 명세서 §3 "방식 미정").
-  - 지금 dev: AI 서버는 보안 그룹으로 backend에서만 접근할 수 있다(ADR-031). 토큰은 없다.
-  - 제안: 공유 토큰 하나를 `Authorization: Bearer {AI_SERVICE_TOKEN}`로 보낸다. 값은 GitHub Environment `dev` Secrets로 두 서버의 `.env`에 넣는다(ADR-018). 틀리면 401 `UNAUTHORIZED`.
-  - ROC-94는 이 인증이 정해지기 전에도 진행한다. 정해지면 AI 서버 전체에 한 번에 넣는다.
+  - 네트워크: AI 서버는 보안 그룹으로 backend에서만 접근할 수 있다(ADR-031).
+  - 토큰: 공유 토큰 하나를 `Authorization: Bearer {AI_SERVICE_TOKEN}`로 보낸다. 값은 GitHub Environment `dev` Secrets로 두 서버의 `.env`에 넣는다(ADR-018, infra#22).
+  - backend: 구현됐다(backend #124, ROC-185). 값이 비어 있으면 헤더 없이 부르고, 모든 호출에 `X-Request-Id`를 싣는다. AI의 401·403은 브라우저에 503 `AI_UNAVAILABLE`로 바꿔 보낸다.
+  - AI 서버: ROC-193에서 `/ai/v1/*`의 토큰을 확인한다. 없거나 다르면 401 `UNAUTHORIZED`(공통 오류 형식). `/health`·`/metrics`는 확인하지 않는다. 값이 비었을 때(로컬 개발)의 처리는 ROC-193에서 정한다.
+  - ROC-94는 ROC-193과 따로 진행한다.
 
 ## 8. 오류 (AI 서버 → backend)
 
@@ -218,7 +224,7 @@ ai `app/tools/sample_metrics.py`의 고정 예시 수치(고유 조회자 100명
 | 누가 | 할 일 | Jira |
 | --- | --- | --- |
 | BE | 대시보드 지표 계산에서 `input` 만들기(4·5절 이름·값 규칙), `POST /ai/v1/insights` 호출에 담기 | ROC-138 후속(인사이트 접수) |
-| BE | `trendBasis` 날짜를 `YYYY-MM-DD`로 | ROC-138 |
+| BE | ~~`trendBasis` 날짜를 `YYYY-MM-DD`로~~ 완료(backend #115) | ROC-138 |
 | AI | `InsightRequest`에 `input` 받기, `fetch_metrics`·`to_agent_input` 지우기, 고정 예시는 테스트로 옮기기 | ROC-94 |
 | AI | 검사·프롬프트가 `metrics`·`smallSampleGroups`·`judgements[].code`를 읽게 바꾸기. `(원)`·`(배)` 단위 추가 | ROC-94, ROC-93·95 |
 | AI·QA | 평가 사례(ROC-91 `tests/fixtures/insight`)를 이 형식으로 맞추기 | ROC-94 |
@@ -232,5 +238,5 @@ ai `app/tools/sample_metrics.py`의 고정 예시 수치(고유 조회자 100명
 - [ ] **BE:** 바깥 필드 이름(`input`, `smallSampleGroups`, `keyTargetGroups`, `judgements`)과 지표 이름 표(4절)
 - [ ] **BE:** 구간 지표를 연령대·성별까지만 넣는 것(교차 칸은 `segmentIntervals`에 없음)
 - [ ] **BE·FE:** 리포트 머리의 기간·고유 조회자를 작업 결과에 담을지(ADR-040 3-3 ❓). 담는다면 AI가 `input.range`·`고유 조회자 수`를 그대로 돌려줄 수 있다
-- [ ] **팀:** backend → AI 서버 인증 방식(7절)
+- [x] **팀:** backend → AI 서버 인증 방식(7절): 공유 Bearer 토큰으로 맞춤(backend #124, AI는 ROC-193)
 - [ ] 가격 평가(`'비싸다' 비율`, FR-039)를 넣을지는 ADR-029 미정 그대로다. 정해지면 `가격 평가 응답 수`, `가격 평가 '비싸다' 비율(%)`로 더한다
