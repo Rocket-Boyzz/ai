@@ -97,9 +97,10 @@ BRAND_BANNED_WORDS = (
     "새우깡",
     "초코파이",
     "햇반",
-    # 기존 상품 이름. 검색 수가 아주 많아 합성어로 뽑히면 재료가 아니라 그 상품에 대한 관심이 섞인다(2026-11-04 실측).
-    "찰떡아이스",
 )
+# 기존 상품 이름. 검색 수가 아주 많아 합성어로 뽑히면 재료가 아니라 그 상품에 대한 관심이 섞인다(2026-11-04 실측).
+# 부분 문자열이 아니라 합성어 후보가 이 이름과 정확히 같을 때만 뺀다(찰떡아이스크림 후보와 요소 term은 막지 않는다).
+EXISTING_PRODUCT_NAMES = frozenset({"찰떡아이스"})
 FALLBACK_TYPE = "unknown"
 WHITESPACE = re.compile(r"\s+")
 # 소개 안의 입력 태그. 남겨 두면 소개가 <입력> 밖으로 빠져나가 지시처럼 읽힐 수 있다(ADR-017).
@@ -340,6 +341,7 @@ def compound_terms(
             or element_term not in candidate
             or not MIN_COMPOUND_LENGTH <= len(candidate) <= MAX_COMPOUND_LENGTH
             or has_brand(candidate)
+            or candidate in EXISTING_PRODUCT_NAMES
             or not rest
             or not any(rest in word for word in product_words)
             # 1글자 목록 항목(단·신·불 등)은 다른 낱말 안에 흔히 들어 있어 통째 낱말일 때만(is_taste_expression) 거른다.
@@ -362,23 +364,29 @@ def fill_compound_candidates(
     상품 종류(product) 요소마다 한 항목이고, 상품 종류 요소가 없으면 기업이 고른 세부 카테고리 이름(category_name)을 쓴다.
     대체 낱말(fallback)은 종류를 모르므로 후보를 만들지 않는다.
     """
+    # (결과의 product 이름, 상품 낱말 목록). 첫 낱말이 그대로 붙일 상품 term, 나머지는 허용 낱말이다.
     products = [
-        [e["term"], *e["alternatives"]] for e in elements if e["type"] == "product"
+        (e["term"], [e["term"], *e["alternatives"]])
+        for e in elements
+        if e["type"] == "product"
     ]
-    if not products and normalize(category_name):
-        products = [[normalize(category_name)]]
+    name = normalize(category_name)
+    if not products and name:
+        # 카테고리 이름의 "/"(카레/짜장)는 부분마다 상품 낱말로 쓴다. product에는 원래 이름을 둔다.
+        products = [(name, [w for w in name.split("/") if w])]
     filled = []
     for element in elements:
         candidates = []
         if source == "llm" and element["type"] in ("ingredient", "form"):
             candidates = [
                 {
-                    "product": words[0],
+                    "product": product,
                     "terms": compound_terms(
                         element["term"], words, hints.get(element["term"], [])
                     ),
                 }
-                for words in products
+                for product, words in products
+                if words
             ]
         filled.append({**element, "compoundCandidates": candidates})
     return filled

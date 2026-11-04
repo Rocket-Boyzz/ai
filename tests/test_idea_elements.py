@@ -629,9 +629,27 @@ def test_compound_terms_keep_at_most_three_without_duplicates() -> None:
     ]
 
 
-def test_existing_product_name_is_banned_word() -> None:
-    assert has_brand("찰떡아이스")
+def test_existing_product_name_is_dropped_only_on_exact_match() -> None:
+    assert not has_brand("찰떡아이스크림")
     assert compound_terms("찰떡", ["아이스크림"], ["찰떡아이스"]) == ["찰떡아이스크림"]
+    result = compound_terms("찰떡", ["아이스크림"], ["찰떡아이스크림"])
+    assert result == ["찰떡아이스크림"]
+    # 요소 term도 소개에 찰떡아이스크림이 붙어 있어도 빠지지 않는다.
+    kept = check("찰떡아이스크림", element("찰떡"), element("아이스크림", "product"))
+    assert [e["term"] for e in kept] == ["찰떡", "아이스크림"]
+
+
+def test_fill_splits_slash_in_category_name_into_product_words() -> None:
+    filled = fill_compound_candidates(
+        [element("치즈")],
+        {"치즈": ["치즈미트볼", "치즈함박", "치즈소스"]},
+        "llm",
+        "함박/미트볼",
+    )
+
+    assert filled[0]["compoundCandidates"] == [
+        {"product": "함박/미트볼", "terms": ["치즈함박", "치즈미트볼"]}
+    ]
 
 
 def test_candidate_hints_use_flavor_stripped_term_and_skip_products() -> None:
