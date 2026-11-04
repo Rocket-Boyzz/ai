@@ -11,6 +11,7 @@ from fastapi import BackgroundTasks, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
+from starlette._utils import get_route_path
 from starlette.exceptions import HTTPException
 
 from app import settings
@@ -73,9 +74,10 @@ async def verify_service_token(
     토큰이 비어 있으면 검증하지 않는다(시작할 때 경고). 토큰 값과 Authorization 헤더는 기록하지 않는다.
     """
     token = settings.AI_SERVICE_TOKEN
+    # 라우터가 보는 경로(root_path를 뗀 값)로 검사한다. url.path는 root_path가 붙어 접두사 검사를 우회할 수 있다.
     if (
         token
-        and request.url.path.startswith(SERVICE_PATH_PREFIX)
+        and get_route_path(request.scope).startswith(SERVICE_PATH_PREFIX)
         and not has_valid_service_token(request, token)
     ):
         response = error_response(request, 401, *UNAUTHORIZED)

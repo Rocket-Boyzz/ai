@@ -11,4 +11,4 @@ INSIGHT_MODEL = os.getenv("INSIGHT_MODEL") or "openai/gpt-5-mini"
 LLM_TIMEOUT_SECONDS = float(os.getenv("LLM_TIMEOUT_SECONDS") or 60)
 # 백엔드가 AI 서버를 부를 때 `Authorization: Bearer {값}`으로 보내는 서비스 토큰(ROC-193).
 # 백엔드와 같은 값을 쓴다. 비우면 /ai/v1/ 검증을 하지 않는다. 로그·응답에 값을 남기지 않는다.
-AI_SERVICE_TOKEN = os.getenv("AI_SERVICE_TOKEN") or ""
+AI_SERVICE_TOKEN = (os.getenv("AI_SERVICE_TOKEN") or "").strip()

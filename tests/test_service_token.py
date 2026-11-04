@@ -134,6 +134,25 @@ def test_set_token_logs_no_startup_warning(token_on, caplog) -> None:
     assert "AI_SERVICE_TOKEN" not in caplog.text
 
 
+@pytest.mark.parametrize("path", ["/ai/v1/ping", "/x/ai/v1/ping"])
+def test_root_path_does_not_bypass_verification(token_on, path) -> None:
+    rooted = TestClient(app, root_path="/x")
+
+    denied = rooted.post(
+        path, json={"message": "hi"}, headers={"X-Request-Id": "req_root"}
+    )
+    allowed = rooted.post(path, json={"message": "hi"}, headers=AUTH)
+
+    assert_unauthorized(denied, "req_root")
+    assert allowed.status_code == 202
+
+
+def test_blank_token_is_treated_as_empty(monkeypatch) -> None:
+    monkeypatch.setenv("AI_SERVICE_TOKEN", "   ")
+
+    assert importlib.reload(settings).AI_SERVICE_TOKEN == ""
+
+
 def test_settings_reads_token_from_env(monkeypatch) -> None:
     monkeypatch.setenv("AI_SERVICE_TOKEN", "from-env")
     assert importlib.reload(settings).AI_SERVICE_TOKEN == "from-env"
