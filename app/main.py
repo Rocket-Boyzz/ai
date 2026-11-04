@@ -10,6 +10,7 @@ from starlette.exceptions import HTTPException
 
 from app.graphs.insight import insight_graph
 from app.graphs.ping import ping_graph
+from app.insight_input import InsightInput
 from app.jobs import jobs, start_job
 from app.metrics import metrics_response, record_http_metrics
 
@@ -74,7 +75,8 @@ class InsightRequest(BaseModel):
     product_id: uuid.UUID = Field(alias="productId")
     date_from: date = Field(alias="from")
     date_to: date = Field(alias="to")
-    unit: Literal["day", "week"]
+    unit: Literal["week"]  # 인사이트는 늘 주 단위다(명세 3절)
+    input: InsightInput
 
 
 @app.get("/health")
@@ -103,6 +105,7 @@ async def create_insight(
         "date_from": body.date_from,
         "date_to": body.date_to,
         "unit": body.unit,
+        "input": body.input.as_agent_dict(),
     }
     return start_job(background_tasks, "insight", insight_graph, graph_input)
 

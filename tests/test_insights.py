@@ -1,4 +1,4 @@
-"""ROC-92: POST /ai/v1/insights가 202로 접수하고, 고정 집계와 서버 판정으로 8개 항목 인사이트를 만든다."""
+"""ROC-92·94: POST /ai/v1/insights가 202로 접수하고, 요청의 input(집계·서버 판정)으로 8개 항목 인사이트를 만든다."""
 
 import json
 from types import SimpleNamespace
@@ -11,16 +11,11 @@ from pydantic import ValidationError
 from app import settings
 from app.agents.insight import SYSTEM_PROMPT, Insight
 from app.main import app
-from app.tools.sample_metrics import SAMPLE_METRICS
+from tests.insight_inputs import sample_input, sample_request
 
 client = TestClient(app)
 
-REQUEST = {
-    "productId": "3f2b8c1e-7d4a-4c9e-9b1a-2e6f5d8c0a17",
-    "from": "2026-10-20",
-    "to": "2026-11-02",
-    "unit": "week",
-}
+REQUEST = sample_request()
 INSIGHT = {
     "conclusion": "기존 상품과 비슷한 반응으로, 출시 여부를 정하려면 추가 검증이 필요합니다.",
     "summary": "고유 조회자 100명 중 15명이 가상 구매했습니다.",
@@ -77,7 +72,7 @@ def test_insight_request_returns_job_and_completes(llm) -> None:
     assert len(llm.calls) == 1
 
 
-def test_insight_agent_gets_aggregates_in_json_mode(llm) -> None:
+def test_insight_agent_gets_input_in_json_mode(llm) -> None:
     client.post("/ai/v1/insights", json=REQUEST)
 
     call = llm.calls[0]
@@ -93,17 +88,76 @@ def test_insight_agent_gets_aggregates_in_json_mode(llm) -> None:
     assert '"가상 구매 전환율(%)": 15' in user["content"]
 
 
-def test_insight_agent_gets_server_judgments_unchanged(llm) -> None:
-    # ROC-92: 백엔드 판정(ADR-029 제안)이 고치지 않은 값으로 에이전트 입력에 들어간다.
+def test_insight_agent_gets_request_input_unchanged(llm) -> None:
+    # ROC-94: 요청의 input을 고치거나 다시 계산하지 않고 그대로 에이전트에 넘긴다(AIR-013).
     client.post("/ai/v1/insights", json=REQUEST)
 
     user = llm.calls[0]["messages"][1]["content"]
     sent = json.loads(user.split("<집계>")[1].split("</집계>")[0])
-    expected = {
-        j["item"]: {"level": j["level"], "basis": j["basis"]}
-        for j in SAMPLE_METRICS["judgments"]
-    }
-    assert sent["서버 판정"] == expected
+    assert sent == sample_input()
+
+
+def test_unknown_input_fields_are_ignored(llm) -> None:
+    # BE가 나중에 지표·카드·필드를 더해도 받는다. 모르는 필드는 에이전트에 넘기지 않는다.
+    body = sample_request()
+    body["input"]["newField"] = "무시"
+    body["input"]["metrics"]["새 지표"] = 3
+    body["input"]["judgements"][0]["extra"] = "무시"
+    body["extra"] = 1
+
+    response = client.post("/ai/v1/insights", json=body)
+
+    assert response.status_code == 202
+    user = llm.calls[0]["messages"][1]["content"]
+    assert "newField" not in user and "extra" not in user
+    assert '"새 지표": 3' in user
+
+
+@pytest.mark.parametrize("viewers", [0, None], ids=["zero", "missing"])
+def test_no_unique_viewers_ends_with_no_data_without_llm(llm, viewers) -> None:
+    body = sample_request()
+    if viewers is None:
+        del body["input"]["metrics"]["고유 조회자 수"]
+    else:
+        body["input"]["metrics"]["고유 조회자 수"] = viewers
+
+    job_id = client.post("/ai/v1/insights", json=body).json()["jobId"]
+    job = client.get(f"/ai/v1/jobs/{job_id}").json()
+
+    assert job["status"] == "FAILED"
+    assert job["error"]["code"] == "NO_DATA"
+    assert "result" not in job
+    assert llm.calls == []
+
+
+def test_input_without_cards_still_runs(llm) -> None:
+    # 카드가 없는 항목은 판정하지 않은 것으로 본다(명세 6절). judgements가 비어 있어도 작업은 돈다.
+    body = sample_request()
+    body["input"]["judgements"] = []
+
+    job_id = client.post("/ai/v1/insights", json=body).json()["jobId"]
+    job = client.get(f"/ai/v1/jobs/{job_id}").json()
+
+    assert job["status"] == "COMPLETED"
+
+
+def test_prompt_reads_judgement_codes_and_missing_cards() -> None:
+    # 프롬프트가 영문 입력 필드와 code, 카드 없음 규칙을 설명한다.
+    for word in (
+        "judgements",
+        "judgement.code",
+        "smallSampleGroups",
+        "keyTargetGroups",
+    ):
+        assert word in SYSTEM_PROMPT
+    for code in (
+        "insufficient",
+        "preliminary",
+        "judgeable",
+        "not_comparable",
+        "candidates",
+    ):
+        assert code in SYSTEM_PROMPT
 
 
 @pytest.mark.parametrize(
@@ -195,6 +249,87 @@ def test_invalid_field_returns_invalid_input(llm, field, value) -> None:
     assert response.json()["error"]["code"] == "INVALID_INPUT"
     fields = response.json()["error"]["details"]["fields"]
     assert [f["field"] for f in fields] == [field]
+
+
+def invalid_input_fields(body: dict) -> list[str]:
+    response = client.post("/ai/v1/insights", json=body)
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "INVALID_INPUT"
+    return [f["field"] for f in response.json()["error"]["details"]["fields"]]
+
+
+def test_unit_day_is_rejected(llm) -> None:
+    assert invalid_input_fields({**REQUEST, "unit": "day"}) == ["unit"]
+    assert llm.calls == []
+
+
+def test_missing_input_is_rejected(llm) -> None:
+    body = {k: v for k, v in REQUEST.items() if k != "input"}
+
+    assert invalid_input_fields(body) == ["input"]
+    assert llm.calls == []
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "range",
+        "collectionBasis",
+        "smallSampleRule",
+        "smallSample",
+        "metrics",
+        "smallSampleGroups",
+        "keyTargetGroups",
+        "judgements",
+    ],
+)
+def test_missing_input_field_is_rejected(llm, field) -> None:
+    body = sample_request()
+    del body["input"][field]
+
+    assert invalid_input_fields(body) == [f"input.{field}"]
+
+
+def test_missing_nested_fields_have_paths(llm) -> None:
+    body = sample_request()
+    del body["input"]["range"]["timezone"]
+    del body["input"]["judgements"][1]["judgement"]["code"]
+    del body["input"]["judgements"][2]["basis"]
+
+    assert invalid_input_fields(body) == [
+        "input.range.timezone",
+        "input.judgements.1.judgement.code",
+        "input.judgements.2.basis",
+    ]
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["15", True, None, [1], {"a": 1}],
+    ids=["str", "bool", "null", "list", "dict"],
+)
+def test_non_number_metric_is_rejected_with_metric_path(llm, value) -> None:
+    body = sample_request()
+    body["input"]["metrics"]["고유 조회자 수"] = value
+
+    assert invalid_input_fields(body) == ["input.metrics.고유 조회자 수"]
+    assert llm.calls == []
+
+
+def test_small_sample_must_be_boolean(llm) -> None:
+    body = sample_request()
+    body["input"]["smallSample"] = "false"
+
+    assert invalid_input_fields(body) == ["input.smallSample"]
+
+
+def test_invalid_input_error_does_not_echo_values(llm) -> None:
+    body = sample_request()
+    body["input"]["metrics"]["고유 조회자 수"] = "원문표식"
+
+    response = client.post("/ai/v1/insights", json=body)
+
+    assert "원문표식" not in response.text
 
 
 def test_insight_fields_start_with_conclusion() -> None:
