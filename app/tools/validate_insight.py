@@ -1,7 +1,10 @@
-"""인사이트 검사 도구 validate_insight. 에이전트 응답을 스키마(schema)·수치(numbers) 순서로 검사한다(ROC-93).
+"""인사이트 검사 도구 validate_insight. 에이전트 응답을 schema·numbers·bannedPhrases·smallSample·judgement로 검사한다(ROC-93, ROC-95).
 
-규칙은 ai ADR 2026-11-02「인사이트 수치 대조 허용 범위와 금지 표현 목록」결정 1·2를 따른다.
-금지 표현(bannedPhrases)·소표본(smallSample) 검사는 ROC-95에서 더한다.
+규칙은 ai ADR 2026-11-02「인사이트 수치 대조 허용 범위와 금지 표현 목록」결정 1~4를 따른다.
+- schema에 실패하면 나머지는 하지 않는다. 통과하면 나머지 검사를 모두 실행하고 실패 사유를 모두 모은다(재시도 때 LLM에 알리는 용도, ROC-97).
+- 근거 존재는 별도 코드 없이 schema(evidence 1개 이상)와 numbers(evidence 지표가 집계에 있고 값이 같음)로 이미 검사된다.
+- judgement는 서버 판정과 어긋난 타깃만 본다: target에 핵심 타깃 후보가 아닌 고객군이 나오면 실패다.
+  결론·가격 방향이 판정과 반대인 경우는 ADR-030 미정이라 아직 검사하지 않는다.
 """
 
 import re
@@ -12,13 +15,25 @@ from decimal import Decimal
 from pydantic import ValidationError
 
 from app.agents.insight import Insight
+from app.rules.banned_phrases import all_banned_phrases
+from app.tools.customer_groups import (
+    find_groups,
+    key_target_candidates,
+    known_groups,
+    metric_group,
+    small_sample_groups,
+)
 
 PASS = "pass"
 FAIL = "fail"
 
 # 문장 항목. next는 목록이라 문장마다 따로 본다.
 SENTENCE_FIELDS = ("conclusion", "summary", "target", "improve", "limit", "risk")
+# 소표본 고객군은 limit·next에서만 말할 수 있다. 나머지 문장 항목에서는 나오면 안 된다.
+SMALL_SAMPLE_ALLOWED = ("limit", "next")
 
+# 보이지 않는 제로폭 문자: U+200B~U+200D, U+2060, U+FEFF
+ZERO_WIDTH = re.compile("[\u200b-\u200d\u2060\ufeff]")
 ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 # 연령대 표기(20대, 20~30대, 50대 이상)는 수치로 보지 않는다.
 AGE_GROUP = re.compile(r"\d+(?:\s*~\s*\d+)?대")
@@ -49,7 +64,7 @@ class InsightValidation:
 
 
 def validate_insight(reply: str, agent_input: dict) -> InsightValidation:
-    """에이전트 응답(JSON 문자열)을 검사한다. 스키마에 실패하면 수치 검사는 하지 않는다."""
+    """에이전트 응답(JSON 문자열)을 검사한다. 스키마에 실패하면 나머지 검사는 하지 않는다."""
     result = InsightValidation()
     try:
         result.insight = Insight.model_validate_json(reply or "")
@@ -59,9 +74,15 @@ def validate_insight(reply: str, agent_input: dict) -> InsightValidation:
         return result
     result.checks["schema"] = PASS
 
-    number_reasons = check_numbers(result.insight, agent_input)
-    result.checks["numbers"] = FAIL if number_reasons else PASS
-    result.reasons.extend(number_reasons)
+    for name, check in (
+        ("numbers", check_numbers),
+        ("bannedPhrases", check_banned_phrases),
+        ("smallSample", check_small_sample),
+        ("judgement", check_judgement),
+    ):
+        reasons = check(result.insight, agent_input)
+        result.checks[name] = FAIL if reasons else PASS
+        result.reasons.extend(reasons)
     return result
 
 
@@ -97,6 +118,60 @@ def check_numbers(insight: Insight, agent_input: dict) -> list[str]:
             if number.value not in candidates:
                 reasons.append(f"numbers: {name}에 집계에 없는 수치 '{number.text}'")
     return reasons
+
+
+def check_banned_phrases(insight: Insight, agent_input: dict) -> list[str]:
+    """모든 문장 항목에서 금지 표현을 찾는다. 공백을 모두 뺀 문장에 공백을 뺀 표현이 있으면 실패다. 부정문도 실패다."""
+    phrases = {phrase: squash(phrase) for phrase in all_banned_phrases()}
+    reasons = []
+    for name, sentence in sentences(insight):
+        squashed = squash(sentence)
+        reasons += [
+            f"bannedPhrases: {name}에 금지 표현 '{phrase}'"
+            for phrase, key in phrases.items()
+            if key in squashed
+        ]
+    return reasons
+
+
+def squash(text: str) -> str:
+    """NFC로 정규화하고 공백 문자(띄어쓰기·줄바꿈·NBSP 등 정규식 \\s)를 모두 뺀다.
+
+    ADR 결정 3-2보다 넓힘(제로폭 문자 우회 방지): 제로폭 문자(ZERO_WIDTH)도 뺀다.
+    """
+    squashed = re.sub(r"\s+", "", unicodedata.normalize("NFC", text))
+    return ZERO_WIDTH.sub("", squashed)
+
+
+def check_small_sample(insight: Insight, agent_input: dict) -> list[str]:
+    """소표본 고객군은 limit·next에서만 말할 수 있다. evidence 지표나 다른 문장 항목에 나오면 실패다."""
+    small = small_sample_groups(agent_input)
+    groups = known_groups(agent_input)
+    reasons = []
+    for item in insight.evidence:
+        if metric_group(item.metric, small):
+            reasons.append(
+                f"smallSample: 근거 지표 '{item.metric}'는 소표본 고객군 지표"
+            )
+    for name, sentence in sentences(insight):
+        if name.startswith(SMALL_SAMPLE_ALLOWED):
+            continue
+        reasons += [
+            f"smallSample: {name}에 소표본 고객군 '{group}'"
+            for group in find_groups(sentence, groups)
+            if group in small
+        ]
+    return reasons
+
+
+def check_judgement(insight: Insight, agent_input: dict) -> list[str]:
+    """서버 판정과 어긋나지 않는지 본다(이번 범위: 타깃). target에 나온 고객군은 모두 핵심 타깃 후보 안에 있어야 한다."""
+    candidates = key_target_candidates(agent_input)
+    return [
+        f"judgement: target에 핵심 타깃 후보가 아닌 고객군 '{group}'"
+        for group in find_groups(insight.target, known_groups(agent_input))
+        if group not in candidates
+    ]
 
 
 def sentences(insight: Insight) -> list[tuple[str, str]]:

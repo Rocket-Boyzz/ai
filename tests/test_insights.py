@@ -66,7 +66,13 @@ def test_insight_request_returns_job_and_completes(llm) -> None:
     assert job["result"] == {
         "attempts": 1,
         "insight": INSIGHT,
-        "checks": {"schema": "pass", "numbers": "pass"},
+        "checks": {
+            "schema": "pass",
+            "numbers": "pass",
+            "bannedPhrases": "pass",
+            "smallSample": "pass",
+            "judgement": "pass",
+        },
     }
     assert len(llm.calls) == 1
 

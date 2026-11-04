@@ -5,9 +5,12 @@
 """
 
 import copy
+import logging
 from datetime import date
 
 from app.tools.sample_metrics import SAMPLE_METRICS
+
+logger = logging.getLogger(__name__)
 
 # 고유 조회자가 이 수보다 적은 고객군은 소표본이다. 30명은 제안값(ADR-016).
 SMALL_SAMPLE_MIN_VIEWERS = 30
@@ -72,7 +75,7 @@ def to_agent_input(raw: dict) -> dict:
             metrics[f"{name} {UNIQUE_VIEWERS}"] = segment["uniqueViewers"]
             metrics[f"{name} {UNIQUE_BUYERS}"] = segment["uniqueBuyers"]
             metrics[f"{name} {CONVERSION_RATE}"] = to_percent(segment["rate"])
-            # 백엔드 smallSample 표시 대신 기준값으로 판단한다. 소표본 검사(ROC-95)와 같은 기준을 쓰기 위해서다.
+            # 백엔드 smallSample 표시 대신 기준값으로 판단한다. 소표본 검사(ROC-95, customer_groups)와 같은 기준을 쓰기 위해서다.
             if segment["uniqueViewers"] < SMALL_SAMPLE_MIN_VIEWERS:
                 small_sample_groups.append(name)
 
@@ -92,8 +95,32 @@ def to_agent_input(raw: dict) -> dict:
         "소표본 기준": f"고유 조회자 {SMALL_SAMPLE_MIN_VIEWERS}명 미만",
         "지표": metrics,
         "소표본 고객군": small_sample_groups,
+        "핵심 타깃 후보": to_key_target_candidates(raw),
         "서버 판정": to_judgments(raw["judgments"]),
     }
+
+
+def to_key_target_candidates(raw: dict) -> list[str]:
+    """백엔드 핵심 타깃 후보(그룹 라벨 "20대", "여", "20대·여")에 지표 이름과 같은 앞말을 붙인다.
+
+    라벨이 어느 segments 차원에 있는지로 앞말을 정한다. segments에 없는 라벨은 지표가 없어 인용할 수 없으므로 뺀다.
+    """
+    names = []
+    missing = []
+    for label in raw["keyTargetGroups"]:
+        for key, dimension in SEGMENT_DIMENSIONS.items():
+            if any(segment["group"] == label for segment in raw["segments"][key]):
+                names.append(f"{dimension} {label}")
+                break
+        else:
+            missing.append(label)
+    if missing:
+        logger.warning(
+            "핵심 타깃 후보 라벨 %d개가 segments에 없어 뺐습니다: %s",
+            len(missing),
+            missing,
+        )
+    return names
 
 
 def to_judgments(judgments: list[dict]) -> dict[str, dict[str, str]]:
