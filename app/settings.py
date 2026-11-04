@@ -20,3 +20,6 @@ TREND_REASONING_EFFORT = os.getenv("TREND_REASONING_EFFORT") or "low"
 LLM_TIMEOUT_SECONDS = float(os.getenv("LLM_TIMEOUT_SECONDS") or 60)
 # 1차 분석이 멈춰 백엔드의 네이버 조회 결과를 기다리는 시간(초). 지나면 작업이 FAILED(WAIT_EXPIRED)다(제안 30분, 2026-11-04).
 IDEA_WAIT_TTL_SECONDS = float(os.getenv("IDEA_WAIT_TTL_SECONDS") or 1800)
+# 백엔드가 AI 서버를 부를 때 `Authorization: Bearer {값}`으로 보내는 서비스 토큰(ROC-193).
+# 백엔드와 같은 값을 쓴다. 비우면 /ai/v1/ 검증을 하지 않는다. 로그·응답에 값을 남기지 않는다.
+AI_SERVICE_TOKEN = (os.getenv("AI_SERVICE_TOKEN") or "").strip()
