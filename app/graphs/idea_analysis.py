@@ -21,6 +21,7 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Annotated, NotRequired, TypedDict
 
+from langgraph.errors import GraphInterrupt
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 from openai import OpenAIError
@@ -158,16 +159,22 @@ async def finish(state: IdeaAnalysisState) -> dict:
 
 
 def logged(name: str, node: Node) -> Node:
-    """노드 시작·종료·성공 여부와 처리 시간만 남긴다. 한 줄 소개와 출력 원문은 남기지 않는다."""
+    """노드 시작·종료·성공 여부와 처리 시간만 남긴다. 한 줄 소개와 출력 원문은 남기지 않는다.
+
+    interrupt로 멈춘 것(GraphInterrupt)은 실패가 아니라 ok=paused로 남긴다.
+    """
 
     async def run(state: IdeaAnalysisState) -> dict:
         started = time.perf_counter()
         logger.info("노드 시작 graph=idea_analysis node=%s", name)
-        ok = False
+        ok: bool | str = False
         try:
             result = await node(state)
             ok = True
             return result
+        except GraphInterrupt:
+            ok = "paused"
+            raise
         finally:
             elapsed_ms = (time.perf_counter() - started) * 1000
             logger.info(

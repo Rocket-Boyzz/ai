@@ -6,8 +6,10 @@
 - 받은 값은 형식만 검사하고 1차 결과(요소)와 맞는지는 보지 않는다(백엔드 결과를 믿는다)
 """
 
+import asyncio
 import json
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -103,6 +105,59 @@ def test_second_resume_is_rejected() -> None:
     assert again.status_code == 409
     assert again.json()["error"]["code"] == "JOB_NOT_WAITING"
     assert again.json()["error"]["details"] == {"status": "COMPLETED"}
+
+
+def test_concurrent_resumes_continue_only_once() -> None:
+    # TestClient는 백그라운드 작업까지 끝낸 뒤 응답하므로, 동시에 보내는 경우는 ASGI로 직접 확인한다.
+    job_id = start()
+
+    async def send_five() -> list[int]:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://t") as ac:
+            url = f"/ai/v1/idea-analyses/{job_id}/naver-results"
+            responses = await asyncio.gather(
+                *(ac.post(url, json=naver_part(REALISTIC)) for _ in range(5))
+            )
+        return sorted(r.status_code for r in responses)
+
+    assert asyncio.run(send_five()) == [202, 409, 409, 409, 409]
+    assert job_of(job_id)["status"] == "COMPLETED"
+
+
+def test_failure_after_resume_has_only_error(monkeypatch) -> None:
+    async def broken(*args, **kwargs):
+        raise RuntimeError("코드 오류")
+
+    monkeypatch.setattr(trend_agent, "complete_json", broken)
+    job_id = start()
+
+    assert submit(job_id).status_code == 202
+
+    job = job_of(job_id)
+    assert job["status"] == "FAILED"
+    assert job["error"]["code"] == "INTERNAL_ERROR"
+    assert "result" not in job
+    assert not has_checkpoint(job_id)
+
+
+def test_new_job_expires_other_waiting_jobs() -> None:
+    old = start()
+    # 앞 작업의 기한이 이미 지난 것으로 만든다.
+    jobs_module.jobs[old]["expiresAt"] = "2000-01-01T00:00:00+00:00"
+
+    start()
+
+    assert jobs_module.jobs[old]["status"] == "FAILED"
+    assert jobs_module.jobs[old]["error"]["code"] == "WAIT_EXPIRED"
+
+
+def test_pause_is_logged_as_paused_not_failed(caplog) -> None:
+    caplog.set_level("INFO", logger="app.graphs.idea_analysis")
+
+    start()
+
+    assert "node=wait_naver ok=paused" in caplog.text
+    assert "node=wait_naver ok=False" not in caplog.text
 
 
 def test_resume_of_unknown_or_other_job_is_not_found() -> None:
