@@ -5,9 +5,12 @@
 """
 
 import copy
+import logging
 from datetime import date
 
 from app.tools.sample_metrics import SAMPLE_METRICS
+
+logger = logging.getLogger(__name__)
 
 # 고유 조회자가 이 수보다 적은 고객군은 소표본이다. 30명은 제안값(ADR-016).
 SMALL_SAMPLE_MIN_VIEWERS = 30
@@ -103,11 +106,20 @@ def to_key_target_candidates(raw: dict) -> list[str]:
     라벨이 어느 segments 차원에 있는지로 앞말을 정한다. segments에 없는 라벨은 지표가 없어 인용할 수 없으므로 뺀다.
     """
     names = []
+    missing = []
     for label in raw["keyTargetGroups"]:
         for key, dimension in SEGMENT_DIMENSIONS.items():
             if any(segment["group"] == label for segment in raw["segments"][key]):
                 names.append(f"{dimension} {label}")
                 break
+        else:
+            missing.append(label)
+    if missing:
+        logger.warning(
+            "핵심 타깃 후보 라벨 %d개가 segments에 없어 뺐습니다: %s",
+            len(missing),
+            missing,
+        )
     return names
 
 

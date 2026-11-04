@@ -98,3 +98,54 @@ def test_key_target_candidates_get_prefix_from_segment_dimension() -> None:
 
 def test_sample_metrics_have_no_key_target_candidates() -> None:
     assert to_agent_input(SAMPLE_METRICS)["핵심 타깃 후보"] == []
+
+
+# --- 입력에 없는 고객군, 오탐, 표기 변형 ---
+
+
+def test_groups_not_in_input_are_found_with_made_up_names() -> None:
+    assert find_groups("40대 여성이 핵심 타깃입니다", []) == ["연령대·성별 40대·여"]
+    assert find_groups("40대와 남성", []) == ["연령대 40대", "성별 남"]
+    assert find_groups("여성 고객", []) == ["성별 여"]
+
+
+def test_known_label_name_is_used_when_it_matches() -> None:
+    assert find_groups("50대 반응", ["연령대 50대+"]) == ["연령대 50대+"]
+    assert find_groups("50대 여성", ["연령대·성별 50대+·여"]) == [
+        "연령대·성별 50대+·여"
+    ]
+
+
+@pytest.mark.parametrize(
+    "sentence", ["여성용 상품입니다", "여자친구에게 선물합니다", "남성용", "남자친구"]
+)
+def test_gender_words_inside_other_words_are_not_groups(sentence) -> None:
+    assert find_groups(sentence, ALL) == []
+
+
+@pytest.mark.parametrize("sentence", ["30대(여성)", "30대 (여)", "여성(30대)"])
+def test_brackets_between_age_and_gender_are_attached(sentence) -> None:
+    assert find_groups(sentence, ALL) == [BOTH]
+
+
+def test_spaced_age_token_is_a_known_limit() -> None:
+    # "30 대 여성"처럼 숫자와 대 사이가 떨어진 표기는 못 찾는다(문서에 적은 한계).
+    assert find_groups("30 대 여성", ALL) == [FEMALE]
+
+
+def test_missing_key_target_label_logs_warning(caplog) -> None:
+    raw = copy.deepcopy(SAMPLE_METRICS)
+    raw["keyTargetGroups"] = ["20대", "없는그룹", "또없음"]
+    with caplog.at_level("WARNING", logger="app.tools.metrics"):
+        assert to_key_target_candidates(raw) == ["연령대 20대"]
+    assert len(caplog.records) == 1
+    message = caplog.records[0].getMessage()
+    assert "2" in message and "없는그룹" in message and "또없음" in message
+
+
+def test_no_warning_when_all_labels_found(caplog) -> None:
+    raw = copy.deepcopy(SAMPLE_METRICS)
+    raw["keyTargetGroups"] = ["20대"]
+    with caplog.at_level("WARNING", logger="app.tools.metrics"):
+        to_key_target_candidates(raw)
+    assert not caplog.records

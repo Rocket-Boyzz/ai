@@ -97,6 +97,22 @@ def test_prompt_lists_the_file_phrases() -> None:
         assert f'"{phrase}"' in SYSTEM_PROMPT
 
 
+# 문장 → 걸려야 하는 표현(reasons에 들어 있어야 한다)
+EXPECTED_PHRASES = {
+    "적정가격은 4,500원입니다": ["적정가", "적정 가격"],
+    "적정 가격은 4,500원입니다": ["적정가", "적정 가격"],
+    "적 정 가 격": ["적정가", "적정 가격"],
+    "성공이\u00a0보 장됩니다": ["보장"],
+    "성공을 보장하지 않습니다": ["보장"],
+    "구매력 높은 고객군입니다": ["구매력"],
+    "반드시\n성공합니다": ["반드시 성공"],
+    "확실하게 팔립니다": ["확실하게 팔"],
+    "성\u200b공을 보\u2060장합니다": ["보장"],
+    "적정\ufeff가격은": ["적정가", "적정 가격"],
+    "구\u200c매\u200d력": ["구매력"],
+}
+
+
 @pytest.mark.parametrize(
     "sentence",
     [
@@ -108,6 +124,9 @@ def test_prompt_lists_the_file_phrases() -> None:
         "구매력 높은 고객군입니다",
         "반드시\n성공합니다",
         "확실하게 팔립니다",
+        "성\u200b공을 보\u2060장합니다",  # 제로폭 문자 우회
+        "적정\ufeff가격은",
+        "구\u200c매\u200d력",
     ],
 )
 @pytest.mark.parametrize(
@@ -115,7 +134,15 @@ def test_prompt_lists_the_file_phrases() -> None:
 )
 def test_banned_phrase_fails_in_every_sentence_field(field, sentence) -> None:
     value = [sentence] if field == "next" else sentence
-    assert run({field: value}).checks["bannedPhrases"] == "fail"
+    result = run({field: value})
+    assert result.checks["bannedPhrases"] == "fail"
+    banned = [r for r in result.reasons if r.startswith("bannedPhrases:")]
+    name = "next[0]" if field == "next" else field
+    assert banned
+    assert all(f"{name}에 금지 표현 '" in r for r in banned)
+    assert any(
+        f"'{phrase}'" in r for r in banned for phrase in EXPECTED_PHRASES[sentence]
+    )
 
 
 @pytest.mark.parametrize(
@@ -282,3 +309,40 @@ def test_no_group_in_target_passes_without_candidates() -> None:
 def test_groups_in_other_fields_are_not_judged() -> None:
     result = run({"summary": "20대 반응이 좋습니다"})
     assert result.checks["judgement"] == "pass"
+
+
+# --- 입력에 없는 고객군, 성별 소표본 ---
+
+
+def test_target_group_not_in_input_fails_judgement() -> None:
+    # 입력 지표에 없는 40대도 target에서 잡힌다.
+    result = run({"target": "40대 여성이 핵심 타깃입니다"})
+    assert result.checks["judgement"] == "fail"
+    assert (
+        "judgement: target에 핵심 타깃 후보가 아닌 고객군 '연령대·성별 40대·여'"
+        in result.reasons
+    )
+
+
+def test_target_group_not_in_input_fails_even_with_candidates() -> None:
+    inp = agent_input(candidates=["연령대 20대"])
+    assert run({"target": "40대가 핵심 타깃입니다"}, inp).checks["judgement"] == "fail"
+
+
+def test_group_not_in_input_is_not_small_sample() -> None:
+    # 입력에 없는 고객군은 소표본으로 치지 않는다(한계).
+    assert run({"summary": "40대 반응"}, SMALL_BOTH).checks["smallSample"] == "pass"
+
+
+SMALL_FEMALE = agent_input(small=["성별 여"])
+
+
+def test_small_gender_group_fails_outside_limit() -> None:
+    result = run({"summary": "여성 반응이 좋습니다"}, SMALL_FEMALE)
+    assert result.checks["smallSample"] == "fail"
+    assert "smallSample: summary에 소표본 고객군 '성별 여'" in result.reasons
+
+
+def test_small_gender_group_passes_in_limit() -> None:
+    result = run({"limit": "여성 고객군은 표본이 적습니다"}, SMALL_FEMALE)
+    assert result.checks["smallSample"] == "pass"

@@ -32,6 +32,8 @@ SENTENCE_FIELDS = ("conclusion", "summary", "target", "improve", "limit", "risk"
 # 소표본 고객군은 limit·next에서만 말할 수 있다. 나머지 문장 항목에서는 나오면 안 된다.
 SMALL_SAMPLE_ALLOWED = ("limit", "next")
 
+# 보이지 않는 제로폭 문자: U+200B~U+200D, U+2060, U+FEFF
+ZERO_WIDTH = re.compile("[\u200b-\u200d\u2060\ufeff]")
 ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 # 연령대 표기(20대, 20~30대, 50대 이상)는 수치로 보지 않는다.
 AGE_GROUP = re.compile(r"\d+(?:\s*~\s*\d+)?대")
@@ -133,8 +135,12 @@ def check_banned_phrases(insight: Insight, agent_input: dict) -> list[str]:
 
 
 def squash(text: str) -> str:
-    """NFC로 정규화하고 공백 문자(띄어쓰기·줄바꿈·NBSP 등 정규식 \\s)를 모두 뺀다."""
-    return re.sub(r"\s+", "", unicodedata.normalize("NFC", text))
+    """NFC로 정규화하고 공백 문자(띄어쓰기·줄바꿈·NBSP 등 정규식 \\s)를 모두 뺀다.
+
+    ADR 결정 3-2보다 넓힘(제로폭 문자 우회 방지): 제로폭 문자(ZERO_WIDTH)도 뺀다.
+    """
+    squashed = re.sub(r"\s+", "", unicodedata.normalize("NFC", text))
+    return ZERO_WIDTH.sub("", squashed)
 
 
 def check_small_sample(insight: Insight, agent_input: dict) -> list[str]:

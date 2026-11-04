@@ -4,11 +4,18 @@
 
 문장에서 고객군을 찾는 규칙(find_groups)
 - 고객군 이름은 '연령대 40대', '성별 여', '연령대·성별 20대·여'처럼 차원 이름과 그룹 라벨로 이뤄진다. NFC로 정규화한 문장에서 찾는다.
-- 연령대·성별 고객군: 나이 토큰(30대)과 성별 표현(여성·여자·여)이 붙어 있을 때. 사이에는 공백·'·'·','만 허용하고 순서가 반대(여성 30대)여도 찾는다.
-- 연령대 고객군: 나이 토큰. 앞이 숫자면(130대) 아니다. 라벨의 '50대+'는 '50대'로 본다.
-- 성별 고객군: 여성·여자(남성·남자), 또는 '성별 여' 표기.
-- 긴 이름(연령대·성별)부터 찾고, 찾은 글자는 가린 뒤 다음 이름을 찾는다. '20대 여성'은 연령대·성별 20대·여 하나로만 센다.
-- 한계: '20~30대'의 20은 나이 토큰으로 못 찾는다(30대만 찾는다).
+- 입력에 없는 고객군도 찾는다(판정에 없는 타깃을 잡으려고). 이름은 입력의 고객군 라벨과 맞으면 그 이름
+  (예: '50대' → '연령대 50대+'), 없으면 같은 앞말 규칙으로 만든다('연령대 40대').
+- 연령대·성별 고객군: 나이 토큰(30대)과 성별 표현(여성·여자·여)이 붙어 있을 때. 사이에는 공백·'·'·','·괄호만 허용하고
+  순서가 반대(여성 30대)여도 찾는다. 예: '30대 여성', '30대·여', '20대(여성)'.
+- 연령대 고객군: 나이 토큰(10대~90대). 앞이 숫자면(130대) 아니다.
+- 성별 고객군: 여성·여자(남성·남자), 또는 '성별 여' 표기. '여성용', '여자친구'는 아니다.
+- 연령대·성별, 연령대, 성별 순서로 찾고, 찾은 글자는 가린 뒤 다음을 찾는다. '20대 여성'은 연령대·성별 20대·여 하나로만 센다.
+- 한계
+  - '20~30대'의 20은 나이 토큰으로 못 찾는다(30대만 찾는다).
+  - '20 대 여성'처럼 숫자와 '대' 사이가 떨어진 표기는 나이 토큰으로 못 찾는다.
+  - '20대와 30대 여성'처럼 나열하면 '30대 여성'만 연령대·성별로 묶고 20대는 연령대로 따로 센다. 어느 쪽이 묶였는지는 판단하지 않는다.
+  - 입력에 없는 고객군은 소표본 목록에 없으므로 소표본 검사에서는 소표본으로 치지 않는다.
 """
 
 import re
@@ -24,9 +31,13 @@ KEY_TARGET_CANDIDATES_KEY = "핵심 타깃 후보"
 # 긴 차원 이름부터 맞춘다('연령대·성별'이 '연령대'로 먼저 읽히지 않게).
 DIMENSION_NAMES = sorted(SEGMENT_DIMENSIONS.values(), key=len, reverse=True)
 AGE_TOKEN = re.compile(r"\d+대")
+# 연령대 구간은 10대~90대. 앞이 숫자면(130대) 나이 토큰이 아니다. 3대 기업 같은 말을 걸러 낸다.
+AGE = r"(?<!\d)[1-9]0대"
+SEPARATORS = r"[\s·,()]*"
 # 가린 글자. 숫자도 한글도 공백도 아니라 앞뒤 규칙에 걸리지 않는다.
 MASK = "\x00"
-SEPARATORS = r"[\s·,]*"
+AGE_RE = re.compile(AGE)
+GENDERS = ("여", "남")
 
 
 def small_sample_groups(agent_input: dict) -> list[str]:
@@ -61,43 +72,61 @@ def split_group(name: str) -> tuple[str, str] | None:
     return None
 
 
-def gender_pattern(gender: str, with_notation: bool) -> str:
-    """성별 표현. 여(남)는 뒤에 한글이 오면(여러·남은) 아니다. 성별 고객군은 여성·여자와 '성별 여' 표기만 본다."""
-    if with_notation:
-        return rf"(?:{gender}성|{gender}자|성별\s*{gender}(?![가-힣]))"
-    return rf"(?:{gender}성|{gender}자|{gender}(?![가-힣]))"
-
-
-def group_pattern(name: str) -> tuple[int, re.Pattern[str]] | None:
-    """(찾는 순서, 패턴). 연령대·성별(0) → 연령대(1) → 성별(2)."""
+def group_key(name: str) -> tuple[str | None, str | None] | None:
+    """고객군 이름의 (나이 토큰, 성별). '연령대 50대+' → ('50대', None)."""
     parts = split_group(name)
     if parts is None:
         return None
-    label = parts[1]
-    age = AGE_TOKEN.search(label)
-    gender = "여" if "여" in label else "남" if "남" in label else None
-    if age and gender:
-        a, g = rf"(?<!\d){age.group()}", gender_pattern(gender, False)
-        return 0, re.compile(rf"{a}{SEPARATORS}{g}|{g}{SEPARATORS}{a}")
-    if age:
-        return 1, re.compile(rf"(?<!\d){age.group()}")
-    if gender:
-        return 2, re.compile(gender_pattern(gender, True))
-    return None
+    age = AGE_TOKEN.search(parts[1])
+    gender = "여" if "여" in parts[1] else "남" if "남" in parts[1] else None
+    return (age.group() if age else None, gender) if age or gender else None
+
+
+def gender_pattern(gender: str, with_notation: bool) -> str:
+    """성별 표현. 여(남)는 뒤에 한글이 오면(여러·남은) 아니다. 여성용·여자친구도 아니다.
+
+    성별 고객군은 여성·여자와 '성별 여' 표기만 본다.
+    """
+    words = rf"{gender}성(?!용|친구)|{gender}자(?!용|친구)"
+    if with_notation:
+        return rf"(?:{words}|성별\s*{gender}(?![가-힣]))"
+    return rf"(?:{words}|{gender}(?![가-힣]))"
 
 
 def find_groups(text: str, names: list[str]) -> list[str]:
-    """문장에 나온 고객군 이름을 names 순서로 돌려준다. 규칙은 모듈 설명 참고."""
+    """문장에 나온 고객군 이름을 나온 순서로 돌려준다. names는 입력의 고객군 이름이고, 규칙은 모듈 설명 참고."""
+    known = {}
+    for name in names:
+        if (key := group_key(name)) is not None:
+            known.setdefault(key, name)
+
     masked = unicodedata.normalize("NFC", text)
-    ordered = sorted(names, key=lambda n: (group_pattern(n) or (9, None))[0])
-    hits: set[str] = set()
-    for name in ordered:
-        found = group_pattern(name)
-        if found is None:
-            continue
-        spans = [m.span() for m in found[1].finditer(masked)]
-        if spans:
-            hits.add(name)
-            for start, end in spans:
-                masked = masked[:start] + MASK * (end - start) + masked[end:]
-    return [name for name in names if name in hits]
+    found: list[tuple[int, str]] = []
+
+    def scan(pattern: str, key_of, make_name) -> None:
+        nonlocal masked
+        for match in list(re.finditer(pattern, masked)):
+            key = key_of(match.group())
+            found.append((match.start(), known.get(key) or make_name(key)))
+            start, end = match.span()
+            masked = masked[:start] + MASK * (end - start) + masked[end:]
+
+    for gender in GENDERS:
+        word = gender_pattern(gender, False)
+        scan(
+            rf"{AGE}{SEPARATORS}{word}|{word}{SEPARATORS}{AGE}",
+            lambda s, g=gender: (AGE_RE.search(s).group(), g),
+            lambda k: f"연령대·성별 {k[0]}·{k[1]}",
+        )
+    scan(
+        AGE,
+        lambda s: (s, None),
+        lambda k: f"연령대 {k[0]}",
+    )
+    for gender in GENDERS:
+        scan(
+            gender_pattern(gender, True),
+            lambda s, g=gender: (None, g),
+            lambda k: f"성별 {k[1]}",
+        )
+    return list(dict.fromkeys(name for _, name in sorted(found)))
