@@ -9,6 +9,8 @@ uv sync
 uv run uvicorn app.main:app --reload
 ```
 
+`AI_SERVICE_TOKEN`을 설정하면 `/ai/v1/` 요청에 `Authorization: Bearer {토큰}`이 있어야 하고, 없거나 다르면 401 `UNAUTHORIZED`입니다. 비우면 검증하지 않습니다(`/health`, `/metrics`는 항상 검증 안 함).
+
 ## 검사
 
 ```bash
