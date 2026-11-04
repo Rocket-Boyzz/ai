@@ -1,6 +1,6 @@
 """고객군 이름 찾기와 에이전트 입력에서 고객군 목록 읽기. 소표본(smallSample)·판정 일치(judgement) 검사가 함께 쓴다.
 
-입력 필드 이름은 이 모듈 맨 위 상수에만 적는다. ROC-94에서 입력이 smallSampleGroups·keyTargetGroups·metrics로 바뀌면 여기만 고친다.
+입력 필드 이름(명세 docs/api/insight-input.md 3절)은 이 모듈 맨 위 상수에만 적는다.
 
 문장에서 고객군을 찾는 규칙(find_groups)
 - 고객군 이름은 '연령대 40대', '성별 여', '연령대·성별 20대·여'처럼 차원 이름과 그룹 라벨로 이뤄진다. NFC로 정규화한 문장에서 찾는다.
@@ -22,12 +22,18 @@
 import re
 import unicodedata
 
-from app.tools.metrics import SEGMENT_DIMENSIONS, UNIQUE_VIEWERS
-
 # 에이전트 입력 필드 이름
-METRICS_KEY = "지표"
-SMALL_SAMPLE_GROUPS_KEY = "소표본 고객군"
-KEY_TARGET_CANDIDATES_KEY = "핵심 타깃 후보"
+METRICS_KEY = "metrics"
+SMALL_SAMPLE_GROUPS_KEY = "smallSampleGroups"
+KEY_TARGET_CANDIDATES_KEY = "keyTargetGroups"
+
+# 고객군 이름 앞말(명세 4절 이름 규칙). 지표 이름 {앞말} {지표}의 앞말 차원이다.
+SEGMENT_DIMENSIONS = {
+    "ageGroup": "연령대",
+    "gender": "성별",
+    "ageGroupGender": "연령대·성별",
+}
+UNIQUE_VIEWERS = "고유 조회자 수"
 
 # 긴 차원 이름부터 맞춘다('연령대·성별'이 '연령대'로 먼저 읽히지 않게).
 DIMENSION_NAMES = sorted(SEGMENT_DIMENSIONS.values(), key=len, reverse=True)

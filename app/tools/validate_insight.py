@@ -17,6 +17,7 @@ from pydantic import ValidationError
 from app.agents.insight import Insight
 from app.rules.banned_phrases import all_banned_phrases
 from app.tools.customer_groups import (
+    METRICS_KEY,
     find_groups,
     key_target_candidates,
     known_groups,
@@ -40,15 +41,16 @@ AGE_GROUP = re.compile(r"\d+(?:\s*~\s*\d+)?대")
 # next 문장 맨 앞의 목록 번호(1. 2))
 LIST_NUMBER = re.compile(r"^\s*\d+[.)]\s*")
 # 쉼표 묶음(1,000)과 소수(14.6)를 숫자 하나로 본다. 앞의 부호는 값에 넣지 않는다.
-NUMBER = re.compile(r"(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?: ?(%|명|건|회))?")
+# 원·배는 ROC-94 명세 4절로 추가했다(ai ADR 2026-11-02 결정 2-5 표에는 없었다): 1,863원, 1.51배.
+NUMBER = re.compile(r"(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?: ?(%|명|건|회|원|배))?")
 # 숫자 바로 뒤 단위. 회는 건과 같은 단위로 본다.
-UNITS = {"%": "%", "명": "명", "건": "건", "회": "건"}
+UNITS = {"%": "%", "명": "명", "건": "건", "회": "건", "원": "원", "배": "배"}
 
 
 @dataclass(frozen=True)
 class Number:
     value: Decimal
-    unit: str | None  # %, 명, 건. 단위가 없으면 None
+    unit: str | None  # %, 명, 건, 원, 배. 단위가 없으면 None
     text: str  # 문장에 쓰인 그대로(실패 사유에 씀)
 
 
@@ -97,15 +99,13 @@ def schema_reasons(exc: ValidationError) -> list[str]:
 
 def check_numbers(insight: Insight, agent_input: dict) -> list[str]:
     """evidence는 지표 이름과 값을, 문장 항목은 문장 속 수치가 허용 값에 있는지 대조한다. 실패 사유 목록을 돌려준다."""
-    metrics: dict = agent_input.get("지표", {})
+    metrics: dict = agent_input.get(METRICS_KEY, {})
     reasons = []
 
     for item in insight.evidence:
         if item.metric not in metrics:
             reasons.append(f"numbers: 집계에 없는 근거 지표 '{item.metric}'")
-        elif metrics[item.metric] is None or not same_value(
-            item.value, metrics[item.metric]
-        ):
+        elif not same_value(item.value, metrics[item.metric]):
             reasons.append(
                 f"numbers: 근거 지표 '{item.metric}' 값 다름(인용 {item.value}, 집계 {metrics[item.metric]})"
             )
@@ -200,17 +200,16 @@ def extract_numbers(text: str) -> list[Number]:
 
 
 def allowed_numbers(agent_input: dict) -> dict[str | None, set[Decimal]]:
-    """문장에 쓸 수 있는 수치를 단위별로 모은다: 지표 값, 서버 판정 basis의 수치, 소표본 기준."""
+    """문장에 쓸 수 있는 수치를 단위별로 모은다: metrics 값, judgements[].basis의 수치, smallSampleRule의 수치."""
     allowed: dict[str | None, set[Decimal]] = {}
 
     def add(value: Decimal, unit: str | None) -> None:
         allowed.setdefault(unit, set()).add(value)
 
-    for name, value in agent_input.get("지표", {}).items():
-        if value is not None:
-            add(to_decimal(value), metric_unit(name))
-    texts = [j.get("basis", "") for j in agent_input.get("서버 판정", {}).values()]
-    texts.append(agent_input.get("소표본 기준", ""))
+    for name, value in agent_input.get(METRICS_KEY, {}).items():
+        add(to_decimal(value), metric_unit(name))
+    texts = [card.get("basis", "") for card in agent_input.get("judgements", [])]
+    texts.append(agent_input.get("smallSampleRule", ""))
     for text in texts:
         for number in extract_numbers(text):
             add(number.value, number.unit)
@@ -218,10 +217,14 @@ def allowed_numbers(agent_input: dict) -> dict[str | None, set[Decimal]]:
 
 
 def metric_unit(name: str) -> str | None:
-    """지표 이름으로 단위를 정한다. 고유 조회자 수는 '조회 수'로 끝나지 않으므로 먼저 본다."""
-    if "(%)" in name:
-        return "%"
-    if name.endswith(("고유 조회자 수", "고유 가상 구매자 수")):
+    """지표 이름으로 단위를 정한다(명세 4절). 이름 끝의 (%)·(원)·(배)가 단위이고, 사람 수는 …자 수, 건수는 조회 수·가상 구매 수다.
+
+    이름 끝에 단위 괄호가 없으면 아래 이름 끝으로 정하고, 어느 쪽도 아니면 단위 없음이다.
+    """
+    for mark in ("%", "원", "배"):
+        if name.endswith(f"({mark})"):
+            return mark
+    if name.endswith(("고유 조회자 수", "고유 가상 구매자 수", "고유 노출자 수")):
         return "명"
     if name.endswith(("조회 수", "가상 구매 수")):
         return "건"

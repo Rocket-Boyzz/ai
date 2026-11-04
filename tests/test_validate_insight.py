@@ -5,14 +5,13 @@ from decimal import Decimal
 
 import pytest
 
-from app.tools.metrics import to_agent_input
-from app.tools.sample_metrics import SAMPLE_METRICS
 from app.tools.validate_insight import (
     allowed_numbers,
     extract_numbers,
     metric_unit,
     validate_insight,
 )
+from tests.insight_inputs import sample_input
 
 
 def numbers(text: str) -> list[tuple[str, str | None]]:
@@ -32,6 +31,9 @@ def numbers(text: str) -> list[tuple[str, str | None]]:
         ("15/100", [("15", None), ("100", None)]),
         ("두 배, 첫 주", []),  # 한글 수사는 수치가 아님
         ("2주 더", [("2", None)]),
+        ("1,863원입니다", [("1863", "원")]),
+        ("약 1.51배 높습니다", [("1.51", "배")]),
+        ("1.51 배", [("1.51", "배")]),
     ],
 )
 def test_extract_numbers(text, expected) -> None:
@@ -67,6 +69,13 @@ def test_text_is_nfc_normalized() -> None:
         ("성별 여 고유 가상 구매자 수", "명"),
         ("조회 수", "건"),
         ("2026-10-19 주 가상 구매 수", "건"),
+        ("테스트 상품 100g당 가격(원)", "원"),
+        ("카테고리 100ml당 가격 중앙값(원)", "원"),
+        ("기존 상품 대비 상대 반응(배)", "배"),
+        ("고유 노출자 수", "명"),
+        ("노출 대비 조회율(%)", "%"),
+        ("가상 구매 전환율 95% 구간 상한(%)", "%"),
+        ("카테고리 중앙값 대비 가격 차이(%)", "%"),
     ],
 )
 def test_metric_unit(name, unit) -> None:
@@ -75,9 +84,16 @@ def test_metric_unit(name, unit) -> None:
 
 def test_allowed_numbers_come_from_metrics_basis_and_small_sample_rule() -> None:
     agent_input = {
-        "지표": {"고유 조회자 수": 100, "가상 구매 전환율(%)": 14.6, "조회 수": None},
-        "서버 판정": {"기간 추이": {"level": "변화", "basis": "조회자가 20명 늘었다"}},
-        "소표본 기준": "고유 조회자 30명 미만",
+        "metrics": {"고유 조회자 수": 100, "가상 구매 전환율(%)": 14.6},
+        "judgements": [
+            {
+                "key": "trend",
+                "label": "기간 추이",
+                "judgement": {"code": "rising", "tone": "positive", "label": "상승"},
+                "basis": "조회자가 20명 늘었다",
+            }
+        ],
+        "smallSampleRule": "고유 조회자 30명 미만",
     }
 
     assert allowed_numbers(agent_input) == {
@@ -86,11 +102,15 @@ def test_allowed_numbers_come_from_metrics_basis_and_small_sample_rule() -> None
     }
 
 
+def test_allowed_numbers_without_cards_use_only_metrics() -> None:
+    assert allowed_numbers({"metrics": {"조회 수": 5}}) == {"건": {Decimal(5)}}
+
+
 def test_sample_insight_numbers_pass_against_sample_metrics() -> None:
-    # 고정 예시 집계의 판정 근거(95% 구간, 30명 이상)를 인용한 문장은 통과한다.
-    agent_input = to_agent_input(SAMPLE_METRICS)
+    # 고정 예시 입력의 판정 근거(95% 구간, 30명 이상)를 인용한 문장은 통과한다.
+    agent_input = sample_input()
     reply = {
-        "conclusion": "가상 구매 전환율 15%의 95% 구간 안에 기존 상품 평균 20%가 있습니다.",
+        "conclusion": "가상 구매 전환율 15%의 95% 구간은 9.3~23.3%입니다.",
         "summary": "고유 조회자 100명 중 15명이 가상 구매했습니다.",
         "evidence": [{"metric": "가상 구매 전환율(%)", "value": 15.0}],
         "target": "고유 조회자 30명 이상인 고객군 중 뚜렷한 후보가 없습니다.",
@@ -112,9 +132,9 @@ def test_sample_insight_numbers_pass_against_sample_metrics() -> None:
     ]
 
 
-def test_null_metric_cannot_be_cited() -> None:
-    # 조회자 0명 고객군의 전환율(null)은 인용할 수 없다(ADR 확인 필요 항목).
-    agent_input = {"지표": {"성별 남 가상 구매 전환율(%)": None}}
+def test_metric_without_key_cannot_be_cited() -> None:
+    # 조회자 0명 고객군의 전환율은 키가 없다(명세 5절). 인용하면 집계에 없는 지표로 실패한다.
+    agent_input = {"metrics": {"성별 남 고유 조회자 수": 0}}
     reply = {
         "conclusion": "결론",
         "summary": "요약",
@@ -129,6 +149,62 @@ def test_null_metric_cannot_be_cited() -> None:
     result = validate_insight(json.dumps(reply, ensure_ascii=False), agent_input)
 
     assert result.checks["numbers"] == "fail"
+    assert "집계에 없는 근거 지표" in result.reasons[0]
+
+
+def test_won_and_times_units_are_checked_against_their_metrics() -> None:
+    agent_input = {
+        "metrics": {
+            "테스트 상품 100g당 가격(원)": 1863,
+            "기존 상품 대비 상대 반응(배)": 1.51,
+            "고유 조회자 수": 100,
+        }
+    }
+    base = {
+        "conclusion": "결론",
+        "summary": "요약",
+        "evidence": [{"metric": "테스트 상품 100g당 가격(원)", "value": 1863}],
+        "target": "타깃",
+        "improve": "개선",
+        "limit": "한계",
+        "risk": "위험",
+        "next": ["다음"],
+    }
+
+    def numbers_check(summary: str) -> str:
+        reply = {**base, "summary": summary}
+        result = validate_insight(json.dumps(reply, ensure_ascii=False), agent_input)
+        return result.checks["numbers"]
+
+    assert numbers_check("100g당 가격은 1,863원입니다.") == "pass"
+    assert numbers_check("반응은 1.51배입니다.") == "pass"
+    # 단위가 다르면 값이 입력에 있어도 실패한다(원 ↔ 명, 배 ↔ 원).
+    assert numbers_check("고유 조회자는 1,863명입니다.") == "fail"
+    assert numbers_check("가격은 1.51원입니다.") == "fail"
+    assert numbers_check("반응은 1,863배입니다.") == "fail"
+    assert numbers_check("가격은 1,900원입니다.") == "fail"
+
+
+def test_input_without_cards_and_lists_does_not_break_checks() -> None:
+    # judgements에 카드가 일부만 있거나 목록 필드가 없어도 검사가 오류 없이 돈다(명세 6절).
+    only_sample = {
+        **sample_input(),
+        "judgements": sample_input()["judgements"][:1],
+    }
+    reply = {
+        "conclusion": "판정 가능한 표본입니다.",
+        "summary": "고유 조회자 100명입니다.",
+        "evidence": [{"metric": "고유 조회자 수", "value": 100}],
+        "target": "핵심 타깃을 정하기 어렵습니다.",
+        "improve": "가격 판정이 없어 말하기 어렵습니다.",
+        "limit": "표본 한계가 있습니다.",
+        "risk": "아직 확인되지 않았습니다.",
+        "next": ["표본을 더 모읍니다."],
+    }
+
+    for agent_input in (only_sample, {"metrics": {"고유 조회자 수": 100}}):
+        result = validate_insight(json.dumps(reply, ensure_ascii=False), agent_input)
+        assert result.passed, result.reasons
 
 
 @pytest.mark.parametrize(
@@ -149,7 +225,7 @@ def test_blank_items_fail_schema_without_running_numbers(patch) -> None:
         **patch,
     }
 
-    result = validate_insight(json.dumps(reply, ensure_ascii=False), {"지표": {}})
+    result = validate_insight(json.dumps(reply, ensure_ascii=False), {"metrics": {}})
 
     assert result.checks == {"schema": "fail"}
     assert not result.passed
@@ -162,3 +238,30 @@ def test_schema_reasons_do_not_contain_reply_text() -> None:
 
     assert result.reasons
     assert all("응답원문표식" not in reason for reason in result.reasons)
+
+
+def test_every_sample_metric_gets_a_unit() -> None:
+    # 명세 4절 이름 규칙의 모든 지표가 단위를 받는다. 단위 없음(None)은 규칙에 없는 이름만이다.
+    assert [n for n in sample_input()["metrics"] if metric_unit(n) is None] == []
+
+
+def test_every_spec_metric_name_gets_a_unit() -> None:
+    names = [
+        "조회 수",
+        "가상 구매 수",
+        "고유 조회자 수",
+        "고유 가상 구매자 수",
+        "가상 구매 전환율(%)",
+        "가상 구매 전환율 95% 구간 하한(%)",
+        "가상 구매 전환율 95% 구간 상한(%)",
+        "고유 노출자 수",
+        "노출 대비 조회율(%)",
+        "테스트 상품 100ml당 가격(원)",
+        "카테고리 100ml당 가격 중앙값(원)",
+        "카테고리 100ml당 가격 25% 값(원)",
+        "카테고리 100ml당 가격 75% 값(원)",
+        "카테고리 중앙값 대비 가격 차이(%)",
+        "같은 카테고리 기존 상품 평균 가상 구매 전환율(%)",
+        "기존 상품 대비 상대 반응(배)",
+    ]
+    assert [n for n in names if metric_unit(n) is None] == []
