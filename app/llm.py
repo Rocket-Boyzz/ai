@@ -7,6 +7,17 @@ import litellm
 
 from app import settings
 
+# 다시 시도해도 같은 결과인 LLM 호출 오류(키·권한·요청·모델 이름). 하위 클래스(문맥 길이 초과 등)도 포함된다.
+# ROC-88 트렌드 해석(app/graphs/trend.py)과 같은 기준이다. 합칠 때 이 모듈의 것을 쓴다.
+CONFIG_ERRORS = (
+    litellm.AuthenticationError,
+    litellm.PermissionDeniedError,
+    litellm.BadRequestError,
+    litellm.NotFoundError,
+)
+# 공급자에 따라 위 클래스 대신 상태 코드만 붙은 APIError로 올 때가 있어 상태 코드로도 본다.
+CONFIG_ERROR_STATUS = frozenset({400, 401, 403, 404})
+
 
 async def complete_json(model: str, system_prompt: str, user_prompt: str) -> str | None:
     """JSON 출력 모드로 한 번 호출하고 응답 본문(JSON 문자열)을 돌려준다."""
@@ -22,3 +33,10 @@ async def complete_json(model: str, system_prompt: str, user_prompt: str) -> str
         num_retries=0,
     )
     return response.choices[0].message.content
+
+
+def is_config_error(exc: Exception) -> bool:
+    """다시 해도 같은 설정 오류(400·401·403·404)인지. 시간 초과·429·5xx·연결 오류는 False다."""
+    return isinstance(exc, CONFIG_ERRORS) or (
+        getattr(exc, "status_code", None) in CONFIG_ERROR_STATUS
+    )

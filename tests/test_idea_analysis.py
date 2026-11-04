@@ -1,21 +1,31 @@
-"""ROC-86: POST /ai/v1/idea-analyses가 202로 접수하고, 한 줄 소개를 서비스 세부 카테고리 하나로 분류한다.
+"""ROC-86·87: POST /ai/v1/idea-analyses가 202로 접수하고, 한 줄 소개를 서비스 세부 카테고리 하나로
+분류하면서(ROC-86) 같은 그래프에서 병렬로 요소를 나눈다(ROC-87).
 
-Decisions API는 부르지 않는다. 가짜 결정 클라이언트로 요청 내용과 결과 처리만 확인한다.
+Decisions API와 LLM은 부르지 않는다. 가짜 결정 클라이언트와 가짜 complete_json으로 처리만 확인한다.
 """
 
 import asyncio
+import json
+import threading
+import time
+from types import SimpleNamespace
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 from langchain_core.tracers.base import BaseTracer
 
+from app import settings
+from app.agents import elements as elements_module
+from app.agents.elements import PROMPT_VERSION as ELEMENTS_PROMPT_VERSION
 from app.classification import category as category_module
 from app.classification import decisions as decisions_module
 from app.classification.decisions import DecisionUnavailable
 from app.classification.prompts import PROMPT_VERSION
 from app.graphs import idea_analysis as idea_analysis_module
+from app.graphs.idea_analysis import idea_analysis_graph
 from app.main import app
+from tests.llm_errors import CONFIG_ERRORS
 
 client = TestClient(app)
 
@@ -32,6 +42,30 @@ CATEGORIES = [
     },
 ]
 REQUEST = {"oneLiner": "트러플 향을 더한 짜장 봉지라면", "categories": CATEGORIES}
+ELEMENTS_REPLY = {
+    "elements": [
+        {
+            "term": "트러플향",
+            "type": "ingredient",
+            "fromWord": "트러플 향을",
+            "alternatives": ["트러플오일"],
+            # 첫 후보와 같은 말·맛 표현·브랜드가 든 말은 서버가 거른다.
+            "compoundCandidates": [
+                "트러플봉지라면",
+                "트러플라면",
+                "트러플맛라면",
+                "농심트러플라면",
+            ],
+        },
+        {"term": "짜장", "type": "ingredient", "fromWord": "짜장", "alternatives": []},
+        {
+            "term": "봉지라면",
+            "type": "product",
+            "fromWord": "봉지라면",
+            "alternatives": ["라면"],
+        },
+    ]
+}
 
 
 class RunRecorder(BaseTracer):
@@ -73,6 +107,23 @@ class FakeDecisions:
 def no_sleep(monkeypatch):
     """결정 API 재시도 대기에서 실제로 잠들지 않는다."""
     monkeypatch.setattr(decisions_module.time, "sleep", lambda seconds: None)
+
+
+@pytest.fixture(autouse=True)
+def llm(monkeypatch) -> SimpleNamespace:
+    """요소 분해 LLM 대신 ELEMENTS_REPLY를 돌려준다. before_reply가 있으면 응답 전에 부르고, error가 있으면 올린다."""
+    fake = SimpleNamespace(calls=0, before_reply=None, error=None, reply=ELEMENTS_REPLY)
+
+    async def fake_complete_json(model: str, system_prompt: str, user_prompt: str):
+        fake.calls += 1
+        if fake.before_reply:
+            await fake.before_reply()
+        if fake.error:
+            raise fake.error
+        return json.dumps(fake.reply)
+
+    monkeypatch.setattr(elements_module, "complete_json", fake_complete_json)
+    return fake
 
 
 @pytest.fixture
@@ -121,6 +172,144 @@ def test_confident_category_is_mapped_to_service_category(decisions) -> None:
     }
 
 
+def reply_of(*items: dict) -> dict:
+    return {
+        "elements": [{"fromWord": i["term"], "alternatives": [], **i} for i in items]
+    }
+
+
+def test_compound_candidates_use_category_name_when_no_product_element(
+    decisions, llm
+) -> None:
+    decisions("50013941", 0.93)
+    llm.reply = reply_of(
+        {"term": "트러플", "type": "ingredient", "compoundCandidates": ["트러플라면"]}
+    )
+    request = {**REQUEST, "oneLiner": "트러플 듬뿍"}
+
+    job = run(request)
+
+    assert job["result"]["elements"][0]["compoundCandidates"] == [
+        {"product": "봉지라면", "terms": ["트러플봉지라면", "트러플라면"]}
+    ]
+
+
+def test_compound_candidates_per_product_when_two_products(decisions, llm) -> None:
+    decisions("50013941", 0.93)
+    llm.reply = reply_of(
+        {
+            "term": "치즈",
+            "type": "ingredient",
+            "compoundCandidates": ["치즈피자", "치즈파스타", "치즈도시락"],
+        },
+        {"term": "피자", "type": "product", "alternatives": ["냉동피자"]},
+        {"term": "파스타", "type": "product"},
+    )
+
+    job = run({**REQUEST, "oneLiner": "치즈 피자 파스타"})
+
+    elements = job["result"]["elements"]
+    assert elements[0]["compoundCandidates"] == [
+        {"product": "피자", "terms": ["치즈피자"]},
+        {"product": "파스타", "terms": ["치즈파스타"]},
+    ]
+    assert elements[1]["compoundCandidates"] == elements[2]["compoundCandidates"] == []
+
+
+def test_fallback_elements_have_no_compound_candidates(decisions, llm) -> None:
+    decisions("50013941", 0.93)
+    llm.reply = {"elements": []}
+
+    job = run()
+
+    result = job["result"]
+    assert result["elementSource"] == "fallback"
+    assert all(e["compoundCandidates"] == [] for e in result["elements"])
+
+
+def test_job_result_has_category_and_elements(decisions) -> None:
+    decisions("50013941", 0.93)
+
+    job = run()
+
+    assert job["status"] == "COMPLETED"
+    assert job["result"] == {
+        "category": {
+            "id": 12,
+            "path": ["식품", "라면/면류", "봉지라면"],
+            "naverCategoryCode": "50013941",
+            "confidence": 0.93,
+            "needsConfirmation": False,
+        },
+        "elements": [
+            {
+                "term": "트러플",
+                "type": "ingredient",
+                "fromWord": "트러플 향을",
+                "alternatives": ["트러플오일"],
+                "compoundCandidates": [
+                    {"product": "봉지라면", "terms": ["트러플봉지라면", "트러플라면"]}
+                ],
+            },
+            {
+                "term": "짜장",
+                "type": "ingredient",
+                "fromWord": "짜장",
+                "alternatives": [],
+                "compoundCandidates": [
+                    {"product": "봉지라면", "terms": ["짜장봉지라면"]}
+                ],
+            },
+            {
+                "term": "봉지라면",
+                "type": "product",
+                "fromWord": "봉지라면",
+                "alternatives": ["라면"],
+                "compoundCandidates": [],
+            },
+        ],
+        "elementSource": "llm",
+        "keywords": ["트러플", "짜장", "봉지라면"],
+        "combinations": ["트러플짜장"],
+        "attempts": 1,
+    }
+
+
+def test_classification_and_elements_run_in_parallel(decisions, llm) -> None:
+    # 두 노드가 서로 상대가 시작하기를 기다린다. 차례로 실행되면 먼저 도는 쪽이 시간 초과로 False를 본다.
+    classify_started, elements_started = threading.Event(), threading.Event()
+    seen = {}
+    fake = decisions("50013941")
+    create = fake.create
+
+    def create_after_elements_start(**request) -> dict:
+        classify_started.set()
+        seen["classify"] = elements_started.wait(5)
+        return create(**request)
+
+    async def wait_for_classify() -> None:
+        elements_started.set()
+        seen["elements"] = await asyncio.to_thread(classify_started.wait, 5)
+
+    fake.create = create_after_elements_start
+    llm.before_reply = wait_for_classify
+
+    job = run()
+
+    assert seen == {"classify": True, "elements": True}
+    assert job["status"] == "COMPLETED"
+    assert set(job["result"]) >= {"category", "elements"}
+
+
+def test_graph_starts_both_nodes_from_start() -> None:
+    edges = {(e.source, e.target) for e in idea_analysis_graph.get_graph().edges}
+
+    assert {("__start__", "classify"), ("__start__", "split_elements")} <= edges
+    # 두 노드가 모두 끝난 뒤 한 곳(finish)에서 실패 여부를 정한다.
+    assert {("classify", "finish"), ("split_elements", "finish")} <= edges
+    assert ("finish", "__end__") in edges
+
+
 def test_low_confidence_category_needs_confirmation(decisions) -> None:
     decisions("50014000", 0.6)
 
@@ -146,10 +335,13 @@ def test_classifier_gets_one_liner_and_request_categories(decisions) -> None:
     assert data["상품명"] == "트러플 향을 더한 짜장 봉지라면"
 
 
-def test_unmapped_category_fails_job(decisions) -> None:
+def test_unmapped_category_fails_job(decisions, llm) -> None:
     decisions("CATEGORY_UNMAPPED", 0.88)
 
     job = run()
+
+    # 요소 분해가 성공해도 분류가 실패하면 작업은 CATEGORY_UNMAPPED로 끝난다.
+    assert llm.calls == 1
 
     assert job["status"] == "FAILED"
     assert job["error"] == {
@@ -291,6 +483,56 @@ def test_duplicate_categories_are_rejected(duplicate: dict) -> None:
     assert response.json()["error"]["code"] == "INVALID_INPUT"
 
 
+def test_element_config_error_fails_job_even_if_classified(decisions, llm) -> None:
+    # 분류는 성공해도 요소 분해 LLM이 설정 오류(401 등)면 작업 전체를 AI_UNAVAILABLE로 끝낸다(사용자 결정).
+    decisions("50013941", 0.93)
+    llm.error = CONFIG_ERRORS["auth"]()
+
+    job = run()
+
+    assert job["status"] == "FAILED"
+    assert job["error"]["code"] == "AI_UNAVAILABLE"
+    assert job["error"]["details"] == {"attempts": 1}
+    assert llm.calls == 1
+    assert "result" not in job
+
+
+@pytest.mark.parametrize("first", ["classify", "split_elements"])
+def test_both_failures_pick_ai_unavailable_regardless_of_order(
+    decisions, llm, first
+) -> None:
+    # 분류는 CATEGORY_UNMAPPED, 요소 분해는 설정 오류로 둘 다 실패한다. 어느 쪽이 먼저 끝나도
+    # AI_UNAVAILABLE(설정·호출 오류)이 CATEGORY_UNMAPPED보다 앞선다. 시스템 오류는 운영자가 알아야 하고,
+    # 그 상태의 분류 결과도 믿기 어렵다(2026-11-03 사용자 결정).
+    classify_done, elements_done = threading.Event(), threading.Event()
+    fake = decisions("CATEGORY_UNMAPPED", 0.9)
+    create = fake.create
+
+    def create_in_order(**request) -> dict:
+        if first == "split_elements":
+            elements_done.wait(5)
+            time.sleep(0.2)  # 요소 노드가 실패를 올릴 시간
+        reply = create(**request)
+        classify_done.set()
+        return reply
+
+    async def reply_in_order() -> None:
+        if first == "classify":
+            await asyncio.to_thread(classify_done.wait, 5)
+            await asyncio.sleep(0.2)  # 분류 노드가 실패를 올릴 시간
+        elements_done.set()
+
+    fake.create = create_in_order
+    llm.before_reply = reply_in_order
+    llm.error = CONFIG_ERRORS["auth"]()
+
+    job = run()
+
+    assert job["status"] == "FAILED"
+    assert job["error"]["code"] == "AI_UNAVAILABLE"
+    assert job["error"]["details"] == {"attempts": 1}
+
+
 @pytest.mark.parametrize("error", [KeyError("x"), TypeError("x"), ValueError("x")])
 def test_classifier_code_bug_is_internal_error_not_ai_unavailable(
     monkeypatch, error
@@ -335,3 +577,32 @@ def test_classify_run_metadata_has_model_and_prompt_version(decisions) -> None:
     classify_run = next(r for r in recorder.runs if r.name == "classify")
     assert classify_run.metadata["model"] == decisions_module.decision_model()
     assert classify_run.metadata["promptVersion"] == PROMPT_VERSION
+
+
+def test_elements_node_logs_model_and_prompt_version(decisions, caplog) -> None:
+    decisions("50013941")
+    caplog.set_level("INFO", logger="app.graphs.idea_analysis")
+
+    run()
+
+    assert (
+        f"model={settings.IDEA_MODEL} promptVersion={ELEMENTS_PROMPT_VERSION}"
+        in caplog.text
+    )
+    assert REQUEST["oneLiner"] not in caplog.text
+
+
+def test_elements_run_metadata_has_model_and_prompt_version(decisions) -> None:
+    decisions("50013941")
+    recorder = RunRecorder()
+    graph_input = {"one_liner": REQUEST["oneLiner"], "categories": CATEGORIES}
+
+    asyncio.run(
+        idea_analysis_module.idea_analysis_graph.ainvoke(
+            graph_input, {"callbacks": [recorder]}
+        )
+    )
+
+    elements_run = next(r for r in recorder.runs if r.name == "split_elements")
+    assert elements_run.metadata["model"] == settings.IDEA_MODEL
+    assert elements_run.metadata["promptVersion"] == ELEMENTS_PROMPT_VERSION
