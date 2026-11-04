@@ -8,12 +8,13 @@
 """
 
 import csv
+import math
 import re
 from pathlib import Path
 
 from pydantic import BaseModel, Field
 
-from .decisions import Choice, ask_choice, default_client
+from .decisions import Choice, DecisionUnavailable, ask_choice, default_client
 from .prompts import (
     CATEGORY_NOTES,
     DEVELOPER_PROMPT,
@@ -141,6 +142,11 @@ def classify_category(
             needs_review=True,
             probabilities={},
         )
+    # NaN·무한대·범위 밖 값은 자동 확정 판단(AUTO_ACCEPT)을 틀리게 하므로 응답 형식 오류로 본다(재시도 없음).
+    if answer.confidence is None or not (
+        math.isfinite(answer.confidence) and 0 <= answer.confidence <= 1
+    ):
+        raise DecisionUnavailable("결정 모델 응답 형식이 올바르지 않습니다: confidence")
     known = answer.choice in choices and answer.choice != CATEGORY_UNMAPPED
     confident = answer.confidence is not None and answer.confidence >= AUTO_ACCEPT
     return CategoryResult(

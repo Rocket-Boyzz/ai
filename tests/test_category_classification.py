@@ -228,6 +228,23 @@ def test_api_error_after_three_attempts_raises() -> None:
     assert len(client.requests) == 3
 
 
+@pytest.mark.parametrize(
+    "confidence",
+    [1.5, -0.1, float("nan"), float("inf")],
+    ids=["over", "under", "nan", "inf"],
+)
+def test_confidence_outside_unit_range_raises_decision_unavailable(
+    confidence: float,
+) -> None:
+    # 범위 밖 신뢰도는 자동 확정(AUTO_ACCEPT) 판단을 틀리게 하므로 응답 형식 오류로 본다(재시도 없음).
+    client = FakeDecisions("50013941", confidence)
+
+    with pytest.raises(DecisionUnavailable):
+        classify_category(ProductInput(name="라면"), CATEGORIES, client=client)
+
+    assert len(client.requests) == 1
+
+
 def test_bundled_labeled_examples_load() -> None:
     examples = load_labeled_examples()
 
