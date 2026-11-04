@@ -200,14 +200,18 @@ def extract_numbers(text: str) -> list[Number]:
 
 
 def allowed_numbers(agent_input: dict) -> dict[str | None, set[Decimal]]:
-    """문장에 쓸 수 있는 수치를 단위별로 모은다: metrics 값, judgements[].basis의 수치, smallSampleRule의 수치."""
+    """문장에 쓸 수 있는 수치를 단위별로 모은다: metrics 값, judgements[].basis의 수치, smallSampleRule의 수치.
+
+    문장 수치는 부호를 떼고 뽑으므로(ADR 결정 2-3) metrics 값도 절댓값으로 담는다(-5 → 5).
+    한계: 부호(높다·낮다 방향)는 보지 않는다. 가격 차이가 -5%일 때 '5% 높습니다'도 통과한다.
+    """
     allowed: dict[str | None, set[Decimal]] = {}
 
     def add(value: Decimal, unit: str | None) -> None:
         allowed.setdefault(unit, set()).add(value)
 
     for name, value in agent_input.get(METRICS_KEY, {}).items():
-        add(to_decimal(value), metric_unit(name))
+        add(abs(to_decimal(value)), metric_unit(name))
     texts = [card.get("basis", "") for card in agent_input.get("judgements", [])]
     texts.append(agent_input.get("smallSampleRule", ""))
     for text in texts:

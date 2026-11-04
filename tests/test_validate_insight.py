@@ -265,3 +265,33 @@ def test_every_spec_metric_name_gets_a_unit() -> None:
         "기존 상품 대비 상대 반응(배)",
     ]
     assert [n for n in names if metric_unit(n) is None] == []
+
+
+def negative_check(summary: str, evidence_value: int) -> dict[str, str]:
+    agent_input = {"metrics": {"카테고리 중앙값 대비 가격 차이(%)": -5}}
+    reply = {
+        "conclusion": "결론",
+        "summary": summary,
+        "evidence": [
+            {"metric": "카테고리 중앙값 대비 가격 차이(%)", "value": evidence_value}
+        ],
+        "target": "타깃",
+        "improve": "개선",
+        "limit": "한계",
+        "risk": "위험",
+        "next": ["다음"],
+    }
+    return validate_insight(json.dumps(reply, ensure_ascii=False), agent_input).checks
+
+
+@pytest.mark.parametrize(
+    "summary", ["카테고리 중앙값보다 5% 낮습니다.", "차이는 -5%입니다."]
+)
+def test_negative_metric_can_be_cited_without_sign(summary) -> None:
+    # 문장 수치는 부호를 떼고 뽑으므로 허용 값도 절댓값이다. 높다·낮다 방향은 보지 않는다(한계).
+    assert negative_check(summary, -5)["numbers"] == "pass"
+
+
+def test_negative_evidence_value_keeps_sign() -> None:
+    assert negative_check("요약", -5)["numbers"] == "pass"
+    assert negative_check("요약", 5)["numbers"] == "fail"

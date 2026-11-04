@@ -8,16 +8,27 @@ input은 backend가 대시보드와 같은 계산으로 만든다. AI 서버는 
 import math
 from typing import Annotated, Any
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    field_validator,
+)
+
+# metrics 키의 최소 경계. 이름 규칙(명세 4절) 자체는 강제하지 않는다. 개인 단위 데이터나 과도하게 큰 입력이
+# 그대로 프롬프트로 가는 것을 막으려는 값이다. 가장 긴 정상 이름은 40자 안팎, 정상 지표 수는 수십~백여 개다.
+METRIC_NAME_MAX_LENGTH = 100
+METRICS_MAX_COUNT = 500
 
 
 def check_number(value: Any) -> Any:
     """int·float만 통과시킨다. bool은 int의 하위 타입이라 따로 막는다."""
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, int | float)
-        or not math.isfinite(value)
-    ):
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise ValueError("숫자여야 합니다")  # noqa: TRY004  (pydantic은 ValueError만 검증 오류로 바꾼다)
+    # 아주 큰 int(10**400)는 isfinite가 OverflowError를 내므로 float만 검사한다.
+    if isinstance(value, float) and not math.isfinite(value):
         raise ValueError("숫자여야 합니다")
     return value
 
@@ -59,6 +70,15 @@ class InsightInput(BaseModel):
     small_sample_groups: list[str] = Field(alias="smallSampleGroups")
     key_target_groups: list[str] = Field(alias="keyTargetGroups")
     judgements: list[Judgement]
+
+    @field_validator("metrics")
+    @classmethod
+    def check_metric_names(cls, metrics: dict[str, Any]) -> dict[str, Any]:
+        if len(metrics) > METRICS_MAX_COUNT:
+            raise ValueError(f"지표는 {METRICS_MAX_COUNT}개까지 받습니다")
+        if any(not 0 < len(name) <= METRIC_NAME_MAX_LENGTH for name in metrics):
+            raise ValueError(f"지표 이름은 1~{METRIC_NAME_MAX_LENGTH}자여야 합니다")
+        return metrics
 
     def as_agent_dict(self) -> dict:
         """명세의 필드 이름(camelCase) 그대로 에이전트·검사 입력(dict)으로 돌려준다."""

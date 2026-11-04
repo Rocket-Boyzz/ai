@@ -365,3 +365,52 @@ def test_insight_schema_rejects_missing_conclusion_or_bad_next(reply) -> None:
     # ROC-92: conclusion이 없거나 next가 1개 이상의 목록이 아니면 스키마에 맞지 않는다.
     with pytest.raises(ValidationError):
         Insight.model_validate_json(json.dumps(reply))
+
+
+def test_huge_int_metric_is_rejected_not_500(llm) -> None:
+    # 10**400은 math.isfinite에서 OverflowError가 나던 값이다. JSON 숫자 그대로 보낸다.
+    text = json.dumps(sample_request()).replace(
+        '"고유 조회자 수": 100', f'"고유 조회자 수": 1{"0" * 400}'
+    )
+    response = client.post(
+        "/ai/v1/insights", content=text, headers={"Content-Type": "application/json"}
+    )
+
+    assert response.status_code in (202, 400)
+    if response.status_code == 400:
+        assert response.json()["error"]["code"] == "INVALID_INPUT"
+
+
+def test_check_number_accepts_huge_int_and_rejects_non_finite() -> None:
+    from app.insight_input import check_number
+
+    assert check_number(10**400) == 10**400
+    for bad in (float("inf"), float("nan"), True):
+        with pytest.raises(ValueError):
+            check_number(bad)
+
+
+@pytest.mark.parametrize(
+    "metrics",
+    [
+        {"": 1},
+        {"가" * 101: 1},
+        {f"지표 {i}": i for i in range(501)},
+    ],
+    ids=["empty-key", "long-key", "too-many"],
+)
+def test_metrics_key_bounds_are_rejected(llm, metrics) -> None:
+    body = sample_request()
+    body["input"]["metrics"] = metrics
+
+    assert invalid_input_fields(body) == ["input.metrics"]
+    assert llm.calls == []
+
+
+def test_metrics_key_bounds_allow_the_limits(llm) -> None:
+    body = sample_request()
+    body["input"]["metrics"] = {"가" * 100: 1, "고유 조회자 수": 100} | {
+        f"지표 {i}": i for i in range(498)
+    }
+
+    assert client.post("/ai/v1/insights", json=body).status_code == 202
