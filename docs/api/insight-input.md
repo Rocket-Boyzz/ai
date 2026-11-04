@@ -2,7 +2,7 @@
 
 backend가 AI 인사이트를 요청할 때 AI 서버에 넘기는 집계·서버 판정의 경로, 필드 이름, 값 규칙, 인증을 정한다.
 
-- 상태: **제안**. BE 확인 후 확정한다. 확정되면 공통 ADR-030의 미정 항목(입력 경로·필드 이름·서비스 간 인증·0명 고객군 표기)을 닫는다.
+- 상태: **확정** (2026-11-04). BE 문주현 확인(Jira ROC-94 댓글, ROC-187 기준). 공통 ADR-030의 미정 항목(입력 경로·필드 이름·서비스 간 인증·0명 고객군 표기)을 닫는 초안은 따로 만든다(Confluence는 확인 후 반영).
 - 관련: Jira ROC-94 · 선행 ROC-92(완료), ROC-138(backend PR #115, 2026-11-04 병합) · 함께 보는 일 ROC-93(수치 검사), ROC-95(소표본 검사), ROC-161(카테고리 비교 범위)
 - 근거: 공통 ADR-001·016·025·029·030·037·039·040·042·043, AI 서버 API 명세서 §3·§6·§8, 요구사항 AIR-005·009·010, `docs/metrics/dashboard-metrics.md`(ROC-157, PR #57)
 - 기준 코드: backend `develop`(PR #115 병합 후, `ProductMetricsResponse.Proposed`, `docs/adr/2026-11-03-dashboard-judgements.md`)·backend PR #124(AI 서버 호출 클라이언트), ai `develop`(`app/tools/metrics.py`의 `to_agent_input`)
@@ -13,7 +13,7 @@ backend가 AI 인사이트를 요청할 때 AI 서버에 넘기는 집계·서�
 2. **만드는 곳:** `input`은 backend가 대시보드 지표 응답과 같은 계산으로 만든다. AI 서버는 값을 고치거나 계산하지 않고 그대로 프롬프트와 검사에 쓴다(ADR-030).
 3. **형식:** 바깥 필드는 영문 camelCase다. 지표는 `metrics` 하나에 `한국어 지표 이름 → 값`으로 펼친다. 비율은 퍼센트다.
 4. **값이 없을 때:** 분모가 0이라 값이 없는 지표(조회자 0명 고객군의 전환율 등)는 키를 넣지 않는다. 0으로 채우지 않는다.
-5. **인증:** AI 서버가 backend를 부르지 않으므로 이 API만을 위한 새 인증은 없다. backend → AI 서버 인증은 다른 AI API와 같이 따로 정한다(7절).
+5. **인증:** AI 서버가 backend를 부르지 않으므로 이 API만을 위한 새 인증은 없다. backend → AI 서버는 모든 AI API에 공통인 Bearer 토큰이다(7절, ROC-193).
 
 ## 2. 전달 방식
 
@@ -186,6 +186,9 @@ ai `app/tools/sample_metrics.py`의 고정 예시 수치(고유 조회자 100명
 - 0명 고객군도 `smallSampleGroups`에 넣는다(30명 미만).
 - **데이터 없음**(조회·구매 0건)이면 backend가 접수 단계에서 422 `NO_DATA`로 끝내고 AI 서버를 부르지 않는다(ADR-040 3-1). AI 서버도 `고유 조회자 수`가 0이면 `NO_DATA`로 끝낸다.
 - 소표본이어도 요청한다. 리포트는 막지 않는다(ADR-039).
+- **전환율이 구간 상한보다 클 수 있다.** 기간 안에 조회하지 않은 구매자가 섞이면 고유 가상 구매자 수가 고유 조회자 수보다 클 수 있다. backend는 이때 윌슨 구간만 구매자 수를 조회자 수로 잘라 계산한다(backend 임시 규칙). 그래서 `가상 구매 전환율(%)`(자르지 않은 값)이 `… 95% 구간 상한(%)`보다 클 수 있다.
+  - 수치 검사는 인용한 값이 입력에 있는지만 보고 값끼리 크기를 비교하지 않아 영향이 없다.
+  - 리포트가 "전환율이 구간 밖"처럼 해석하지 않게 하는 처리는 이 경우가 실제로 나오면 정한다.
 
 ## 6. 서버 판정 `judgements`
 
@@ -214,8 +217,12 @@ ai `app/tools/sample_metrics.py`의 고정 예시 수치(고유 조회자 100명
 
 | 상태 | 코드 | 상황 |
 | --- | --- | --- |
-| 400 | `INVALID_INPUT` | `input`이 없거나 필수 필드가 빠짐, `metrics` 값이 숫자가 아님. `details.fields`에 필드 경로 |
+| 400 | `INVALID_INPUT` | `input`이 없거나 필수 필드가 빠짐, `metrics` 값이 숫자가 아님. `details.fields`에 필드 경로(아래) |
 | 400 | `INVALID_RANGE` | `from`이 `to`보다 늦음(지금과 같음) |
+
+- `details.fields`: `[{"field": "input.metrics.고유 조회자 수", "reason": "..."}]`
+  - `field`: 요청 본문 기준 경로를 `.`으로 잇는다(맨 앞 `body`는 뺀다). 배열은 숫자 칸이다(`input.judgements.0.basis`).
+  - `reason`: 지금은 Pydantic 영어 메시지다. backend 테스트는 `field`만 비교한다. 사용자에게 보일지는 ROC-186에서 정한다.
 
 실행 중 오류(`NO_DATA`, `INSIGHT_VALIDATION_FAILED`, `AI_UNAVAILABLE`)는 지금처럼 작업 `FAILED`의 `error`로 돌려준다.
 
@@ -228,15 +235,15 @@ ai `app/tools/sample_metrics.py`의 고정 예시 수치(고유 조회자 100명
 | AI | `InsightRequest`에 `input` 받기, `fetch_metrics`·`to_agent_input` 지우기, 고정 예시는 테스트로 옮기기 | ROC-94 |
 | AI | 검사·프롬프트가 `metrics`·`smallSampleGroups`·`judgements[].code`를 읽게 바꾸기. `(원)`·`(배)` 단위 추가 | ROC-94, ROC-93·95 |
 | AI·QA | 평가 사례(ROC-91 `tests/fixtures/insight`)를 이 형식으로 맞추기 | ROC-94 |
-| 문서 | 공통 ADR-030 미정 항목 닫기, AI 서버 API 명세서 §6·§8, 백엔드 API 명세서 §11 | 확정 후 |
+| 문서 | 공통 ADR-030 미정 항목 닫기, AI 서버 API 명세서 §6·§8(pull·`get_aggregated_metrics` → push·`input`, §8 예시 이름), 백엔드 API 명세서 §11 | ROC-94 (초안 작성, Confluence는 확인 후 반영) |
 
 - 참고 구현: 지금 ai `app/tools/metrics.py`의 `to_agent_input`이 이름 규칙(4절)대로 지표를 펼친다. BE가 옮길 때 참고할 수 있다. 다만 소표본은 BE `smallSample` 값을 쓰고, 0명 칸 전환율은 키를 뺀다(지금 코드와 다름).
 
 ## 10. 확인 필요
 
-- [ ] **BE:** 전달 방식(요청 본문에 담기, 2절)으로 가도 되는지
-- [ ] **BE:** 바깥 필드 이름(`input`, `smallSampleGroups`, `keyTargetGroups`, `judgements`)과 지표 이름 표(4절)
-- [ ] **BE:** 구간 지표를 연령대·성별까지만 넣는 것(교차 칸은 `segmentIntervals`에 없음)
+- [x] **BE:** 전달 방식(요청 본문에 담기, 2절): 확정(ROC-94 Jira 댓글, 2026-11-04)
+- [x] **BE:** 바깥 필드 이름(`input`, `smallSampleGroups`, `keyTargetGroups`, `judgements`)과 지표 이름 표(4절): 확정(같은 댓글)
+- [x] **BE:** 구간 지표를 연령대·성별까지만 넣는 것(교차 칸은 `segmentIntervals`에 없음): 확정(같은 댓글)
 - [ ] **BE·FE:** 리포트 머리의 기간·고유 조회자를 작업 결과에 담을지(ADR-040 3-3 ❓). 담는다면 AI가 `input.range`·`고유 조회자 수`를 그대로 돌려줄 수 있다
 - [x] **팀:** backend → AI 서버 인증 방식(7절): 공유 Bearer 토큰으로 맞춤(backend #124, AI는 ROC-193)
 - [ ] 가격 평가(`'비싸다' 비율`, FR-039)를 넣을지는 ADR-029 미정 그대로다. 정해지면 `가격 평가 응답 수`, `가격 평가 '비싸다' 비율(%)`로 더한다
