@@ -88,6 +88,30 @@ def set_sentence(insight: dict, name: str, sentence: str) -> None:
     insight[name] = [sentence] if isinstance(insight[name], list) else sentence
 
 
+@given(
+    parsers.parse("30대 여성 고객군의 고유 조회자가 {viewers:d}명이고"),
+    target_fixture="small_group_viewers",
+)
+def set_30s_female_group(agent_input: dict, viewers: int) -> int:
+    """30명 미만이면 입력의 소표본 고객군 목록에 넣는다(to_agent_input과 같은 기준)."""
+    group = "연령대·성별 30대·여"
+    agent_input["지표"][f"{group} 고유 조회자 수"] = viewers
+    if viewers < SMALL_SAMPLE_MIN_VIEWERS:
+        agent_input["소표본 고객군"].append(group)
+    return viewers
+
+
+@given("생성된 인사이트가 30대 여성을 핵심 타깃으로 결론 내리고")
+def conclude_30s_female_target(insight: dict) -> None:
+    insight["conclusion"] = "30대 여성이 핵심 타깃입니다."
+    insight["target"] = "30대 여성을 핵심 타깃으로 정합니다."
+
+
+@given("생성된 인사이트가 30대 여성을 limit 항목에서 표본이 적다고만 언급하고")
+def mention_30s_female_in_limit(insight: dict) -> None:
+    insight["limit"] = "30대 여성 고객군은 표본이 적어 해석에 한계가 있습니다."
+
+
 @when("인사이트 검증을 실행하면", target_fixture="validation")
 def run_validation(insight: dict, agent_input: dict):
     return validate_insight(json.dumps(insight, ensure_ascii=False), agent_input)
