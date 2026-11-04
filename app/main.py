@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException
 
+from app.graphs.idea_analysis import idea_analysis_graph
 from app.graphs.insight import insight_graph
 from app.graphs.ping import ping_graph
 from app.graphs.trend import trend_graph
@@ -20,6 +21,9 @@ app.middleware("http")(record_http_metrics)
 
 INVALID_INPUT = ("INVALID_INPUT", "입력 값을 확인해 주세요.")
 INVALID_RANGE = ("INVALID_RANGE", "조회 시작일이 종료일보다 늦습니다.")
+ONE_LINER_REQUIRED = ("ONE_LINER_REQUIRED", "한 줄 소개를 입력해 주세요.")
+# 한 줄 소개 길이 상한(글자 수). 넘으면 INVALID_INPUT이다.
+ONE_LINER_MAX_LENGTH = 200
 # 라우팅에서 나는 HTTP 오류. 코드·메시지는 백엔드 ErrorCode와 같게 둔다.
 HTTP_ERRORS = {
     404: ("NOT_FOUND", "요청한 대상을 찾을 수 없습니다."),
@@ -79,6 +83,25 @@ class InsightRequest(BaseModel):
     unit: Literal["day", "week"]
 
 
+class ServiceCategory(BaseModel):
+    id: int
+    path: list[str]
+    naver_category_code: str = Field(alias="naverCategoryCode")
+
+
+class IdeaAnalysisRequest(BaseModel):
+    one_liner: str = Field(alias="oneLiner", max_length=ONE_LINER_MAX_LENGTH)
+    # 서비스 세부 카테고리 전체. 분류는 이 목록 안에서만 고른다.
+    categories: list[ServiceCategory]
+
+
+def has_duplicate_category(categories: list[ServiceCategory]) -> bool:
+    """id나 naverCategoryCode가 겹치면 분류 결과를 어느 카테고리로 돌려줄지 정할 수 없다."""
+    ids = {c.id for c in categories}
+    codes = {c.naver_category_code for c in categories}
+    return len(ids) != len(categories) or len(codes) != len(categories)
+
+
 @app.get("/health")
 async def health() -> dict[str, str]:
     return {"status": "ok"}
@@ -92,6 +115,23 @@ async def metrics() -> Response:
 @app.post("/ai/v1/ping", status_code=202)
 async def ping(body: PingRequest, background_tasks: BackgroundTasks) -> dict:
     return start_job(background_tasks, "ping", ping_graph, {"message": body.message})
+
+
+@app.post("/ai/v1/idea-analyses", status_code=202, response_model=None)
+async def create_idea_analysis(
+    body: IdeaAnalysisRequest, request: Request, background_tasks: BackgroundTasks
+) -> dict | JSONResponse:
+    if not body.one_liner.strip():
+        return error_response(request, 400, *ONE_LINER_REQUIRED)
+    if not body.categories or has_duplicate_category(body.categories):
+        return error_response(request, 400, *INVALID_INPUT)
+    graph_input = {
+        "one_liner": body.one_liner,
+        "categories": [c.model_dump(by_alias=True) for c in body.categories],
+    }
+    return start_job(
+        background_tasks, "idea_analysis", idea_analysis_graph, graph_input
+    )
 
 
 @app.post("/ai/v1/insights", status_code=202, response_model=None)
