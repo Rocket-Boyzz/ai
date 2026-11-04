@@ -1,0 +1,751 @@
+{
+ "oneLiner": "닭가슴살로 만든 매콤한 냉동 피자",
+ "category": {
+  "path": [
+   "식품",
+   "냉동/간편조리식품",
+   "피자"
+  ]
+ },
+ "period": {
+  "startDate": "2026-09-07",
+  "endDate": "2026-11-01",
+  "timeUnit": "week"
+ },
+ "groups": [
+  {
+   "scope": "elements",
+   "categoryName": "식품",
+   "items": [
+    {
+     "term": "닭가슴살",
+     "queriedTerm": "닭가슴살",
+     "type": "ingredient",
+     "status": "ok",
+     "weekly": [
+      {
+       "period": "2026-09-07",
+       "ratio": 100
+      },
+      {
+       "period": "2026-09-14",
+       "ratio": 82.78593
+      },
+      {
+       "period": "2026-09-21",
+       "ratio": 59.65996
+      },
+      {
+       "period": "2026-09-28",
+       "ratio": 85.52936
+      },
+      {
+       "period": "2026-10-05",
+       "ratio": 72.54636
+      },
+      {
+       "period": "2026-10-12",
+       "ratio": 79.96522
+      },
+      {
+       "period": "2026-10-19",
+       "ratio": 76.58423
+      },
+      {
+       "period": "2026-10-26",
+       "ratio": 75.85007
+      }
+     ],
+     "gender": [
+      {
+       "period": "2026-09-07",
+       "group": "f",
+       "ratio": 72.94776
+      },
+      {
+       "period": "2026-09-07",
+       "group": "m",
+       "ratio": 100
+      },
+      {
+       "period": "2026-09-14",
+       "group": "f",
+       "ratio": 58.54477
+      },
+      {
+       "period": "2026-09-14",
+       "group": "m",
+       "ratio": 87.20149
+      },
+      {
+       "period": "2026-09-21",
+       "group": "f",
+       "ratio": 42.2388
+      },
+      {
+       "period": "2026-09-21",
+       "group": "m",
+       "ratio": 62.08955
+      },
+      {
+       "period": "2026-09-28",
+       "group": "f",
+       "ratio": 58.17164
+      },
+      {
+       "period": "2026-09-28",
+       "group": "m",
+       "ratio": 90.5597
+      },
+      {
+       "period": "2026-10-05",
+       "group": "f",
+       "ratio": 51.64179
+      },
+      {
+       "period": "2026-10-05",
+       "group": "m",
+       "ratio": 73.99253
+      },
+      {
+       "period": "2026-10-12",
+       "group": "f",
+       "ratio": 59.58955
+      },
+      {
+       "period": "2026-10-12",
+       "group": "m",
+       "ratio": 79.36567
+      },
+      {
+       "period": "2026-10-19",
+       "group": "f",
+       "ratio": 53.3582
+      },
+      {
+       "period": "2026-10-19",
+       "group": "m",
+       "ratio": 79.06716
+      },
+      {
+       "period": "2026-10-26",
+       "group": "f",
+       "ratio": 55.63432
+      },
+      {
+       "period": "2026-10-26",
+       "group": "m",
+       "ratio": 73.39552
+      }
+     ],
+     "age": [
+      {
+       "period": "2026-09-07",
+       "group": "10",
+       "ratio": 2.79947
+      },
+      {
+       "period": "2026-09-07",
+       "group": "20",
+       "ratio": 31.25
+      },
+      {
+       "period": "2026-09-07",
+       "group": "30",
+       "ratio": 77.27864
+      },
+      {
+       "period": "2026-09-07",
+       "group": "40",
+       "ratio": 100
+      },
+      {
+       "period": "2026-09-07",
+       "group": "50",
+       "ratio": 64.32291
+      },
+      {
+       "period": "2026-09-07",
+       "group": "60",
+       "ratio": 26.10677
+      },
+      {
+       "period": "2026-09-14",
+       "group": "10",
+       "ratio": 1.75781
+      },
+      {
+       "period": "2026-09-14",
+       "group": "20",
+       "ratio": 26.04166
+      },
+      {
+       "period": "2026-09-14",
+       "group": "30",
+       "ratio": 71.67968
+      },
+      {
+       "period": "2026-09-14",
+       "group": "40",
+       "ratio": 84.70052
+      },
+      {
+       "period": "2026-09-14",
+       "group": "50",
+       "ratio": 54.42708
+      },
+      {
+       "period": "2026-09-14",
+       "group": "60",
+       "ratio": 16.27604
+      },
+      {
+       "period": "2026-09-21",
+       "group": "10",
+       "ratio": 3.1901
+      },
+      {
+       "period": "2026-09-21",
+       "group": "20",
+       "ratio": 22.65625
+      },
+      {
+       "period": "2026-09-21",
+       "group": "30",
+       "ratio": 49.86979
+      },
+      {
+       "period": "2026-09-21",
+       "group": "40",
+       "ratio": 56.96614
+      },
+      {
+       "period": "2026-09-21",
+       "group": "50",
+       "ratio": 34.24479
+      },
+      {
+       "period": "2026-09-21",
+       "group": "60",
+       "ratio": 15.23437
+      },
+      {
+       "period": "2026-09-28",
+       "group": "10",
+       "ratio": 1.5625
+      },
+      {
+       "period": "2026-09-28",
+       "group": "20",
+       "ratio": 27.27864
+      },
+      {
+       "period": "2026-09-28",
+       "group": "30",
+       "ratio": 72.0052
+      },
+      {
+       "period": "2026-09-28",
+       "group": "40",
+       "ratio": 82.61718
+      },
+      {
+       "period": "2026-09-28",
+       "group": "50",
+       "ratio": 56.83593
+      },
+      {
+       "period": "2026-09-28",
+       "group": "60",
+       "ratio": 19.27083
+      },
+      {
+       "period": "2026-10-05",
+       "group": "10",
+       "ratio": 1.23697
+      },
+      {
+       "period": "2026-10-05",
+       "group": "20",
+       "ratio": 24.47916
+      },
+      {
+       "period": "2026-10-05",
+       "group": "30",
+       "ratio": 60.28645
+      },
+      {
+       "period": "2026-10-05",
+       "group": "40",
+       "ratio": 70.18229
+      },
+      {
+       "period": "2026-10-05",
+       "group": "50",
+       "ratio": 46.15885
+      },
+      {
+       "period": "2026-10-05",
+       "group": "60",
+       "ratio": 16.99218
+      },
+      {
+       "period": "2026-10-12",
+       "group": "10",
+       "ratio": 2.79947
+      },
+      {
+       "period": "2026-10-12",
+       "group": "20",
+       "ratio": 24.41406
+      },
+      {
+       "period": "2026-10-12",
+       "group": "30",
+       "ratio": 66.21093
+      },
+      {
+       "period": "2026-10-12",
+       "group": "40",
+       "ratio": 82.03125
+      },
+      {
+       "period": "2026-10-12",
+       "group": "50",
+       "ratio": 47.0052
+      },
+      {
+       "period": "2026-10-12",
+       "group": "60",
+       "ratio": 20.05208
+      },
+      {
+       "period": "2026-10-19",
+       "group": "10",
+       "ratio": 1.49739
+      },
+      {
+       "period": "2026-10-19",
+       "group": "20",
+       "ratio": 24.93489
+      },
+      {
+       "period": "2026-10-19",
+       "group": "30",
+       "ratio": 57.16145
+      },
+      {
+       "period": "2026-10-19",
+       "group": "40",
+       "ratio": 78.71093
+      },
+      {
+       "period": "2026-10-19",
+       "group": "50",
+       "ratio": 50.91145
+      },
+      {
+       "period": "2026-10-19",
+       "group": "60",
+       "ratio": 17.83854
+      },
+      {
+       "period": "2026-10-26",
+       "group": "10",
+       "ratio": 1.43229
+      },
+      {
+       "period": "2026-10-26",
+       "group": "20",
+       "ratio": 23.30729
+      },
+      {
+       "period": "2026-10-26",
+       "group": "30",
+       "ratio": 60.74218
+      },
+      {
+       "period": "2026-10-26",
+       "group": "40",
+       "ratio": 72.52604
+      },
+      {
+       "period": "2026-10-26",
+       "group": "50",
+       "ratio": 50.39062
+      },
+      {
+       "period": "2026-10-26",
+       "group": "60",
+       "ratio": 16.79687
+      }
+     ]
+    },
+    {
+     "term": "냉동",
+     "queriedTerm": "냉동",
+     "type": "form",
+     "status": "ok",
+     "weekly": [
+      {
+       "period": "2026-09-07",
+       "ratio": 0.05795
+      },
+      {
+       "period": "2026-09-14",
+       "ratio": 0.01931
+      },
+      {
+       "period": "2026-09-21",
+       "ratio": 1.00463
+      },
+      {
+       "period": "2026-09-28",
+       "ratio": 0.67619
+      },
+      {
+       "period": "2026-10-05",
+       "ratio": 1.48763
+      },
+      {
+       "period": "2026-10-12",
+       "ratio": 0.67619
+      },
+      {
+       "period": "2026-10-19",
+       "ratio": 0.28979
+      },
+      {
+       "period": "2026-10-26",
+       "ratio": 0.27047
+      }
+     ],
+     "gender": [
+      {
+       "period": "2026-09-07",
+       "group": "m",
+       "ratio": 11.11111
+      },
+      {
+       "period": "2026-09-14",
+       "group": "f",
+       "ratio": 5.55555
+      },
+      {
+       "period": "2026-09-21",
+       "group": "f",
+       "ratio": 5.55555
+      },
+      {
+       "period": "2026-09-21",
+       "group": "m",
+       "ratio": 100
+      },
+      {
+       "period": "2026-09-28",
+       "group": "f",
+       "ratio": 5.55555
+      },
+      {
+       "period": "2026-09-28",
+       "group": "m",
+       "ratio": 16.66666
+      },
+      {
+       "period": "2026-10-12",
+       "group": "f",
+       "ratio": 22.22222
+      },
+      {
+       "period": "2026-10-12",
+       "group": "m",
+       "ratio": 11.11111
+      },
+      {
+       "period": "2026-10-19",
+       "group": "f",
+       "ratio": 16.66666
+      },
+      {
+       "period": "2026-10-19",
+       "group": "m",
+       "ratio": 55.55555
+      },
+      {
+       "period": "2026-10-26",
+       "group": "f",
+       "ratio": 27.77777
+      },
+      {
+       "period": "2026-10-26",
+       "group": "m",
+       "ratio": 38.88888
+      }
+     ],
+     "age": [
+      {
+       "period": "2026-09-07",
+       "group": "30",
+       "ratio": 14.28571
+      },
+      {
+       "period": "2026-09-14",
+       "group": "60",
+       "ratio": 7.14285
+      },
+      {
+       "period": "2026-09-21",
+       "group": "20",
+       "ratio": 100
+      },
+      {
+       "period": "2026-09-21",
+       "group": "30",
+       "ratio": 21.42857
+      },
+      {
+       "period": "2026-09-21",
+       "group": "40",
+       "ratio": 14.28571
+      },
+      {
+       "period": "2026-09-28",
+       "group": "20",
+       "ratio": 14.28571
+      },
+      {
+       "period": "2026-09-28",
+       "group": "30",
+       "ratio": 7.14285
+      },
+      {
+       "period": "2026-09-28",
+       "group": "50",
+       "ratio": 7.14285
+      },
+      {
+       "period": "2026-10-12",
+       "group": "10",
+       "ratio": 7.14285
+      },
+      {
+       "period": "2026-10-12",
+       "group": "20",
+       "ratio": 14.28571
+      },
+      {
+       "period": "2026-10-12",
+       "group": "30",
+       "ratio": 7.14285
+      },
+      {
+       "period": "2026-10-12",
+       "group": "40",
+       "ratio": 14.28571
+      },
+      {
+       "period": "2026-10-19",
+       "group": "20",
+       "ratio": 7.14285
+      },
+      {
+       "period": "2026-10-19",
+       "group": "30",
+       "ratio": 28.57142
+      },
+      {
+       "period": "2026-10-19",
+       "group": "40",
+       "ratio": 21.42857
+      },
+      {
+       "period": "2026-10-19",
+       "group": "60",
+       "ratio": 35.71428
+      },
+      {
+       "period": "2026-10-26",
+       "group": "10",
+       "ratio": 7.14285
+      },
+      {
+       "period": "2026-10-26",
+       "group": "20",
+       "ratio": 7.14285
+      },
+      {
+       "period": "2026-10-26",
+       "group": "40",
+       "ratio": 14.28571
+      },
+      {
+       "period": "2026-10-26",
+       "group": "50",
+       "ratio": 21.42857
+      },
+      {
+       "period": "2026-10-26",
+       "group": "60",
+       "ratio": 35.71428
+      }
+     ]
+    },
+    {
+     "term": "피자",
+     "queriedTerm": "피자",
+     "type": "product",
+     "status": "ok",
+     "weekly": [
+      {
+       "period": "2026-09-07",
+       "ratio": 3.33641
+      },
+      {
+       "period": "2026-09-14",
+       "ratio": 4.0
+      },
+      {
+       "period": "2026-09-21",
+       "ratio": 3.15207
+      },
+      {
+       "period": "2026-09-28",
+       "ratio": 3.11521
+      },
+      {
+       "period": "2026-10-05",
+       "ratio": 3.70507
+      },
+      {
+       "period": "2026-10-12",
+       "ratio": 3.41014
+      },
+      {
+       "period": "2026-10-19",
+       "ratio": 3.52074
+      },
+      {
+       "period": "2026-10-26",
+       "ratio": 3.07834
+      }
+     ],
+     "gender": [],
+     "age": []
+    }
+   ]
+  },
+  {
+   "scope": "compound",
+   "categoryName": "피자",
+   "productTerm": "피자",
+   "items": [
+    {
+     "term": "닭가슴살",
+     "queriedTerm": "닭가슴살피자",
+     "type": "ingredient",
+     "status": "ok",
+     "tried": [
+      "닭가슴살피자"
+     ],
+     "weekly": [
+      {
+       "period": "2026-09-21",
+       "ratio": 0.28169
+      },
+      {
+       "period": "2026-10-05",
+       "ratio": 0.28169
+      }
+     ]
+    },
+    {
+     "term": "냉동",
+     "queriedTerm": "냉동피자",
+     "type": "ingredient",
+     "status": "ok",
+     "tried": [
+      "냉동피자"
+     ],
+     "weekly": [
+      {
+       "period": "2026-09-07",
+       "ratio": 91.54929
+      },
+      {
+       "period": "2026-09-14",
+       "ratio": 100
+      },
+      {
+       "period": "2026-09-21",
+       "ratio": 57.18309
+      },
+      {
+       "period": "2026-09-28",
+       "ratio": 89.01408
+      },
+      {
+       "period": "2026-10-05",
+       "ratio": 81.97183
+      },
+      {
+       "period": "2026-10-12",
+       "ratio": 87.60563
+      },
+      {
+       "period": "2026-10-19",
+       "ratio": 89.57746
+      },
+      {
+       "period": "2026-10-26",
+       "ratio": 89.29577
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "searchVolume": [
+  {
+   "term": "닭가슴살",
+   "kind": "element",
+   "status": "ok",
+   "monthlyPc": 36400,
+   "monthlyMobile": 115600
+  },
+  {
+   "term": "냉동",
+   "kind": "element",
+   "status": "ok",
+   "monthlyPc": 650,
+   "monthlyMobile": 1710
+  },
+  {
+   "term": "피자",
+   "kind": "element",
+   "status": "ok",
+   "monthlyPc": 10100,
+   "monthlyMobile": 102300
+  },
+  {
+   "term": "닭가슴살냉동",
+   "kind": "combination",
+   "status": "ok",
+   "monthlyPc": 140,
+   "monthlyMobile": 560
+  },
+  {
+   "term": "닭가슴살피자",
+   "kind": "compound",
+   "status": "ok",
+   "monthlyPc": 20,
+   "monthlyMobile": 70
+  },
+  {
+   "term": "냉동피자",
+   "kind": "compound",
+   "status": "ok",
+   "monthlyPc": 2730,
+   "monthlyMobile": 8010
+  }
+ ]
+}

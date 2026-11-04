@@ -1,0 +1,51 @@
+{
+ "oneLiner": "트러플 향을 더한 짜장 봉지라면",
+ "category": {
+  "path": [
+   "식품",
+   "라면/면류",
+   "봉지라면"
+  ]
+ },
+ "period": {
+  "startDate": "2026-09-07",
+  "endDate": "2026-11-01",
+  "timeUnit": "week"
+ },
+ "groups": [
+  {
+   "scope": "elements",
+   "categoryName": "식품",
+   "items": [
+    {
+     "term": "트러플",
+     "queriedTerm": "트러플",
+     "type": "unknown",
+     "status": "no_data",
+     "weekly": [],
+     "gender": [],
+     "age": []
+    },
+    {
+     "term": "짜장",
+     "queriedTerm": "짜장",
+     "type": "unknown",
+     "status": "no_data",
+     "weekly": [],
+     "gender": [],
+     "age": []
+    },
+    {
+     "term": "봉지라면",
+     "queriedTerm": "봉지라면",
+     "type": "unknown",
+     "status": "no_data",
+     "weekly": [],
+     "gender": [],
+     "age": []
+    }
+   ]
+  }
+ ],
+ "searchVolume": []
+}

@@ -9,6 +9,13 @@ import os
 INSIGHT_MODEL = os.getenv("INSIGHT_MODEL") or "openai/gpt-5-mini"
 # 1차 분석 요소 분해 에이전트 모델(ROC-87)
 IDEA_MODEL = os.getenv("IDEA_MODEL") or "openai/gpt-5-mini"
+# 트렌드 해석 에이전트 모델(ROC-88)
+# JSON 스키마 strict 구조화 출력을 지원하는 모델이어야 한다. 지원하지 않으면 400으로 작업이 FAILED(AI_UNAVAILABLE)가 된다.
+TREND_MODEL = os.getenv("TREND_MODEL") or "openai/gpt-5-mini"
+# 트렌드 해석 생각 정도(reasoning_effort: minimal·low·medium·high). 기본 low(2026-11-04 실험: 해석 1건 평균 18초, 최대 41초).
+# 한계: low는 요소 1개 입력에서 월 검색 수와 클릭 추이를 "전환"으로 엮는 해석이 남는다(검사 없음, validate.py 모듈 설명).
+# 정확도 문제가 커지면 "none"으로 두어 모델 기본값을 쓰고 LLM_TIMEOUT_SECONDS를 120으로 늘린다(기본값은 호출 최대 54초).
+TREND_REASONING_EFFORT = os.getenv("TREND_REASONING_EFFORT") or "low"
 # LLM 호출 한 번의 시간 상한(초). 작업 전체 시간 상한·타임아웃 처리 정책은 ROC-97에서 정한다.
 LLM_TIMEOUT_SECONDS = float(os.getenv("LLM_TIMEOUT_SECONDS") or 60)
 # 백엔드가 AI 서버를 부를 때 `Authorization: Bearer {값}`으로 보내는 서비스 토큰(ROC-193).
