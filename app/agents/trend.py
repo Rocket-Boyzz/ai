@@ -148,11 +148,9 @@ async def request_interpretation(
 ) -> str:
     """LLM을 한 번 불러 응답 본문(JSON 문자열)을 돌려준다. 검사는 그래프가 한다."""
     schema = build_response_schema([f.id for f in analysis.facts], analysis.codes)
-    effort = (
-        {"reasoning_effort": settings.TREND_REASONING_EFFORT}
-        if settings.TREND_REASONING_EFFORT
-        else {}
-    )
+    # "none"이면 생각 정도를 보내지 않아 모델 기본값을 쓴다.
+    level = settings.TREND_REASONING_EFFORT
+    effort = {"reasoning_effort": level} if level and level != "none" else {}
     content = await complete_json(
         settings.TREND_MODEL,
         SYSTEM_PROMPT,

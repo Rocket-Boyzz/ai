@@ -45,6 +45,7 @@ def llm(monkeypatch) -> SimpleNamespace:
                 "system": system_prompt,
                 "user": user_prompt,
                 "response_format": response_format,
+                "reasoning_effort": reasoning_effort,
             }
         )
         item = fake.replies.pop(0) if fake.replies else reply_json()
@@ -217,6 +218,19 @@ def test_llm_found_weakness_gets_a_label(llm) -> None:
     assert result["attempts"] == 1
     assert result["interpretation"]["weaknesses"][2]["code"] == "LLM"
     assert result["interpretation"]["weaknesses"][2]["label"]
+
+
+@pytest.mark.parametrize(("level", "sent"), [("low", "low"), ("none", None)])
+def test_reasoning_effort_setting(llm, monkeypatch, level, sent) -> None:
+    # 기본은 low(2026-11-04 결정). "none"이면 보내지 않아 모델 기본값을 쓴다.
+    monkeypatch.setattr(settings, "TREND_REASONING_EFFORT", level)
+    run(REALISTIC)
+
+    assert llm.calls[0]["reasoning_effort"] == sent
+
+
+def test_default_reasoning_effort_is_low() -> None:
+    assert settings.TREND_REASONING_EFFORT == "low"
 
 
 def test_prompt_has_facts_cautions_and_indicator_meanings(llm) -> None:
