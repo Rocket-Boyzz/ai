@@ -14,7 +14,7 @@ from app.graphs.ping import ping_graph
 from app.jobs import start_job
 from app.tracing import run_config, tracing_enabled
 
-JOB = {"jobId": "job-1", "type": "ping"}
+JOB = {"jobId": "job-1", "type": "ping", "requestId": "req_from_backend"}
 
 
 class RunRecorder(BaseTracer):
@@ -38,7 +38,11 @@ def test_roc82_run_config_carries_trace_id_and_job_metadata() -> None:
 
     assert config == {
         "run_id": trace_id,
-        "metadata": {"jobId": "job-1", "jobType": "ping"},
+        "metadata": {
+            "jobId": "job-1",
+            "jobType": "ping",
+            "requestId": "req_from_backend",
+        },
     }
 
 
@@ -104,7 +108,7 @@ def test_roc82_run_job_turns_tracing_on_only_with_flag_and_key(
         monkeypatch.setenv("LANGSMITH_API_KEY", api_key)
 
     tasks = BackgroundTasks()
-    start_job(tasks, "ping", Graph(), {})
+    start_job(tasks, "ping", Graph(), {}, "req_from_backend")
     asyncio.run(tasks())
 
     assert seen == [expected]
@@ -124,7 +128,7 @@ def test_roc82_no_external_call_without_api_key(monkeypatch, tracing) -> None:
     monkeypatch.setattr(socket, "getaddrinfo", record_lookup)
 
     tasks = BackgroundTasks()
-    start_job(tasks, "ping", ping_graph, {"message": "hi"})
+    start_job(tasks, "ping", ping_graph, {"message": "hi"}, "req_from_backend")
     asyncio.run(tasks())
     wait_for_all_tracers()
 

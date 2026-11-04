@@ -10,7 +10,7 @@ from starlette.exceptions import HTTPException
 
 from app.graphs.insight import insight_graph
 from app.graphs.ping import ping_graph
-from app.jobs import jobs, start_job
+from app.jobs import job_response, jobs, start_job
 from app.metrics import metrics_response, record_http_metrics
 
 app = FastAPI(title="내일의 장 AI 서버")
@@ -25,15 +25,22 @@ HTTP_ERRORS = {
 }
 
 
+def request_id_of(request: Request) -> str:
+    """백엔드가 넘긴 X-Request-Id. 없으면 req_ + 12자리로 만든다(ADR-019).
+
+    오류 응답과 작업 기록이 같은 규칙을 쓰도록 한곳에 둔다.
+    """
+    return request.headers.get("X-Request-Id") or f"req_{uuid.uuid4().hex[:12]}"
+
+
 def error_response(
     request: Request, status: int, code: str, message: str, details: dict | None = None
 ) -> JSONResponse:
-    """공통 오류 형식(ADR-011). requestId는 백엔드가 넘긴 X-Request-Id를 쓰고, 없으면 만든다(ADR-019)."""
-    request_id = request.headers.get("X-Request-Id") or f"req_{uuid.uuid4().hex[:12]}"
+    """공통 오류 형식(ADR-011). requestId는 request_id_of 규칙을 따른다."""
     error = {
         "code": code,
         "message": message,
-        "requestId": request_id,
+        "requestId": request_id_of(request),
         "details": details or {},
     }
     return JSONResponse({"error": error}, status_code=status)
@@ -88,8 +95,16 @@ async def metrics() -> Response:
 
 
 @app.post("/ai/v1/ping", status_code=202)
-async def ping(body: PingRequest, background_tasks: BackgroundTasks) -> dict:
-    return start_job(background_tasks, "ping", ping_graph, {"message": body.message})
+async def ping(
+    body: PingRequest, request: Request, background_tasks: BackgroundTasks
+) -> dict:
+    return start_job(
+        background_tasks,
+        "ping",
+        ping_graph,
+        {"message": body.message},
+        request_id_of(request),
+    )
 
 
 @app.post("/ai/v1/insights", status_code=202, response_model=None)
@@ -104,7 +119,13 @@ async def create_insight(
         "date_to": body.date_to,
         "unit": body.unit,
     }
-    return start_job(background_tasks, "insight", insight_graph, graph_input)
+    return start_job(
+        background_tasks,
+        "insight",
+        insight_graph,
+        graph_input,
+        request_id_of(request),
+    )
 
 
 @app.get("/ai/v1/jobs/{job_id}", response_model=None)
@@ -114,4 +135,4 @@ async def get_job(job_id: str, request: Request) -> dict | JSONResponse:
         return error_response(
             request, 404, "JOB_NOT_FOUND", "작업이 없거나 보관 기간이 지났습니다."
         )
-    return job
+    return job_response(job)

@@ -20,8 +20,13 @@ def run_config(job: dict, trace_id: uuid.UUID) -> RunnableConfig:
     """그래프 실행 설정. run_id를 traceId로 주면 LangSmith 실행 ID가 traceId와 같아진다.
 
     메타데이터에는 작업 식별 값만 넣는다. 개인정보·API 키는 넣지 않는다(ADR-018).
+    requestId는 백엔드 로그와 같은 값이라, 백엔드 로그에서 LangSmith 실행을 찾을 때 쓴다(ROC-83).
     """
     return {
         "run_id": trace_id,
-        "metadata": {"jobId": job["jobId"], "jobType": job["type"]},
+        "metadata": {
+            "jobId": job["jobId"],
+            "jobType": job["type"],
+            "requestId": job["requestId"],
+        },
     }

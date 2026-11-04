@@ -140,7 +140,7 @@ def test_job_in_progress_gauge_rises_while_running_and_falls_after() -> None:
             return {}
 
     tasks = BackgroundTasks()
-    start_job(tasks, "gauge-test", Graph(), {})
+    start_job(tasks, "gauge-test", Graph(), {}, "req_from_backend")
     assert in_registry("ai_jobs_in_progress", type="gauge-test") == 0
 
     asyncio.run(tasks())
