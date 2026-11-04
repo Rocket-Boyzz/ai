@@ -1,4 +1,9 @@
+import hmac
+import json
+import logging
 import uuid
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from datetime import date
 from typing import Literal
 
@@ -6,15 +11,29 @@ from fastapi import BackgroundTasks, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
+from starlette._utils import get_route_path
 from starlette.exceptions import HTTPException
 
+from app import settings
 from app.graphs.insight import insight_graph
 from app.graphs.ping import ping_graph
 from app.jobs import jobs, start_job
 from app.metrics import metrics_response, record_http_metrics
 
-app = FastAPI(title="내일의 장 AI 서버")
-app.middleware("http")(record_http_metrics)
+logger = logging.getLogger(__name__)
+
+SERVICE_PATH_PREFIX = "/ai/v1/"
+UNAUTHORIZED = ("UNAUTHORIZED", "서비스 인증에 실패했습니다.")
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    if not settings.AI_SERVICE_TOKEN:
+        logger.warning("AI_SERVICE_TOKEN이 비어 있어 서비스 토큰 검증을 하지 않습니다")
+    yield
+
+
+app = FastAPI(title="내일의 장 AI 서버", lifespan=lifespan)
 
 INVALID_INPUT = ("INVALID_INPUT", "입력 값을 확인해 주세요.")
 INVALID_RANGE = ("INVALID_RANGE", "조회 시작일이 종료일보다 늦습니다.")
@@ -37,6 +56,43 @@ def error_response(
         "details": details or {},
     }
     return JSONResponse({"error": error}, status_code=status)
+
+
+def has_valid_service_token(request: Request, token: str) -> bool:
+    """`Authorization: Bearer {token}`이 설정한 토큰과 같은지 본다. 값은 상수 시간으로 비교한다."""
+    scheme, _, credentials = request.headers.get("Authorization", "").partition(" ")
+    if scheme.lower() != "bearer":
+        return False
+    return hmac.compare_digest(credentials.encode(), token.encode())
+
+
+async def verify_service_token(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """/ai/v1/ 요청은 라우팅·입력 검증보다 먼저 서비스 토큰을 확인한다(ROC-193).
+
+    토큰이 비어 있으면 검증하지 않는다(시작할 때 경고). 토큰 값과 Authorization 헤더는 기록하지 않는다.
+    """
+    token = settings.AI_SERVICE_TOKEN
+    # 라우터가 보는 경로(root_path를 뗀 값)로 검사한다. url.path는 root_path가 붙어 접두사 검사를 우회할 수 있다.
+    if (
+        token
+        and get_route_path(request.scope).startswith(SERVICE_PATH_PREFIX)
+        and not has_valid_service_token(request, token)
+    ):
+        response = error_response(request, 401, *UNAUTHORIZED)
+        logger.warning(
+            "서비스 토큰 검증 실패 method=%s requestId=%s",
+            request.method,
+            json.loads(response.body)["error"]["requestId"],
+        )
+        return response
+    return await call_next(request)
+
+
+# 나중에 등록한 미들웨어가 바깥이다. 메트릭을 바깥에 두어 401도 http_requests_total에 잡히게 한다.
+app.middleware("http")(verify_service_token)
+app.middleware("http")(record_http_metrics)
 
 
 @app.exception_handler(RequestValidationError)
