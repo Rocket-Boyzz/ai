@@ -50,6 +50,7 @@
 ## 실행 추적 (LangSmith)
 - 켜기: 서버를 띄우는 셸에서 `LANGSMITH_TRACING=true`, `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT`를 `export`한다. 조직 단위 키면 `LANGSMITH_WORKSPACE_ID`도 넣는다(없으면 403으로 거절돼 기록이 남지 않는다). 앱은 `.env`를 자동으로 읽지 않는다. 스위치나 키가 하나라도 없으면 아무것도 보내지 않는다(`app/tracing.py`).
 - 보는 곳: LangSmith 웹(smith.langchain.com)의 해당 프로젝트. 작업 조회 응답의 `traceId`가 실행 ID이고, 메타데이터 `jobId`·`jobType`으로도 찾는다.
+- requestId로 찾기: 백엔드 로그의 `requestId`(AI 호출 때 `X-Request-Id`로 넘긴 값)로 LangSmith 메타데이터 `requestId`와 AI 서버의 작업 접수·시작·완료·실패 로그(`jobId=… traceId=… requestId=…`)를 함께 찾는다. 헤더가 없으면 AI 서버가 `req_` + 12자리를 만든다.
 - 테스트는 `tests/conftest.py`가 추적 환경변수를 비우므로 셸에 키가 있어도 전송하지 않는다.
 
 ## 메트릭 (Prometheus)
