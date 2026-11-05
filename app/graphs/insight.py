@@ -1,9 +1,17 @@
-"""등록 후 인사이트 그래프. 데이터 확인 → 인사이트 에이전트 → 검사(validate_insight) 순서로 실행한다.
+"""등록 후 인사이트 그래프. 데이터 확인 → 인사이트 에이전트 → 검사(validate_insight)이고, 실패하면 에이전트로 돌아간다.
+
+START → check_data → write_insight → check_insight → (통과) END | (실패, 시도 남음) write_insight
 
 집계·서버 판정은 backend가 요청의 input에 담아 보낸다(ROC-94). 그래프는 값을 고치거나 계산하지 않고 그대로 쓴다.
 
-검사는 schema·numbers(ROC-93)·bannedPhrases·smallSample·judgement(ROC-95)다.
-재시도(ROC-97)는 아직 없어 검사에 한 번 실패하면 작업이 INSIGHT_VALIDATION_FAILED로 끝나고 인사이트는 결과에 남지 않는다.
+검사는 schema·numbers(ROC-93)·bannedPhrases·smallSample·judgement(ROC-95)다. 재시도 규칙(ROC-97, ai ADR 2026-11-05)
+- 최초 포함 MAX_ATTEMPTS(3)번. 검사 실패와 LLM 일시 오류(시간 초과·429·5xx·연결 오류)를 같은 횟수 안에서 센다.
+- 다시 만들 때 가장 최근의 검사 실패 사유를 사용자 프롬프트에 넣는다. LLM 오류 시도는 고칠 인사이트가 없어 건너뛰고,
+  검사 실패가 없었으면 넣지 않는다. 직전 응답 원문은 넣지 않는다.
+- LLM 설정 오류(400·401·403·404)는 다시 해도 같아 바로 AI_UNAVAILABLE로 끝낸다.
+- 3번 모두 실패하면 마지막 시도의 실패 종류로 코드를 정한다: 검사 실패면 INSIGHT_VALIDATION_FAILED, LLM 오류면 AI_UNAVAILABLE.
+  인사이트는 결과에 남지 않고, details에 시도별 실패 사유(failedAttempts)를 남긴다.
+- 재시도 사이 대기는 없다. 작업 전체 시간 상한도 없고, 호출 한 번의 LLM_TIMEOUT_SECONDS × 3번으로 묶인다.
 """
 
 import logging
@@ -13,12 +21,25 @@ from datetime import date
 from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
+from openai import OpenAIError
 
 from app.agents.insight import generate_insight
 from app.jobs import JobFailed
-from app.tools.validate_insight import validate_insight
+from app.llm import is_config_error
+from app.tools.validate_insight import FAIL, validate_insight
 
 logger = logging.getLogger(__name__)
+
+# 최초 포함 3번(ADR-014, api-convention "AI 재시도")
+MAX_ATTEMPTS = 3
+
+AI_UNAVAILABLE = ("AI_UNAVAILABLE", "AI 호출 오류로 인사이트를 만들지 못했습니다.")
+# LLM 오류 시도의 사유 머리말. 검사 사유(schema: …, numbers: …)와 구분한다.
+LLM_REASON_PREFIX = "llm: "
+VALIDATION_FAILED = (
+    "INSIGHT_VALIDATION_FAILED",
+    "인사이트가 검사를 통과하지 못했습니다.",
+)
 
 
 class InsightState(TypedDict):
@@ -29,15 +50,20 @@ class InsightState(TypedDict):
     input: dict
     attempts: int
     reply: str
+    # 이번 시도의 LLM 호출 오류 종류(예외 클래스 이름). 호출이 성공했으면 None
+    llm_error: str | None
     insight: dict
     checks: dict[str, str]
+    # 실패한 시도의 번호와 사유. {"attempt": n, "reasons": [...]}
+    failedAttempts: list[dict]
 
 
-# 작업 결과(result)에는 출력 항목만 담는다. failedAttempts는 재시도 작업(ROC-97)에서 붙인다.
+# 작업 결과(result)에는 출력 항목만 담는다(AI 서버 API 명세 6절). 첫 시도에 통과하면 failedAttempts는 빈 목록이다.
 class InsightOutput(TypedDict):
     attempts: int
     insight: dict
     checks: dict[str, str]
+    failedAttempts: list[dict]
 
 
 Node = Callable[[InsightState], Awaitable[dict]]
@@ -78,29 +104,86 @@ async def check_data(state: InsightState) -> dict:
             "선택한 기간에 조회한 소비자가 없어 인사이트를 만들 수 없습니다.",
             {},
         )
-    return {}
+    # 시도 횟수와 실패 기록을 여기서 비워 둔다. 첫 시도에 통과해도 결과에 failedAttempts(빈 목록)가 나간다.
+    return {"attempts": 0, "failedAttempts": []}
 
 
 async def write_insight(state: InsightState) -> dict:
-    reply = await generate_insight(state["input"])
-    return {"attempts": 1, "reply": reply}
+    """에이전트를 한 번 부른다. 다시 만들 때는 가장 최근의 검사 실패 사유를 함께 넘긴다."""
+    attempt = state["attempts"] + 1
+    failed = state["failedAttempts"]
+    previous_reasons = latest_check_reasons(failed)
+    try:
+        reply = await generate_insight(state["input"], previous_reasons)
+    except OpenAIError as exc:
+        # LiteLLM 오류는 모두 openai 예외를 이어받는다. 메시지에 키 일부·요청 원문이 섞일 수 있어 종류만 남긴다.
+        # 그 밖의 예외는 코드 오류이므로 잡지 않는다(작업이 INTERNAL_ERROR로 FAILED가 된다).
+        error = type(exc).__name__
+        if is_config_error(exc):
+            logger.warning(
+                "인사이트 LLM 설정 오류, 다시 시도하지 않음 attempt=%d error=%s",
+                attempt,
+                error,
+            )
+            raise JobFailed(
+                *AI_UNAVAILABLE,
+                {
+                    "attempts": attempt,
+                    "failedAttempts": [
+                        *failed,
+                        {"attempt": attempt, "reasons": llm_reasons(error)},
+                    ],
+                },
+            ) from None
+        logger.warning("인사이트 LLM 오류 attempt=%d error=%s", attempt, error)
+        return {"attempts": attempt, "reply": "", "llm_error": error}
+    return {"attempts": attempt, "reply": reply, "llm_error": None}
+
+
+def llm_reasons(error: str) -> list[str]:
+    """LLM 오류의 실패 사유. 오류 종류만 쓴다(응답 원문·키·요청 본문은 넣지 않는다)."""
+    return [f"{LLM_REASON_PREFIX}{error}"]
+
+
+def latest_check_reasons(failed: list[dict]) -> list[str] | None:
+    """가장 최근 검사 실패의 사유. LLM 오류 시도는 고칠 인사이트가 없어 건너뛴다. 검사 실패가 없으면 None."""
+    for attempt in reversed(failed):
+        if not attempt["reasons"][0].startswith(LLM_REASON_PREFIX):
+            return attempt["reasons"]
+    return None
 
 
 async def check_insight(state: InsightState) -> dict:
-    """검사를 모두 통과한 인사이트만 결과로 남긴다. 실패하면 사유만 담아 작업을 끝낸다."""
-    validation = validate_insight(state["reply"], state["input"])
-    if not validation.passed:
-        raise JobFailed(
-            "INSIGHT_VALIDATION_FAILED",
-            "인사이트가 검사를 통과하지 못했습니다.",
-            {
-                "attempts": state["attempts"],
-                "failedAttempts": [
-                    {"attempt": state["attempts"], "reasons": validation.reasons}
-                ],
-            },
+    """검사를 모두 통과한 인사이트만 결과로 남긴다. 실패하면 사유를 기록하고, 시도가 남지 않았으면 작업을 끝낸다."""
+    attempt = state["attempts"]
+    if state["llm_error"]:
+        code_message, reasons = AI_UNAVAILABLE, llm_reasons(state["llm_error"])
+    else:
+        validation = validate_insight(state["reply"], state["input"])
+        if validation.passed:
+            logger.info("인사이트 검사 통과 attempt=%d", attempt)
+            return {
+                "insight": validation.insight.model_dump(),
+                "checks": validation.checks,
+            }
+        code_message, reasons = VALIDATION_FAILED, validation.reasons
+        # 실패한 검사 이름과 사유 수만 남긴다. 사유에는 응답 속 문구가 섞일 수 있다.
+        logger.warning(
+            "인사이트 검사 실패 attempt=%d failedChecks=%s reasons=%d",
+            attempt,
+            ",".join(k for k, v in validation.checks.items() if v == FAIL),
+            len(reasons),
         )
-    return {"insight": validation.insight.model_dump(), "checks": validation.checks}
+    failed = [*state["failedAttempts"], {"attempt": attempt, "reasons": reasons}]
+    if attempt < MAX_ATTEMPTS:
+        return {"failedAttempts": failed}
+    logger.warning("인사이트 %d번 모두 실패 code=%s", attempt, code_message[0])
+    raise JobFailed(*code_message, {"attempts": attempt, "failedAttempts": failed})
+
+
+def after_check(state: InsightState) -> str:
+    """통과했으면 끝내고, 아니면 다시 만든다. 시도가 다 떨어지면 check_insight가 이미 작업을 끝냈다."""
+    return END if "insight" in state else "write_insight"
 
 
 builder = StateGraph(InsightState, output_schema=InsightOutput)
@@ -110,5 +193,7 @@ builder.add_node("check_insight", logged("check_insight", check_insight))
 builder.add_edge(START, "check_data")
 builder.add_edge("check_data", "write_insight")
 builder.add_edge("write_insight", "check_insight")
-builder.add_edge("check_insight", END)
+builder.add_conditional_edges(
+    "check_insight", after_check, {END: END, "write_insight": "write_insight"}
+)
 insight_graph = builder.compile()

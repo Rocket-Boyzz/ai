@@ -123,8 +123,12 @@ async def run_job(
         job["result"] = output
         job["status"] = "COMPLETED"
     except JobFailed as exc:
+        # details 전체는 남기지 않는다. failedAttempts 사유에 LLM 응답 조각이 섞인다(ai-agent-rules).
         logger.warning(
-            "작업 실패 jobId=%s code=%s details=%s", job["jobId"], exc.code, exc.details
+            "작업 실패 jobId=%s code=%s attempts=%s",
+            job["jobId"],
+            exc.code,
+            exc.details.get("attempts"),
         )
         job["error"] = {
             "code": exc.code,
