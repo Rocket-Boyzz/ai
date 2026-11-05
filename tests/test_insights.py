@@ -218,7 +218,8 @@ def test_number_mismatch_is_not_exposed(llm) -> None:
 
 
 def test_invalid_llm_reply_is_not_logged_verbatim(llm, caplog) -> None:
-    # 스키마 검증 오류에는 응답 원문(input_value)이 들어가므로, 실패한 필드 위치만 로그에 남아야 한다.
+    # 스키마 검증 오류에는 응답 원문(input_value)이 들어가므로, 사유에는 실패한 필드 위치만 남아야 한다.
+    # 사유는 작업 오류 details로만 나간다. 로그에는 오류 코드와 시도 수만 남는다(ROC-97).
     llm.replies.extend(
         ['{"summary": "응답원문표식", "evidence": "응답원문표식"}'] * MAX_ATTEMPTS
     )
@@ -227,7 +228,9 @@ def test_invalid_llm_reply_is_not_logged_verbatim(llm, caplog) -> None:
 
     assert job["status"] == "FAILED"
     assert "응답원문표식" not in caplog.text
-    assert "evidence" in caplog.text
+    details = json.dumps(job["error"]["details"], ensure_ascii=False)
+    assert "응답원문표식" not in details
+    assert "evidence" in details
 
 
 def run_insight() -> dict:
@@ -334,6 +337,21 @@ def test_llm_error_message_is_not_in_details_or_logs(llm, caplog) -> None:
 
     assert "비밀메시지표식" not in json.dumps(job, ensure_ascii=False)
     assert "비밀메시지표식" not in caplog.text
+
+
+def test_numbers_failure_reason_text_is_not_logged(llm, caplog) -> None:
+    # numbers 사유에는 LLM이 쓴 지표 이름이 그대로 들어간다. 작업 실패 로그에도 남기지 않는다.
+    caplog.set_level(logging.DEBUG)
+    reply = json.dumps(
+        {**INSIGHT, "evidence": [{"metric": "응답원문지표", "value": 1}]}
+    )
+    llm.replies.extend([reply] * MAX_ATTEMPTS)
+
+    job = run_insight()
+
+    assert job["error"]["code"] == "INSIGHT_VALIDATION_FAILED"
+    assert "응답원문지표" in json.dumps(job, ensure_ascii=False)
+    assert "응답원문지표" not in caplog.text
 
 
 def test_failed_checks_and_attempt_are_logged(llm, caplog) -> None:
