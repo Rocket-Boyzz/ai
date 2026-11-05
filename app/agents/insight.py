@@ -21,6 +21,8 @@ SYSTEM_PROMPT = Template(
     (PROMPT_DIR / "insight_system.md").read_text(encoding="utf-8")
 ).substitute(banned_phrases=banned_phrases_for_prompt())
 USER_PROMPT = Template((PROMPT_DIR / "insight_user.md").read_text(encoding="utf-8"))
+# 다시 만들 때만 붙이는 직전 시도의 실패 사유 구역. 직전 응답 원문은 넣지 않는다.
+RETRY_PROMPT = Template((PROMPT_DIR / "insight_retry.md").read_text(encoding="utf-8"))
 SCHEMA_NAME = "insight"
 
 
@@ -86,18 +88,28 @@ RESPONSE_SCHEMA = {
 }
 
 
-def build_user_prompt(agent_input: dict) -> str:
-    return USER_PROMPT.substitute(
+def build_user_prompt(
+    agent_input: dict, previous_reasons: list[str] | None = None
+) -> str:
+    """집계를 담은 사용자 프롬프트. previous_reasons가 있으면 <집계> 밖에 직전 시도의 실패 사유 구역을 붙인다."""
+    prompt = USER_PROMPT.substitute(
         metrics=json.dumps(agent_input, ensure_ascii=False, indent=2)
     )
+    if previous_reasons:
+        prompt += "\n" + RETRY_PROMPT.substitute(
+            reasons="\n".join(f"- {reason}" for reason in previous_reasons)
+        )
+    return prompt
 
 
-async def generate_insight(agent_input: dict) -> str:
+async def generate_insight(
+    agent_input: dict, previous_reasons: list[str] | None = None
+) -> str:
     """LLM을 한 번 불러 응답 원문(JSON 문자열)을 돌려준다. 형식 검사는 validate_insight가 한다."""
     content = await complete_json(
         settings.INSIGHT_MODEL,
         SYSTEM_PROMPT,
-        build_user_prompt(agent_input),
+        build_user_prompt(agent_input, previous_reasons),
         response_format=json_schema_format(SCHEMA_NAME, RESPONSE_SCHEMA),
     )
     return content or ""
