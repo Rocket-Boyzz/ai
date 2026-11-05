@@ -1,4 +1,8 @@
-"""인사이트 에이전트. 서버 집계와 서버 판정만 받아 8개 항목 인사이트를 JSON 객체 하나로 만든다. 도구는 주지 않는다."""
+"""인사이트 에이전트. 서버 집계와 서버 판정만 받아 8개 항목 인사이트를 JSON 객체 하나로 만든다. 도구는 주지 않는다.
+
+출력은 구조화 출력(JSON 스키마, strict)이다. 스키마는 모양만 맞추고, 빈 문자열·빈 목록·숫자 엄격성은
+Insight 모델(ADR-017)과 validate_insight가 다시 본다.
+"""
 
 import json
 from pathlib import Path
@@ -8,7 +12,7 @@ from typing import Annotated
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from app import settings
-from app.llm import complete_json
+from app.llm import complete_json, json_schema_format
 from app.rules.banned_phrases import banned_phrases_for_prompt
 
 PROMPT_DIR = Path(__file__).resolve().parent.parent / "prompts"
@@ -17,6 +21,7 @@ SYSTEM_PROMPT = Template(
     (PROMPT_DIR / "insight_system.md").read_text(encoding="utf-8")
 ).substitute(banned_phrases=banned_phrases_for_prompt())
 USER_PROMPT = Template((PROMPT_DIR / "insight_user.md").read_text(encoding="utf-8"))
+SCHEMA_NAME = "insight"
 
 
 def not_blank(text: str) -> str:
@@ -55,6 +60,32 @@ class Insight(BaseModel):
     next: list[Text] = Field(min_length=1)  # 추가 검증 사항 목록
 
 
+TEXT = {"type": "string"}
+# strict 구조화 출력 규칙: 모든 object에 additionalProperties false, 모든 속성 required.
+# Insight·Evidence 필드와 같아야 한다(tests/test_insights.py가 어긋나면 실패한다). value의 int|float는 number다.
+EVIDENCE_SCHEMA = {
+    "type": "object",
+    "properties": {"metric": TEXT, "value": {"type": "number"}},
+    "required": ["metric", "value"],
+    "additionalProperties": False,
+}
+RESPONSE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "conclusion": TEXT,
+        "summary": TEXT,
+        "evidence": {"type": "array", "items": EVIDENCE_SCHEMA},
+        "target": TEXT,
+        "improve": TEXT,
+        "limit": TEXT,
+        "risk": TEXT,
+        "next": {"type": "array", "items": TEXT},
+    },
+    "required": list(Insight.model_fields),
+    "additionalProperties": False,
+}
+
+
 def build_user_prompt(agent_input: dict) -> str:
     return USER_PROMPT.substitute(
         metrics=json.dumps(agent_input, ensure_ascii=False, indent=2)
@@ -64,6 +95,9 @@ def build_user_prompt(agent_input: dict) -> str:
 async def generate_insight(agent_input: dict) -> str:
     """LLM을 한 번 불러 응답 원문(JSON 문자열)을 돌려준다. 형식 검사는 validate_insight가 한다."""
     content = await complete_json(
-        settings.INSIGHT_MODEL, SYSTEM_PROMPT, build_user_prompt(agent_input)
+        settings.INSIGHT_MODEL,
+        SYSTEM_PROMPT,
+        build_user_prompt(agent_input),
+        response_format=json_schema_format(SCHEMA_NAME, RESPONSE_SCHEMA),
     )
     return content or ""

@@ -2,6 +2,7 @@
 
 import json
 from types import SimpleNamespace
+from typing import get_origin
 
 import litellm
 import pytest
@@ -9,7 +10,14 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from app import settings
-from app.agents.insight import SYSTEM_PROMPT, Insight
+from app.agents.insight import (
+    RESPONSE_SCHEMA,
+    SCHEMA_NAME,
+    SYSTEM_PROMPT,
+    Evidence,
+    Insight,
+)
+from app.llm import json_schema_format
 from app.main import app
 from tests.insight_inputs import sample_input, sample_request
 
@@ -72,14 +80,15 @@ def test_insight_request_returns_job_and_completes(llm) -> None:
     assert len(llm.calls) == 1
 
 
-def test_insight_agent_gets_input_in_json_mode(llm) -> None:
+def test_insight_agent_gets_input_with_structured_output(llm) -> None:
     client.post("/ai/v1/insights", json=REQUEST)
 
     call = llm.calls[0]
     system, user = call["messages"]
     assert call["model"] == settings.INSIGHT_MODEL
     assert call["timeout"] == settings.LLM_TIMEOUT_SECONDS
-    assert call["response_format"] == {"type": "json_object"}
+    # ROC-97: JSON 스키마 strict 구조화 출력
+    assert call["response_format"] == json_schema_format(SCHEMA_NAME, RESPONSE_SCHEMA)
     # 에이전트에는 도구를 주지 않는다.
     assert "tools" not in call
     assert system == {"role": "system", "content": SYSTEM_PROMPT}
@@ -215,6 +224,30 @@ def test_invalid_llm_reply_is_not_logged_verbatim(llm, caplog) -> None:
     assert job["status"] == "FAILED"
     assert "응답원문표식" not in caplog.text
     assert "evidence" in caplog.text
+
+
+def strict_objects(schema: dict):
+    """스키마 안의 모든 object를 돌려준다."""
+    if schema.get("type") == "object":
+        yield schema
+        for child in schema["properties"].values():
+            yield from strict_objects(child)
+    elif schema.get("type") == "array":
+        yield from strict_objects(schema["items"])
+
+
+def test_response_schema_matches_insight_model_and_strict_rules() -> None:
+    # ROC-97: 구조화 출력 스키마가 Insight·Evidence 모델과 어긋나면 실패한다.
+    props = RESPONSE_SCHEMA["properties"]
+    assert list(props) == list(Insight.model_fields)
+    assert list(props["evidence"]["items"]["properties"]) == list(Evidence.model_fields)
+    assert props["evidence"]["items"]["properties"]["value"] == {"type": "number"}
+    for name, field in Insight.model_fields.items():
+        expected = "array" if get_origin(field.annotation) is list else "string"
+        assert props[name]["type"] == expected, name
+    for obj in strict_objects(RESPONSE_SCHEMA):
+        assert obj["additionalProperties"] is False
+        assert obj["required"] == list(obj["properties"])
 
 
 def test_reversed_range_returns_invalid_range(llm) -> None:
