@@ -11,7 +11,7 @@
 
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -73,6 +73,8 @@ class Card:
     facts: dict | None
     product_term: str | None = None  # compound만
     tried: list[str] | None = None  # compound만
+    # 기간의 주마다 {period, ratio}. 값 없는 주는 ratio가 None이다. ok가 아니면 비어 있다(화면 주별 그래프용).
+    weekly: list[dict] = field(default_factory=list)
     # 반올림 전 기간 평균. 비중·관심 적음 판단에만 쓰고 결과에는 내지 않는다.
     raw_average: Decimal | None = None
     # elements만: 요소끼리 월 검색 수 순위와 비교한 요소 수(둘 이상일 때만). facts에는 넣지 않는다.
@@ -126,6 +128,7 @@ def build_cards(request: TrendRequest) -> list[Card]:
                     is_compound,
                 )
                 card.raw_average = average(list(weeks.values()))
+                card.weekly = weekly_series(weeks, request.period)
             group_cards.append(card)
         if isinstance(group, ElementsGroup):
             share_in_food(group_cards)
@@ -200,6 +203,14 @@ def weekly_values(item: BaseItem, period: Period) -> dict[int, Decimal]:
     if duplicates:
         logger.warning("같은 주의 중복 값을 버림 duplicates=%d", duplicates)
     return dict(sorted(weeks.items()))
+
+
+def weekly_series(weeks: dict[int, Decimal], period: Period) -> list[dict]:
+    """화면 주별 그래프용. 기간의 모든 주를 순서대로 내고, 값이 없는 주는 0이 아니라 None으로 둔다."""
+    return [
+        {"period": week_start(index, period), "ratio": round2(weeks.get(index))}
+        for index in range(week_count(period))
+    ]
 
 
 def week_index(day: date, period: Period) -> int:

@@ -4,7 +4,7 @@
 (TrendRequest 또는 그 JSON)이고 출력은 `trend` 하나다. 안쪽 칸(attempts 등)은 부모 상태와 섞이지 않는다.
 
 규칙은 1차 분석 흐름 ADR 초안(2026-11-03) 4절을 따른다.
-- 결과 틀은 고정이다. 서버가 cards(facts·trend)·facts·limits와 유의할 점 코드·label을 쓰고, LLM은 verdict·insights·
+- 결과 틀은 고정이다. 서버가 cards(weekly·facts·trend)·facts·limits와 유의할 점 코드·label을 쓰고, LLM은 verdict·insights·
   strengths·weaknesses·actions 문장만 채운다(구조화 출력).
 - ok 요소가 하나도 없으면(모두 조회 실패 등) LLM을 부르지 않고 고정 문장과 틀로 끝낸다.
 - 해석이 검사(validate.py)에 실패하면 문제 목록을 붙여 LLM 칸만 다시 만든다(최초 포함 3번).
@@ -233,7 +233,10 @@ async def assemble(state: TrendState) -> dict:
 
 
 def card_result(card: Card) -> dict:
-    """항목별 카드. trend는 서버가 쓴다. ok가 아니면 facts는 null이고 trend는 고정 문장이다."""
+    """항목별 카드. trend는 서버가 쓴다. ok가 아니면 facts는 null, weekly는 빈 목록이고 trend는 고정 문장이다.
+
+    weekly는 받은 주별 지수(ratio)를 기간의 주 순서대로 옮긴 값이다(값 없는 주는 null). 화면이 주별 그래프를 그린다.
+    """
     base = {"groupScope": card.scope, "categoryName": card.category_name}
     if card.scope == "elements":
         return {
@@ -242,6 +245,7 @@ def card_result(card: Card) -> dict:
             "queriedTerm": card.queried_term,
             "type": card.type,
             "status": card.status,
+            "weekly": card.weekly,
             "facts": card.facts,
             "trend": trend_sentence(card),
         }
@@ -252,6 +256,7 @@ def card_result(card: Card) -> dict:
         "queriedTerm": card.queried_term,
         "tried": card.tried,
         "status": card.status,
+        "weekly": card.weekly,
         "facts": card.facts,
         "trend": trend_sentence(card),
     }
