@@ -472,7 +472,8 @@ def sign_before(text: str, start: int) -> str | None:
 def allowed_numbers(
     agent_input: dict, skip_direction: bool = False
 ) -> dict[str | None, set[Decimal]]:
-    """문장에 쓸 수 있는 수치를 단위별로 모은다: metrics 값, judgements[].basis의 수치, smallSampleRule의 수치.
+    """문장에 쓸 수 있는 수치를 단위별로 모은다: metrics 값, judgements[].basis의 수치, smallSampleRule의 수치,
+    metrics 이름 속 % 수치(95% 구간·25% 값·75% 값, ROC-207). 이름 속 다른 숫자(100g 등)는 넣지 않는다.
 
     문장 수치는 부호를 떼고 뽑으므로(ADR 결정 2-3) metrics 값도 절댓값으로 담는다(-5 → 5).
     부호(높다·낮다 방향)는 여기서 보지 않는다. 방향은 check_direction이 방향 지표(이름에 '차이')에 대해서만 본다.
@@ -484,6 +485,9 @@ def allowed_numbers(
         allowed.setdefault(unit, set()).add(value)
 
     for name, value in agent_input.get(METRICS_KEY, {}).items():
+        for number in extract_numbers(name):
+            if number.unit == "%":
+                add(number.value, "%")
         if skip_direction and DIRECTION_METRIC_WORD in name:
             continue
         add(abs(to_decimal(value)), metric_unit(name))
