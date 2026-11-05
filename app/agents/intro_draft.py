@@ -19,7 +19,7 @@ PROMPT_DIR = Path(__file__).resolve().parent.parent / "prompts"
 SYSTEM_PROMPT = (PROMPT_DIR / "intro_draft_system.md").read_text(encoding="utf-8")
 USER_PROMPT = Template((PROMPT_DIR / "intro_draft_user.md").read_text(encoding="utf-8"))
 # 프롬프트 파일(intro_draft_*.md)을 바꾸면 날짜를 고친다. 노드 로그에 남는다(ai-agent-rules).
-PROMPT_VERSION = "intro-draft-2026-11-05"
+PROMPT_VERSION = "intro-draft-2026-11-05-2"
 SCHEMA_NAME = "intro_draft"
 SCHEMA = {
     "type": "object",

@@ -2,7 +2,7 @@
 
 <입력>
 상품명: $name
-카테고리: $category_name
+상품 종류(참고용): $category_name
 판매 단위: $unit_label
 핵심 특징: $key_features
 키워드: $keywords
