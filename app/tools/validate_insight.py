@@ -60,6 +60,8 @@ LOW_WORDS = re.compile(r"낮|저렴|(?<!비)[싸싼]|밑돌")
 HIGH_WORDS = re.compile(r"높|비[싸싼쌉쌌쌀]|웃돌")
 # 값의 부호가 방향을 뜻하는 지표는 이름에 '차이'가 들어간 지표다(카테고리 중앙값 대비 가격 차이(%)).
 DIRECTION_METRIC_WORD = "차이"
+# 지표 이름 속 % 수치(95% 구간·25% 값·75% 값)는 이 말이 바로 뒤에 올 때만 인용으로 본다(ROC-207).
+NAME_PERCENT_FOLLOW = re.compile(r"\s*(?:값|구간)")
 
 # ── 항목별 판정 검사(judgement, ROC-206) ──
 # ponytail: 낱말 목록 기반이라 다른 말로 풀어 쓴 표현은 놓친다. 오탐(멀쩡한 리포트를 실패시킴)을 피하려고 목록을 좁게 두고
@@ -180,10 +182,17 @@ def check_numbers(insight: Insight, agent_input: dict) -> list[str]:
     any_unit = set().union(*allowed.values())
     directional = direction_metrics(metrics)
     others = allowed_numbers(agent_input, skip_direction=True)
+    name_percents = metric_name_percents(metrics)
     for name, sentence in sentences(insight):
         text = prepare(sentence)
         numbers = extract_numbers(sentence)
         for index, number in enumerate(numbers):
+            if (
+                number.unit == "%"
+                and number.value in name_percents
+                and NAME_PERCENT_FOLLOW.match(text, number.end)
+            ):
+                continue  # 지표 이름(75% 값)을 인용한 것이라 값·방향 대조 대상이 아니다.
             candidates = allowed.get(number.unit, set()) if number.unit else any_unit
             if number.value not in candidates:
                 reasons.append(f"numbers: {name}에 집계에 없는 수치 '{number.text}'")
@@ -194,6 +203,16 @@ def check_numbers(insight: Insight, agent_input: dict) -> list[str]:
                 continue
             reasons += check_direction(name, text, numbers, index, directional, others)
     return reasons
+
+
+def metric_name_percents(metrics: dict) -> set[Decimal]:
+    """지표 이름 속 % 수치(95% 구간의 95, 75% 값의 75). 이름 속 다른 숫자(100g 등)는 넣지 않는다."""
+    return {
+        number.value
+        for name in metrics
+        for number in extract_numbers(name)
+        if number.unit == "%"
+    }
 
 
 def direction_metrics(metrics: dict) -> dict[tuple[Decimal, str | None], dict]:
@@ -476,30 +495,31 @@ def sign_before(text: str, start: int) -> str | None:
 def allowed_numbers(
     agent_input: dict, skip_direction: bool = False
 ) -> dict[str | None, set[Decimal]]:
-    """문장에 쓸 수 있는 수치를 단위별로 모은다: metrics 값, judgements[].basis의 수치, smallSampleRule의 수치,
-    metrics 이름 속 % 수치(95% 구간·25% 값·75% 값, ROC-207). 이름 속 다른 숫자(100g 등)는 넣지 않는다.
+    """문장에 쓸 수 있는 수치를 단위별로 모은다: metrics 값, judgements[].basis의 수치, smallSampleRule의 수치.
 
     문장 수치는 부호를 떼고 뽑으므로(ADR 결정 2-3) metrics 값도 절댓값으로 담는다(-5 → 5).
     부호(높다·낮다 방향)는 여기서 보지 않는다. 방향은 check_direction이 방향 지표(이름에 '차이')에 대해서만 본다.
     skip_direction=True면 방향 지표를 빼고 모은다(방향 아닌 다른 허용 값에도 같은 값이 있는지 볼 때).
+    이때 basis 수치 중 방향 지표의 |값|·단위와 같은 것도 뺀다. price basis가 '가격 차이 18.2%'처럼 그 값을 되풀이해
+    방향 검사가 늘 꺼지는 것을 막는다(ROC-207). 지표 이름 속 % 수치는 check_numbers가 따로 본다.
     """
     allowed: dict[str | None, set[Decimal]] = {}
 
     def add(value: Decimal, unit: str | None) -> None:
         allowed.setdefault(unit, set()).add(value)
 
-    for name, value in agent_input.get(METRICS_KEY, {}).items():
-        for number in extract_numbers(name):
-            if number.unit == "%":
-                add(number.value, "%")
+    metrics = agent_input.get(METRICS_KEY, {})
+    for name, value in metrics.items():
         if skip_direction and DIRECTION_METRIC_WORD in name:
             continue
         add(abs(to_decimal(value)), metric_unit(name))
+    echoes = set(direction_metrics(metrics)) if skip_direction else set()
     texts = [card.get("basis", "") for card in agent_input.get("judgements", [])]
     texts.append(agent_input.get("smallSampleRule", ""))
     for text in texts:
         for number in extract_numbers(text):
-            add(number.value, number.unit)
+            if (number.value, number.unit) not in echoes:
+                add(number.value, number.unit)
     return allowed
 
 
