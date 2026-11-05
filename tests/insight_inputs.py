@@ -10,7 +10,7 @@ from pathlib import Path
 
 FIXTURES = Path(__file__).parent / "fixtures" / "insight"
 SAMPLE_INPUT_PATH = FIXTURES / "sample-input.json"
-# sample-input에 category(lower)·price(check_price) 카드와 카테고리·가격 지표 7개를 더한 입력(ROC-207). 숫자는 가짜다.
+# sample-input에 더하는 category(lower)·price(check_price) 카드와 카테고리·가격 지표 7개(ROC-207). 숫자는 가짜다.
 # 카드 문구·지표 이름은 backend develop(ROC-199)의 JudgementLabels·InsightMetricNames와 같다.
 FIVE_CARD_INPUT_PATH = FIXTURES / "five-card-input.json"
 
@@ -28,8 +28,12 @@ def sample_input() -> dict:
 
 
 def five_card_input() -> dict:
-    """판정 카드 5장(sample·trend·target·category·price) 대표 입력. 호출마다 새 사본이다."""
-    return json.loads(FIVE_CARD_INPUT_PATH.read_text(encoding="utf-8"))
+    """판정 카드 5장(sample·trend·target·category·price) 대표 입력. sample-input에 파일의 지표·카드를 더한다. 호출마다 새 사본이다."""
+    data = sample_input()
+    extra = json.loads(FIVE_CARD_INPUT_PATH.read_text(encoding="utf-8"))
+    data["metrics"] |= extra["metrics"]
+    data["judgements"] += extra["judgements"]
+    return data
 
 
 def sample_request() -> dict:
