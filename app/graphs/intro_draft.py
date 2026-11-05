@@ -26,12 +26,6 @@ from app.tools.validate_product_content import validate_product_content
 logger = logging.getLogger(__name__)
 
 REQUIRED = ("name", "category_name", "unit_label", "key_features")
-REQUIRED_NAMES = {
-    "name": "name",
-    "category_name": "categoryName",
-    "unit_label": "unitLabel",
-    "key_features": "keyFeatures",
-}
 
 
 class IntroDraftInput(TypedDict):
@@ -85,15 +79,8 @@ def ai_unavailable(message: str) -> JobFailed:
 
 
 async def check_input(state: IntroDraftState) -> dict:
-    """앞뒤 공백을 떼고 키워드의 빈 값을 뺀다. 접수에서 이미 검사했으므로 비어 있으면 코드 오류에 가깝다."""
+    """앞뒤 공백을 떼고 키워드의 빈 값을 뺀다. 필수값이 비었는지는 접수(main.py)에서 이미 400으로 막는다."""
     cleaned = {key: state[key].strip() for key in REQUIRED}
-    missing = [REQUIRED_NAMES[key] for key, value in cleaned.items() if not value]
-    if missing:
-        raise JobFailed(
-            "REQUIRED_FIELD_MISSING",
-            "필수 항목을 모두 입력해 주세요.",
-            {"fields": missing},
-        )
     keywords = [k.strip() for k in state["keywords"] if k.strip()]
     return {**cleaned, "keywords": keywords}
 
