@@ -304,6 +304,16 @@ def test_llm_error_attempt_is_skipped_for_latest_check_failure_reasons(llm) -> N
     assert "llm: Timeout" not in third
 
 
+def test_success_on_last_attempt_completes_with_two_failed_attempts(llm) -> None:
+    llm.replies.extend([MISSING_RISK, NUMBERS_MISMATCH])
+
+    job = run_insight()
+
+    assert job["status"] == "COMPLETED"
+    assert job["result"]["attempts"] == MAX_ATTEMPTS
+    assert [f["attempt"] for f in job["result"]["failedAttempts"]] == [1, 2]
+
+
 @pytest.mark.parametrize(
     ("replies", "code"),
     [
@@ -397,6 +407,8 @@ def test_response_schema_matches_insight_model_and_strict_rules() -> None:
     assert list(props) == list(Insight.model_fields)
     assert list(props["evidence"]["items"]["properties"]) == list(Evidence.model_fields)
     assert props["evidence"]["items"]["properties"]["value"] == {"type": "number"}
+    assert props["evidence"]["items"]["properties"]["metric"] == {"type": "string"}
+    assert props["next"]["items"] == {"type": "string"}
     for name, field in Insight.model_fields.items():
         expected = "array" if get_origin(field.annotation) is list else "string"
         assert props[name]["type"] == expected, name
