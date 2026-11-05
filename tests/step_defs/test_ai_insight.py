@@ -1,12 +1,22 @@
-"""ai-insight.feature 연결 코드. 준비(집계 입력·인사이트 응답)와 확인만 하고, 검사 규칙은 app/tools/validate_insight.py에 있다."""
+"""ai-insight.feature 연결 코드. 준비(집계 입력·인사이트 응답)와 확인만 한다.
+
+검사 규칙은 app/tools/validate_insight.py에, 재시도 규칙은 app/graphs/insight.py에 있다.
+"기업이 상품 A의 인사이트를 요청하면"은 실제 LLM 대신 준비한 응답·오류를 차례로 돌려주고 POST /ai/v1/insights로 작업을 돌린다.
+"""
 
 import copy
 import json
+from types import SimpleNamespace
 
+import litellm
 import pytest
+from fastapi.testclient import TestClient
 from pytest_bdd import given, parsers, scenarios, then, when
 
+from app.main import app
 from app.tools.validate_insight import validate_insight
+from tests.insight_inputs import sample_request
+from tests.llm_errors import CONFIG_ERRORS, TRANSIENT_ERRORS
 
 scenarios("../features/ai-insight.feature")
 
@@ -26,6 +36,16 @@ VALID_INSIGHT = {
 }
 # "가상 구매 전환율 15%"처럼 문장에 쓰인 지표 이름 → 집계 지표 이름
 METRIC_NAMES = {"가상 구매 전환율": "가상 구매 전환율(%)"}
+# 문장 속 순서·횟수 → 숫자
+ORDINALS = {"첫 번째": 1, "두 번째": 2, "세 번째": 3}
+COUNTS = {"한 번": 1, "두 번": 2, "세 번": 3}
+# 문장 속 LLM 호출 오류 → 테스트용 예외
+LLM_ERRORS = {
+    "시간 초과": TRANSIENT_ERRORS["timeout"],
+    "요청 한도 초과(429)": TRANSIENT_ERRORS["rate_limit"],
+    "공급자 서버 오류(503)": TRANSIENT_ERRORS["unavailable"],
+    "인증 오류(401)": CONFIG_ERRORS["auth"],
+}
 
 
 def to_number(text: str) -> int | float:
@@ -37,6 +57,37 @@ def to_number(text: str) -> int | float:
 @pytest.fixture
 def insight() -> dict:
     return copy.deepcopy(VALID_INSIGHT)
+
+
+@pytest.fixture
+def llm(monkeypatch) -> SimpleNamespace:
+    """실제 LLM 대신 replies에 준비한 응답(JSON 문자열)이나 예외를 차례로 돌려주고, 호출 인자를 calls에 모은다.
+
+    준비한 것보다 더 부르면 IndexError가 나 작업이 INTERNAL_ERROR로 끝난다(시도 횟수 확인이 실패한다).
+    """
+    fake = SimpleNamespace(calls=[], replies=[])
+
+    async def fake_acompletion(**kwargs) -> SimpleNamespace:
+        fake.calls.append(kwargs)
+        reply = fake.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content=reply))]
+        )
+
+    monkeypatch.setattr(litellm, "acompletion", fake_acompletion)
+    return fake
+
+
+def prepare_reply(llm: SimpleNamespace, order: str, reply: str | Exception) -> None:
+    """order(첫 번째·두 번째…) 호출에 돌려줄 응답을 넣는다. 문장 순서대로 준비한다."""
+    assert len(llm.replies) == ORDINALS[order] - 1
+    llm.replies.append(reply)
+
+
+def user_prompt(call: dict) -> str:
+    return call["messages"][1]["content"]
 
 
 @given("상품 A의 집계 결과가 다음과 같고", target_fixture="agent_input")
@@ -120,6 +171,101 @@ def conclude_30s_female_target(insight: dict) -> None:
 @given("생성된 인사이트가 30대 여성을 limit 항목에서 표본이 적다고만 언급하고")
 def mention_30s_female_in_limit(insight: dict) -> None:
     insight["limit"] = "30대 여성 고객군은 표본이 적어 해석에 한계가 있습니다."
+
+
+@given(parsers.parse("LLM이 {order} 응답에서 {metric}을 {value:d}%로 인용하고"))
+def reply_citing(llm, order: str, metric: str, value: int) -> None:
+    reply = {
+        **VALID_INSIGHT,
+        "evidence": [{"metric": METRIC_NAMES[metric], "value": value}],
+    }
+    prepare_reply(llm, order, json.dumps(reply, ensure_ascii=False))
+
+
+@given(parsers.parse("LLM이 {order} 응답에서 검증을 통과하는 인사이트를 주고"))
+def reply_valid(llm, order: str) -> None:
+    prepare_reply(llm, order, json.dumps(VALID_INSIGHT, ensure_ascii=False))
+
+
+@given(parsers.parse("LLM이 {count} 모두 8개 항목 중 {name} 항목이 빠진 응답을 주고"))
+def replies_missing_field(llm, count: str, name: str) -> None:
+    reply = {k: v for k, v in VALID_INSIGHT.items() if k != name}
+    llm.replies.extend([json.dumps(reply, ensure_ascii=False)] * COUNTS[count])
+
+
+@given(
+    parsers.re(
+        r"LLM 호출이 (?:(?P<order>첫 번째|두 번째|세 번째)에 )?(?P<error>.+)로 실패하고"
+    )
+)
+def llm_call_fails(llm, order: str | None, error: str) -> None:
+    prepare_reply(llm, order or "첫 번째", LLM_ERRORS[error]())
+
+
+@when("기업이 상품 A의 인사이트를 요청하면", target_fixture="job")
+def request_insight(llm, agent_input: dict) -> dict:
+    """배경의 집계(지표·판정·고객군 목록)를 명세 모양의 요청 input에 넣어 보낸다. 기간 등 나머지는 고정 예시를 쓴다."""
+    body = sample_request()
+    body["input"].update(agent_input)
+    client = TestClient(app)
+    accepted = client.post("/ai/v1/insights", json=body)
+    assert accepted.status_code == 202, accepted.text
+    return client.get(f"/ai/v1/jobs/{accepted.json()['jobId']}").json()
+
+
+@then(parsers.parse("인사이트 작업 상태는 {status}다"))
+def job_status(job: dict, status: str) -> None:
+    assert job["status"] == status, job.get("error")
+
+
+@then(parsers.parse("작업 오류 코드는 {code}다"))
+def job_error_code(job: dict, code: str) -> None:
+    assert job["error"]["code"] == code
+
+
+@then(parsers.parse("인사이트 생성 시도는 {attempts:d}번이다"))
+def job_attempts(job: dict, llm, attempts: int) -> None:
+    recorded = (
+        job["result"] if job["status"] == "COMPLETED" else job["error"]["details"]
+    )
+    assert recorded["attempts"] == attempts
+    assert len(llm.calls) == attempts
+
+
+@then("작업 결과에 인사이트 본문이 없다")
+def no_insight_body(job: dict) -> None:
+    assert "result" not in job
+
+
+@then(parsers.parse("결과 인사이트의 {metric} 인용값은 {value:d}%다"))
+def cited_value(job: dict, metric: str, value: int) -> None:
+    evidence = {e["metric"]: e["value"] for e in job["result"]["insight"]["evidence"]}
+    assert evidence[METRIC_NAMES[metric]] == value
+
+
+@then(
+    parsers.parse(
+        "{order} 생성 요청에는 {failed_order} 검증의 {check} 실패 사유가 들어 있다"
+    )
+)
+def reasons_in_next_request(
+    job: dict, llm, order: str, failed_order: str, check: str
+) -> None:
+    attempt = ORDINALS[failed_order]
+    [failed] = [f for f in job["result"]["failedAttempts"] if f["attempt"] == attempt]
+    reasons = [r for r in failed["reasons"] if r.startswith(f"{check}: ")]
+    prompt = user_prompt(llm.calls[ORDINALS[order] - 1])
+    assert reasons
+    assert all(reason in prompt for reason in reasons)
+    # 사유가 들어가는 것은 다시 만들 때뿐이다(첫 요청에는 없다).
+    assert not any(reason in user_prompt(llm.calls[0]) for reason in reasons)
+
+
+@then(parsers.parse("작업 오류 상세의 시도별 실패 사유는 {count:d}건이다"))
+def failed_attempts_count(job: dict, count: int) -> None:
+    failed = job["error"]["details"]["failedAttempts"]
+    assert [f["attempt"] for f in failed] == list(range(1, count + 1))
+    assert all(f["reasons"] for f in failed)
 
 
 @when("인사이트 검증을 실행하면", target_fixture="validation")

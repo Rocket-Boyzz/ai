@@ -1,7 +1,9 @@
 """ROC-92·94: POST /ai/v1/insights가 202로 접수하고, 요청의 input(집계·서버 판정)으로 8개 항목 인사이트를 만든다."""
 
 import json
+import logging
 from types import SimpleNamespace
+from typing import get_origin
 
 import litellm
 import pytest
@@ -9,9 +11,18 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from app import settings
-from app.agents.insight import SYSTEM_PROMPT, Insight
+from app.agents.insight import (
+    RESPONSE_SCHEMA,
+    SCHEMA_NAME,
+    SYSTEM_PROMPT,
+    Evidence,
+    Insight,
+)
+from app.graphs.insight import MAX_ATTEMPTS
+from app.llm import json_schema_format
 from app.main import app
 from tests.insight_inputs import sample_input, sample_request
+from tests.llm_errors import CONFIG_ERRORS, TRANSIENT_ERRORS
 
 client = TestClient(app)
 
@@ -42,6 +53,8 @@ def llm(monkeypatch) -> SimpleNamespace:
     async def fake_acompletion(**kwargs) -> SimpleNamespace:
         fake.calls.append(kwargs)
         content = fake.replies.pop(0) if fake.replies else json.dumps(INSIGHT)
+        if isinstance(content, Exception):
+            raise content
         return SimpleNamespace(
             choices=[SimpleNamespace(message=SimpleNamespace(content=content))]
         )
@@ -68,18 +81,20 @@ def test_insight_request_returns_job_and_completes(llm) -> None:
             "smallSample": "pass",
             "judgement": "pass",
         },
+        "failedAttempts": [],
     }
     assert len(llm.calls) == 1
 
 
-def test_insight_agent_gets_input_in_json_mode(llm) -> None:
+def test_insight_agent_gets_input_with_structured_output(llm) -> None:
     client.post("/ai/v1/insights", json=REQUEST)
 
     call = llm.calls[0]
     system, user = call["messages"]
     assert call["model"] == settings.INSIGHT_MODEL
     assert call["timeout"] == settings.LLM_TIMEOUT_SECONDS
-    assert call["response_format"] == {"type": "json_object"}
+    # ROC-97: JSON 스키마 strict 구조화 출력
+    assert call["response_format"] == json_schema_format(SCHEMA_NAME, RESPONSE_SCHEMA)
     # 에이전트에는 도구를 주지 않는다.
     assert "tools" not in call
     assert system == {"role": "system", "content": SYSTEM_PROMPT}
@@ -166,35 +181,32 @@ def test_prompt_reads_judgement_codes_and_missing_cards() -> None:
     ids=["not-json", "missing-fields"],
 )
 def test_schema_failure_is_not_exposed(llm, reply) -> None:
-    # ROC-93: 형식 오류 결과는 노출하지 않는다. 재시도는 ROC-97이라 지금은 한 번 실패하면 작업이 끝난다.
-    llm.replies.append(reply)
+    # ROC-93: 형식 오류 결과는 노출하지 않는다. ROC-97: 3번 모두 실패하면 작업이 끝난다.
+    llm.replies.extend([reply] * MAX_ATTEMPTS)
 
-    job_id = client.post("/ai/v1/insights", json=REQUEST).json()["jobId"]
-    job = client.get(f"/ai/v1/jobs/{job_id}").json()
+    job = run_insight()
 
     assert job["status"] == "FAILED"
     assert job["error"]["code"] == "INSIGHT_VALIDATION_FAILED"
-    assert job["error"]["details"]["attempts"] == 1
-    [failed] = job["error"]["details"]["failedAttempts"]
-    assert failed["attempt"] == 1
-    assert failed["reasons"][0].startswith("schema: ")
+    assert job["error"]["details"]["attempts"] == MAX_ATTEMPTS
+    failed = job["error"]["details"]["failedAttempts"]
+    assert [f["attempt"] for f in failed] == [1, 2, 3]
+    assert all(f["reasons"][0].startswith("schema: ") for f in failed)
     assert "result" not in job
 
 
 def test_number_mismatch_is_not_exposed(llm) -> None:
     # ROC-93: 근거 지표 값이 집계와 다르거나 문장 속 수치가 집계에 없으면 노출하지 않는다.
-    llm.replies.append(
-        json.dumps(
-            {
-                **INSIGHT,
-                "summary": "고유 조회자 100명 중 1,234명이 가상 구매했습니다.",
-                "evidence": [{"metric": "가상 구매 전환율(%)", "value": 20}],
-            }
-        )
+    reply = json.dumps(
+        {
+            **INSIGHT,
+            "summary": "고유 조회자 100명 중 1,234명이 가상 구매했습니다.",
+            "evidence": [{"metric": "가상 구매 전환율(%)", "value": 20}],
+        }
     )
+    llm.replies.extend([reply] * MAX_ATTEMPTS)
 
-    job_id = client.post("/ai/v1/insights", json=REQUEST).json()["jobId"]
-    job = client.get(f"/ai/v1/jobs/{job_id}").json()
+    job = run_insight()
 
     assert job["status"] == "FAILED"
     assert job["error"]["code"] == "INSIGHT_VALIDATION_FAILED"
@@ -206,15 +218,203 @@ def test_number_mismatch_is_not_exposed(llm) -> None:
 
 
 def test_invalid_llm_reply_is_not_logged_verbatim(llm, caplog) -> None:
-    # 스키마 검증 오류에는 응답 원문(input_value)이 들어가므로, 실패한 필드 위치만 로그에 남아야 한다.
-    llm.replies.append('{"summary": "응답원문표식", "evidence": "응답원문표식"}')
+    # 스키마 검증 오류에는 응답 원문(input_value)이 들어가므로, 사유에는 실패한 필드 위치만 남아야 한다.
+    # 사유는 작업 오류 details로만 나간다. 로그에는 오류 코드와 시도 수만 남는다(ROC-97).
+    llm.replies.extend(
+        ['{"summary": "응답원문표식", "evidence": "응답원문표식"}'] * MAX_ATTEMPTS
+    )
 
-    job_id = client.post("/ai/v1/insights", json=REQUEST).json()["jobId"]
-    job = client.get(f"/ai/v1/jobs/{job_id}").json()
+    job = run_insight()
 
     assert job["status"] == "FAILED"
     assert "응답원문표식" not in caplog.text
-    assert "evidence" in caplog.text
+    details = json.dumps(job["error"]["details"], ensure_ascii=False)
+    assert "응답원문표식" not in details
+    assert "evidence" in details
+
+
+def run_insight() -> dict:
+    job_id = client.post("/ai/v1/insights", json=REQUEST).json()["jobId"]
+    return client.get(f"/ai/v1/jobs/{job_id}").json()
+
+
+def user_prompts(llm) -> list[str]:
+    return [call["messages"][1]["content"] for call in llm.calls]
+
+
+MISSING_RISK = json.dumps({k: v for k, v in INSIGHT.items() if k != "risk"})
+
+
+def test_first_attempt_has_no_retry_section_and_retry_has_reasons_outside_metrics(
+    llm,
+) -> None:
+    # ROC-97: 실패 사유는 다시 만들 때만, <집계> 밖 별도 구역에 넣는다. 직전 응답 원문은 넣지 않는다.
+    llm.replies.append(json.dumps({**INSIGHT, "summary": "응답원문표식 1,234명"}))
+
+    job = run_insight()
+
+    first, second = user_prompts(llm)
+    assert job["status"] == "COMPLETED"
+    assert "<이전 검사 실패 사유>" not in first
+    retry = second.split("</집계>")[1]
+    assert "<이전 검사 실패 사유>" in retry
+    for reason in job["result"]["failedAttempts"][0]["reasons"]:
+        assert reason in retry
+    assert "응답원문표식" not in second
+    assert second.split("</집계>")[0] == first.split("</집계>")[0]
+
+
+def test_retry_after_llm_error_records_it_without_retry_section(llm) -> None:
+    # 고칠 인사이트가 없으므로 LLM 오류 사유는 프롬프트에 넣지 않고 failedAttempts에만 남긴다.
+    llm.replies.append(TRANSIENT_ERRORS["timeout"]())
+
+    job = run_insight()
+
+    assert job["status"] == "COMPLETED"
+    assert job["result"]["attempts"] == 2
+    assert job["result"]["failedAttempts"] == [
+        {"attempt": 1, "reasons": ["llm: Timeout"]}
+    ]
+    assert "<이전 검사 실패 사유>" not in user_prompts(llm)[1]
+
+
+NUMBERS_MISMATCH = json.dumps(
+    {**INSIGHT, "evidence": [{"metric": "가상 구매 전환율(%)", "value": 20}]}
+)
+
+
+def test_only_latest_check_failure_reasons_are_passed(llm) -> None:
+    llm.replies.extend([NUMBERS_MISMATCH, MISSING_RISK])
+
+    run_insight()
+
+    third = user_prompts(llm)[2]
+    assert "schema: risk missing" in third
+    assert "numbers: " not in third
+
+
+def test_llm_error_attempt_is_skipped_for_latest_check_failure_reasons(llm) -> None:
+    # 1번 검사 실패, 2번 Timeout이면 3번에는 1번 사유가 들어간다.
+    llm.replies.extend([MISSING_RISK, TRANSIENT_ERRORS["timeout"]()])
+
+    run_insight()
+
+    third = user_prompts(llm)[2]
+    assert "schema: risk missing" in third
+    assert "llm: Timeout" not in third
+
+
+def test_success_on_last_attempt_completes_with_two_failed_attempts(llm) -> None:
+    llm.replies.extend([MISSING_RISK, NUMBERS_MISMATCH])
+
+    job = run_insight()
+
+    assert job["status"] == "COMPLETED"
+    assert job["result"]["attempts"] == MAX_ATTEMPTS
+    assert [f["attempt"] for f in job["result"]["failedAttempts"]] == [1, 2]
+
+
+@pytest.mark.parametrize(
+    ("replies", "code"),
+    [
+        ([MISSING_RISK, MISSING_RISK, "rate_limit"], "AI_UNAVAILABLE"),
+        (["server", "server", MISSING_RISK], "INSIGHT_VALIDATION_FAILED"),
+        (["timeout", "rate_limit", "unavailable"], "AI_UNAVAILABLE"),
+    ],
+    ids=["last-llm-error", "last-validation", "all-llm-errors"],
+)
+def test_three_failures_use_last_attempt_kind_for_code(llm, replies, code) -> None:
+    # ROC-97: 3번 모두 실패하면 마지막 시도의 실패 종류로 오류 코드를 정한다.
+    llm.replies.extend(
+        TRANSIENT_ERRORS[r]() if r in TRANSIENT_ERRORS else r for r in replies
+    )
+
+    job = run_insight()
+
+    assert job["status"] == "FAILED"
+    assert job["error"]["code"] == code
+    details = job["error"]["details"]
+    assert details["attempts"] == MAX_ATTEMPTS
+    assert [f["attempt"] for f in details["failedAttempts"]] == [1, 2, 3]
+    assert len(llm.calls) == MAX_ATTEMPTS
+    assert "result" not in job
+
+
+@pytest.mark.parametrize("kind", sorted(CONFIG_ERRORS))
+def test_config_error_after_validation_failure_stops_without_retry(llm, kind) -> None:
+    llm.replies.extend([MISSING_RISK, CONFIG_ERRORS[kind]()])
+
+    job = run_insight()
+
+    assert job["status"] == "FAILED"
+    assert job["error"]["code"] == "AI_UNAVAILABLE"
+    details = job["error"]["details"]
+    assert details["attempts"] == 2
+    assert details["failedAttempts"][0]["reasons"] == ["schema: risk missing"]
+    assert details["failedAttempts"][1]["reasons"][0].startswith("llm: ")
+    assert len(llm.calls) == 2
+
+
+def test_llm_error_message_is_not_in_details_or_logs(llm, caplog) -> None:
+    error = TRANSIENT_ERRORS["timeout"]()
+    error.message = "비밀메시지표식"
+    llm.replies.extend([error] * MAX_ATTEMPTS)
+
+    job = run_insight()
+
+    assert "비밀메시지표식" not in json.dumps(job, ensure_ascii=False)
+    assert "비밀메시지표식" not in caplog.text
+
+
+def test_numbers_failure_reason_text_is_not_logged(llm, caplog) -> None:
+    # numbers 사유에는 LLM이 쓴 지표 이름이 그대로 들어간다. 작업 실패 로그에도 남기지 않는다.
+    caplog.set_level(logging.DEBUG)
+    reply = json.dumps(
+        {**INSIGHT, "evidence": [{"metric": "응답원문지표", "value": 1}]}
+    )
+    llm.replies.extend([reply] * MAX_ATTEMPTS)
+
+    job = run_insight()
+
+    assert job["error"]["code"] == "INSIGHT_VALIDATION_FAILED"
+    assert "응답원문지표" in json.dumps(job, ensure_ascii=False)
+    assert "응답원문지표" not in caplog.text
+
+
+def test_failed_checks_and_attempt_are_logged(llm, caplog) -> None:
+    caplog.set_level(logging.INFO, logger="app.graphs.insight")
+    llm.replies.append(MISSING_RISK)
+
+    run_insight()
+
+    assert "인사이트 검사 실패 attempt=1 failedChecks=schema" in caplog.text
+    assert "인사이트 검사 통과 attempt=2" in caplog.text
+
+
+def strict_objects(schema: dict):
+    """스키마 안의 모든 object를 돌려준다."""
+    if schema.get("type") == "object":
+        yield schema
+        for child in schema["properties"].values():
+            yield from strict_objects(child)
+    elif schema.get("type") == "array":
+        yield from strict_objects(schema["items"])
+
+
+def test_response_schema_matches_insight_model_and_strict_rules() -> None:
+    # ROC-97: 구조화 출력 스키마가 Insight·Evidence 모델과 어긋나면 실패한다.
+    props = RESPONSE_SCHEMA["properties"]
+    assert list(props) == list(Insight.model_fields)
+    assert list(props["evidence"]["items"]["properties"]) == list(Evidence.model_fields)
+    assert props["evidence"]["items"]["properties"]["value"] == {"type": "number"}
+    assert props["evidence"]["items"]["properties"]["metric"] == {"type": "string"}
+    assert props["next"]["items"] == {"type": "string"}
+    for name, field in Insight.model_fields.items():
+        expected = "array" if get_origin(field.annotation) is list else "string"
+        assert props[name]["type"] == expected, name
+    for obj in strict_objects(RESPONSE_SCHEMA):
+        assert obj["additionalProperties"] is False
+        assert obj["required"] == list(obj["properties"])
 
 
 def test_reversed_range_returns_invalid_range(llm) -> None:
