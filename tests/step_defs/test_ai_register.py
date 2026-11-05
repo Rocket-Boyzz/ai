@@ -1,4 +1,7 @@
-"""ai-register.feature 연결 코드(2차 설명 초안, ROC-89). 준비(요청 본문·가짜 LLM 응답)와 확인만 한다.
+"""ai-register.feature 연결 코드. 준비(요청 본문·가짜 LLM 응답)와 확인만 한다.
+
+지금은 2차 설명 초안(TC-AIREG-011~015, ROC-89)만 연결했다. 1차 분석 시나리오(TC-AIREG-005 등)는 @todo이고,
+그 작업에서 이 파일에 연결 코드를 더한다.
 
 단계 사이의 값은 target_fixture로 넘긴다.
 - Given: body(요청 본문), draft_reply(초안 LLM 응답), check_reply(문구 검사 LLM 응답 또는 오류)
