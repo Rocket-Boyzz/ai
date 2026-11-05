@@ -16,6 +16,10 @@ TREND_MODEL = os.getenv("TREND_MODEL") or "openai/gpt-5-mini"
 # 한계: low는 요소 1개 입력에서 월 검색 수와 클릭 추이를 "전환"으로 엮는 해석이 남는다(검사 없음, validate.py 모듈 설명).
 # 정확도 문제가 커지면 "none"으로 두어 모델 기본값을 쓰고 LLM_TIMEOUT_SECONDS를 120으로 늘린다(기본값은 호출 최대 54초).
 TREND_REASONING_EFFORT = os.getenv("TREND_REASONING_EFFORT") or "low"
+# 상품 설명 초안 에이전트 모델(ROC-89). JSON 스키마 strict 구조화 출력을 지원하는 모델이어야 한다.
+INTRO_DRAFT_MODEL = os.getenv("INTRO_DRAFT_MODEL") or "openai/gpt-5-mini"
+# 설명 초안의 부적절 내용 검사 모델(ROC-89). 같은 조건이다.
+INTRO_CHECK_MODEL = os.getenv("INTRO_CHECK_MODEL") or "openai/gpt-5-mini"
 # LLM 호출 한 번의 시간 상한(초). 작업 전체 시간 상한·타임아웃 처리 정책은 ROC-97에서 정한다.
 LLM_TIMEOUT_SECONDS = float(os.getenv("LLM_TIMEOUT_SECONDS") or 60)
 # 1차 분석이 멈춰 백엔드의 네이버 조회 결과를 기다리는 시간(초). 지나면 작업이 FAILED(WAIT_EXPIRED)다(제안 30분, 2026-11-04).
