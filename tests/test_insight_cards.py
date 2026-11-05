@@ -11,11 +11,20 @@ import pytest
 from app.tools.validate_insight import validate_insight
 from tests.insight_inputs import five_card_input
 
+PROMPT = (
+    Path(__file__).parent.parent / "app" / "prompts" / "insight_system.md"
+).read_text(encoding="utf-8")
 BASE_REPLY = json.loads(
     (
         Path(__file__).parent / "fixtures" / "insight" / "real-insights-2026-11-05.json"
     ).read_text(encoding="utf-8")
 )["cases"][0]["insight"]
+
+# backend develop JudgementLabels.java의 category·price 코드
+BACKEND_CODES = {
+    "category": ("higher", "lower", "similar", "insufficient"),
+    "price": ("check_price", "no_signal", "insufficient"),
+}
 
 
 def with_codes(**codes: str) -> dict:
@@ -31,6 +40,12 @@ def reasons(field: str, text: str, inp: dict, check: str) -> list[str]:
     reply = BASE_REPLY | {field: [text] if field == "next" else text}
     result = validate_insight(json.dumps(reply, ensure_ascii=False), inp)
     return [r for r in result.reasons if r.startswith(f"{check}: {field}")]
+
+
+@pytest.mark.parametrize(("key", "codes"), BACKEND_CODES.items())
+def test_prompt_table_has_every_backend_code(key, codes) -> None:
+    [row] = [line for line in PROMPT.splitlines() if line.startswith(f"| `{key}`")]
+    assert [code for code in codes if f"`{code}`" not in row] == []
 
 
 def test_percent_in_metric_name_is_citable() -> None:
