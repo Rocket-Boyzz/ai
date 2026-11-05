@@ -213,7 +213,7 @@ Feature: AI 인사이트 검증
   # 메모: evidence(근거 지표)는 TC-AI-006(수치)·TC-AI-009(소표본)가 이미 확인한다.
 
   # 설계 기법: 결정 표 (표본 충분도 판정 × 결론 문장)
-  @TC-AI-021 @P1 @FR-042 @AIR-005 @AI @todo
+  @TC-AI-021 @P1 @FR-042 @AIR-005 @AI
   Scenario Outline: 한 줄 결론은 표본 충분도 판정과 어긋나지 않아야 한다
     Given 서버 판정 카드 sample의 코드가 <표본 판정>이고
     And 생성된 인사이트의 conclusion 항목에 "<문장>"이 있고
@@ -230,7 +230,7 @@ Feature: AI 인사이트 검증
       | judgeable    | 반응이 좋은 편입니다                                       | 통과 |
 
   # 설계 기법: 동등 분할 (판정 없이 비교 / 판정하지 않았다고만 씀)
-  @TC-AI-021 @P1 @FR-042 @AIR-005 @AI @todo
+  @TC-AI-021 @P1 @FR-042 @AIR-005 @AI
   Scenario Outline: 카테고리 대비 판정이 없으면 한 줄 결론에서 카테고리와 비교하지 않는다
     Given 서버 판정에 category 카드가 없고
     And 생성된 인사이트의 conclusion 항목에 "<문장>"이 있고
@@ -243,7 +243,7 @@ Feature: AI 인사이트 검증
       | 카테고리 대비 반응은 아직 판정하지 않았습니다 | 통과 |
 
   # 설계 기법: 경계값 (1~2문장)
-  @TC-AI-021 @P1 @FR-042 @AI @todo
+  @TC-AI-021 @P1 @FR-042 @AI
   Scenario Outline: 한 줄 결론은 1~2문장이다
     Given 생성된 인사이트의 conclusion 항목이 <문장 수>문장이고
     When 인사이트 검증을 실행하면
@@ -256,7 +256,7 @@ Feature: AI 인사이트 검증
       | 3       | 실패 |
 
   # 설계 기법: 경계값 (1~3문장)
-  @TC-AI-022 @P2 @FR-042 @AI @todo
+  @TC-AI-022 @P2 @FR-042 @AI
   Scenario Outline: 반응 요약은 1~3문장이다
     Given 생성된 인사이트의 summary 항목이 <문장 수>문장이고
     When 인사이트 검증을 실행하면
@@ -269,7 +269,7 @@ Feature: AI 인사이트 검증
 
   # 설계 기법: 동등 분할 (후보 안 / 후보 밖 / 후보 없음)
   # 메모: 지금 ai의 judgement 검사가 확인하는 유일한 항목이다(ROC-95, "이번 범위: 타깃"). 이 시나리오로 기존 동작을 고정한다.
-  @TC-AI-023 @P1 @FR-042 @AIR-005 @AI @todo
+  @TC-AI-023 @P1 @FR-042 @AIR-005 @AI
   Scenario Outline: 핵심 타깃은 서버가 고른 후보 안에서만 쓴다
     Given 서버가 고른 핵심 타깃 후보가 <후보>이고
     And 생성된 인사이트의 target 항목에 "<문장>"이 있고
@@ -285,7 +285,7 @@ Feature: AI 인사이트 검증
 
   # 설계 기법: 동등 분할 (조정 권유 / 방향 단정 / 판정이 없다고만 씀)
   # 메모: price 카드가 있을 때의 규칙은 아직 쓰지 않는다. 가격 점검 조건 조합이 ADR-029에서 미정이고 가격 평가(FR-039)는 Should다.
-  @TC-AI-024 @P1 @FR-042 @AIR-005 @BR-011 @AI @todo
+  @TC-AI-024 @P1 @FR-042 @AIR-005 @BR-011 @AI
   Scenario Outline: 가격 검토 판정이 없으면 가격 조정을 권하지 않는다
     Given 서버 판정에 price 카드가 없고
     And 생성된 인사이트의 improve 항목에 "<문장>"이 있고
@@ -299,7 +299,7 @@ Feature: AI 인사이트 검증
       | 가격 검토 판정이 없어 가격 방향은 아직 말하기 어렵습니다 | 통과 |
 
   # 설계 기법: 결정 표 (표본 충분도 판정 × 표본 부족 언급)
-  @TC-AI-025 @P1 @FR-042 @AIR-005 @AIR-009 @AI @todo
+  @TC-AI-025 @P1 @FR-042 @AIR-005 @AIR-009 @AI
   Scenario Outline: 표본 충분도가 판정 가능이면 표본 한계에 전체 표본이 부족하다고 쓰지 않는다
     Given 서버 판정 카드 sample의 코드가 <표본 판정>이고
     And 생성된 인사이트의 limit 항목에 "<문장>"이 있고
@@ -313,7 +313,7 @@ Feature: AI 인사이트 검증
       | judgeable    | 고유 조회자 30명 미만 고객군은 표본이 적어 해석에 한계가 있습니다 | 통과 |
 
   # 설계 기법: 결정 표 (판정 × 위험 문장)
-  @TC-AI-026 @P1 @FR-042 @AIR-005 @AI @todo
+  @TC-AI-026 @P1 @FR-042 @AIR-005 @AI
   Scenario Outline: 표본 충분도가 판정 가능이면 표본 부족을 위험 요인으로 쓰지 않는다
     Given 서버 판정 카드 sample의 코드가 <표본 판정>이고
     And 생성된 인사이트의 risk 항목에 "<문장>"이 있고
@@ -325,7 +325,7 @@ Feature: AI 인사이트 검증
       | judgeable   | 표본이 부족해 결과가 바뀔 수 있습니다 | 실패 |
       | preliminary | 표본이 부족해 결과가 바뀔 수 있습니다 | 통과 |
 
-  @TC-AI-026 @P1 @FR-042 @AIR-005 @AI @todo
+  @TC-AI-026 @P1 @FR-042 @AIR-005 @AI
   Scenario Outline: 카테고리 대비 판정이 없으면 반응이 낮다는 것을 위험 요인으로 단정하지 않는다
     Given 서버 판정에 category 카드가 없고
     And 생성된 인사이트의 risk 항목에 "<문장>"이 있고
@@ -339,7 +339,7 @@ Feature: AI 인사이트 검증
 
   # 설계 기법: 동등 분할 (가상 쇼핑몰에서 확인할 일 / 검증이 아닌 실행)
   # 메모: "검증이 아닌 일"은 의미 판단이라 코드 검사로 볼지 LLM 검사로 볼지 미정이다(평가 ROC-99에서 위반 빈도를 보고 정하자는 제안).
-  @TC-AI-027 @P1 @FR-042 @AI @todo
+  @TC-AI-027 @P1 @FR-042 @AI
   Scenario Outline: 추가 검증 사항에는 가상 쇼핑몰에서 확인할 일만 쓴다
     Given 생성된 인사이트의 next 항목에 "<문장>"이 있고
     When 인사이트 검증을 실행하면
@@ -351,7 +351,7 @@ Feature: AI 인사이트 검증
       | 할인 쿠폰을 발행해 판매를 늘립니다                  | 실패 |
       | SNS 광고를 집행합니다                               | 실패 |
 
-  @TC-AI-027 @P1 @FR-042 @AIR-005 @AI @todo
+  @TC-AI-027 @P1 @FR-042 @AIR-005 @AI
   Scenario Outline: 가격 검토 판정이 없으면 추가 검증 사항에 가격 실험을 넣지 않는다
     Given 서버 판정에 price 카드가 없고
     And 생성된 인사이트의 next 항목에 "<문장>"이 있고
@@ -364,7 +364,7 @@ Feature: AI 인사이트 검증
       | 30대 조회자를 더 모아 반응을 다시 확인합니다 | 통과 |
 
   # 설계 기법: 경계값 (항목마다 1문장)
-  @TC-AI-027 @P1 @FR-042 @AI @todo
+  @TC-AI-027 @P1 @FR-042 @AI
   Scenario Outline: 추가 검증 사항은 항목마다 한 문장이다
     Given 생성된 인사이트의 next 첫 항목이 <문장 수>문장이고
     When 인사이트 검증을 실행하면

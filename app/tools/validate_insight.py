@@ -3,8 +3,9 @@
 규칙은 ai ADR 2026-11-02「인사이트 수치 대조 허용 범위와 금지 표현 목록」결정 1~4를 따른다.
 - schema에 실패하면 나머지는 하지 않는다. 통과하면 나머지 검사를 모두 실행하고 실패 사유를 모두 모은다(재시도 때 LLM에 알리는 용도, ROC-97).
 - 근거 존재는 별도 코드 없이 schema(evidence 1개 이상)와 numbers(evidence 지표가 집계에 있고 값이 같음)로 이미 검사된다.
-- judgement는 서버 판정과 어긋난 타깃만 본다: target에 핵심 타깃 후보가 아닌 고객군이 나오면 실패다.
-  결론·가격 방향이 판정과 반대인 경우는 ADR-030 미정이라 아직 검사하지 않는다.
+- judgement는 항목마다 서버 판정과 어긋나지 않는지와 문장 수를 본다(ROC-206, TC-AI-021~027).
+  target은 핵심 타깃 후보 밖의 고객군(ROC-95), 나머지는 sample 코드·카드가 없는 category·price와 맞는지 본다.
+  카드가 있을 때의 category·price 해석은 ROC-207이다.
 """
 
 import re
@@ -58,6 +59,34 @@ LOW_WORDS = re.compile(r"낮|저렴|(?<!비)[싸싼]|밑돌")
 HIGH_WORDS = re.compile(r"높|비[싸싼쌉쌌쌀]|웃돌")
 # 값의 부호가 방향을 뜻하는 지표는 이름에 '차이'가 들어간 지표다(카테고리 중앙값 대비 가격 차이(%)).
 DIRECTION_METRIC_WORD = "차이"
+
+# ── 항목별 판정 검사(judgement, ROC-206) ──
+# ponytail: 낱말 목록 기반이라 다른 말로 풀어 쓴 표현은 놓친다. 오탐(멀쩡한 리포트를 실패시킴)을 피하려고 목록을 좁게 두고
+#   '아직·어렵·없' 같은 말이 있으면 넘긴다. 의미 판단(LLM 검사)은 평가 ROC-99 결과를 보고 정한다.
+# 문장 끝: 마침표·물음표·느낌표 뒤의 공백. 앞이 숫자면(목록 번호 '1. ') 나누지 않고, 소수(9.3%)는 뒤에 공백이 없어 안 나뉜다.
+SENTENCE_END = re.compile(r"(?<=[^\d\s][.!?])\s+")
+# 항목별 최대 문장 수. next는 항목마다 본다.
+MAX_SENTENCES = {"conclusion": 2, "summary": 3, "next": 1}
+# sample 코드가 insufficient일 때 conclusion에 있어야 하는 표본 부족·추가 수집 말
+SAMPLE_SHORT_MENTION = re.compile(r"부족|적[어은습]|모자|보류|더 (?:모|수집|확보)")
+# preliminary면 있어야 하는 말. judgeable이면 없어야 하되 '예비 결과가 아닌'처럼 바로 부정하면 넘긴다.
+PRELIMINARY_WORDS = re.compile(r"예비|잠정")
+PRELIMINARY_CLAIM = re.compile(r"(?:예비|잠정)(?![^.,]{0,6}아[니닌])")
+# judgeable일 때 limit·risk에 쓰면 안 되는 표본 부족 말. 고객군 단위 언급(GROUP_WORDS나 고객군 이름이 있는 문장)은 넘긴다.
+SAMPLE_SHORTAGE = re.compile(r"표본[^.,]{0,6}?(?:부족(?!하지)|적[어은다고습]|모자라)")
+GROUP_WORDS = re.compile(r"고객군|집단|세부|세그먼트|그룹|일부")
+# category 카드가 없을 때: 카테고리·기존 상품과 반응을 비교한 문장
+CATEGORY_WORDS = re.compile(r"카테고리|기존 상품")
+REACTION_WORDS = re.compile(r"반응|전환")
+COMPARE_WORDS = re.compile(r"높|낮|비슷|유사|웃돌|밑돌|못 미")
+# price 카드가 없을 때: '가격'이 있는 문장의 조정 말, 또는 가격 실험
+PRICE_CHANGE = re.compile(
+    r"낮추|낮춘|올리|올려|올린|인하|인상|조정|할인|가격\s*(?:실험|테스트|민감도)"
+)
+# 판정하지 않았다·말하기 어렵다처럼 판단을 미루는 문장. category·price 검사는 이 문장을 넘긴다.
+HEDGE_WORDS = re.compile(r"아직|않|어렵|없")
+# next에 쓰면 안 되는 검증이 아닌 일(마케팅·판촉 실행)
+NOT_VERIFICATION = ("쿠폰", "광고", "프로모션", "마케팅", "인플루언서")
 
 
 @dataclass(frozen=True)
@@ -256,13 +285,107 @@ def check_small_sample(insight: Insight, agent_input: dict) -> list[str]:
 
 
 def check_judgement(insight: Insight, agent_input: dict) -> list[str]:
-    """서버 판정과 어긋나지 않는지 본다(이번 범위: 타깃). target에 나온 고객군은 모두 핵심 타깃 후보 안에 있어야 한다."""
+    """항목마다 서버 판정과 어긋나지 않는지, 문장 수가 맞는지 본다. 사유에는 항목 이름을 넣는다(TC-AI-021~027)."""
     candidates = key_target_candidates(agent_input)
-    return [
+    groups = known_groups(agent_input)
+    reasons = [
         f"judgement: target에 핵심 타깃 후보가 아닌 고객군 '{group}'"
-        for group in find_groups(insight.target, known_groups(agent_input))
+        for group in find_groups(insight.target, groups)
         if group not in candidates
     ]
+    codes = card_codes(agent_input)
+    sample = (
+        "insufficient"
+        if agent_input.get("smallSample") is True
+        else codes.get("sample")
+    )
+    reasons += sample_reasons(insight, sample, groups)
+    for name, sentence in sentences(insight):
+        field_name = name.split("[")[0]
+        parts = split_sentences(sentence)
+        limit = MAX_SENTENCES.get(field_name)
+        if limit and len(parts) > limit:
+            reasons.append(
+                f"judgement: {name}은 {limit}문장 이하여야 함({len(parts)}문장)"
+            )
+        if (
+            "category" not in codes
+            and field_name in ("conclusion", "risk")
+            and any(compares_category(part) for part in parts)
+        ):
+            reasons.append(
+                f"judgement: {name}에 카테고리 대비 판정 없이 카테고리·기존 상품과 반응을 비교함"
+            )
+        if (
+            "price" not in codes
+            and field_name in ("improve", "next")
+            and any(suggests_price_change(part) for part in parts)
+        ):
+            reasons.append(
+                f"judgement: {name}에 가격 검토 판정 없이 가격 조정·가격 실험을 권함"
+            )
+        if field_name == "next":
+            reasons += [
+                f"judgement: {name}에 가상 쇼핑몰 검증이 아닌 일 '{word}'"
+                for word in NOT_VERIFICATION
+                if word in sentence
+            ]
+    return reasons
+
+
+def sample_reasons(
+    insight: Insight, sample: str | None, groups: list[str]
+) -> list[str]:
+    """sample 코드와 conclusion·limit·risk가 맞는지 본다. sample 카드가 없으면 보지 않는다."""
+    mismatch = f"judgement: {{}}이 표본 판정({sample})과 어긋남: {{}}"
+    if sample == "insufficient" and not SAMPLE_SHORT_MENTION.search(insight.conclusion):
+        return [mismatch.format("conclusion", "표본이 부족해 더 모아야 한다고 써야 함")]
+    if sample == "preliminary" and not PRELIMINARY_WORDS.search(insight.conclusion):
+        return [mismatch.format("conclusion", "예비 결과라고 밝혀야 함")]
+    if sample != "judgeable":
+        return []
+    reasons = []
+    if PRELIMINARY_CLAIM.search(insight.conclusion):
+        reasons.append(mismatch.format("conclusion", "예비 결과라고 쓰지 않아야 함"))
+    for name in ("limit", "risk"):
+        if any(
+            SAMPLE_SHORTAGE.search(part)
+            and not (GROUP_WORDS.search(part) or find_groups(part, groups))
+            for part in split_sentences(getattr(insight, name))
+        ):
+            reasons.append(
+                mismatch.format(name, "전체 표본이 부족하다고 쓰지 않아야 함")
+            )
+    return reasons
+
+
+def card_codes(agent_input: dict) -> dict[str, str | None]:
+    """판정 카드 key → judgement.code. 카드가 없는 key는 들어 있지 않다."""
+    return {
+        card.get("key"): (card.get("judgement") or {}).get("code")
+        for card in agent_input.get("judgements", [])
+    }
+
+
+def split_sentences(text: str) -> list[str]:
+    return [part for part in SENTENCE_END.split(text.strip()) if part]
+
+
+def compares_category(sentence: str) -> bool:
+    return bool(
+        CATEGORY_WORDS.search(sentence)
+        and REACTION_WORDS.search(sentence)
+        and COMPARE_WORDS.search(sentence)
+        and not HEDGE_WORDS.search(sentence)
+    )
+
+
+def suggests_price_change(sentence: str) -> bool:
+    return bool(
+        "가격" in sentence
+        and PRICE_CHANGE.search(sentence)
+        and not HEDGE_WORDS.search(sentence)
+    )
 
 
 def sentences(insight: Insight) -> list[tuple[str, str]]:

@@ -28,7 +28,7 @@ client = TestClient(app)
 
 REQUEST = sample_request()
 INSIGHT = {
-    "conclusion": "기존 상품과 비슷한 반응으로, 출시 여부를 정하려면 추가 검증이 필요합니다.",
+    "conclusion": "판정 가능한 표본이고, 출시 여부를 정하려면 추가 검증이 필요합니다.",
     "summary": "고유 조회자 100명 중 15명이 가상 구매했습니다.",
     "evidence": [
         {"metric": "고유 조회자 수", "value": 100},
