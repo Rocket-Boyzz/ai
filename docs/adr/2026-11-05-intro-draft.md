@@ -29,7 +29,7 @@
 - 브랜드·회사·상표 이름은 상품명에 있어도 쓰지 않는다.
 - **질병 예방·치료 효능 표현만 금지**한다(예: 면역력을 높여, 질병 예방, 치료). 영양·건강·맛·과장·원산지·인기 묘사는 금지하지 않는다(사용자 결정: 금지 표현 목록을 늘리지 않음).
 - 카테고리 이름을 문장에 그대로 옮겨 쓰지 않고 어떤 종류의 상품인지 자연스러운 말로 풀어 쓴다(예: '스낵과자 카테고리에 속하는 감자 스낵' 대신 '바삭한 감자 스낵'). 사용자 프롬프트에서도 카테고리 칸을 '상품 종류(참고용)'으로 적는다. 금지 목록을 늘리는 규칙이 아니다.
-- 출력은 구조화 출력(JSON 스키마, strict) `{ "description": str }` 하나. 모델은 `INTRO_DRAFT_MODEL`(기본 `openai/gpt-5-mini`).
+- 출력은 구조화 출력(JSON 스키마, strict) `{ "description": str }` 하나. 모델은 `INTRO_DRAFT_MODEL`(기본 `openai/gpt-6-luna`, 2026-11-05 모든 LLM 기본 모델을 바꿈. 처음 정할 때는 `openai/gpt-5-mini`).
 
 ### 4. 결과와 검사
 - 결과(`result`, 명세 §5 이름): `{ "attempts": 1, "description": str, "productCheck": { "result": "pass"|"fail", "hits": [{ "type", "text" }] }, "unknownNumbers": [str] }`. `traceId`는 작업 응답 최상위에 이미 있다.

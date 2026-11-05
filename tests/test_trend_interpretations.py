@@ -5,6 +5,7 @@
 결과 틀은 ADR 초안(2026-11-03) 4절 "결과"를 따른다.
 """
 
+import importlib
 import json
 from types import SimpleNamespace
 
@@ -316,15 +317,20 @@ def test_llm_found_weakness_gets_a_label(llm) -> None:
 
 @pytest.mark.parametrize(("level", "sent"), [("low", "low"), ("none", None)])
 def test_reasoning_effort_setting(llm, monkeypatch, level, sent) -> None:
-    # 기본은 low(2026-11-04 결정). "none"이면 보내지 않아 모델 기본값을 쓴다.
+    # "none"(2026-11-05부터 기본)이면 보내지 않아 모델 기본값을 쓰고, 값을 주면 그대로 보낸다.
     monkeypatch.setattr(settings, "TREND_REASONING_EFFORT", level)
     run(REALISTIC)
 
     assert llm.calls[0]["reasoning_effort"] == sent
 
 
-def test_default_reasoning_effort_is_low() -> None:
-    assert settings.TREND_REASONING_EFFORT == "low"
+def test_default_reasoning_effort_is_none(monkeypatch) -> None:
+    monkeypatch.delenv("TREND_REASONING_EFFORT", raising=False)
+    try:
+        assert importlib.reload(settings).TREND_REASONING_EFFORT == "none"
+    finally:
+        monkeypatch.undo()
+        importlib.reload(settings)
 
 
 def test_prompt_has_facts_cautions_and_indicator_meanings(llm) -> None:
