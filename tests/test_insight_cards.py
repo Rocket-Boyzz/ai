@@ -18,6 +18,14 @@ BASE_REPLY = json.loads(
 )["cases"][0]["insight"]
 
 
+def with_codes(**codes: str) -> dict:
+    data = five_card_input()
+    for card in data["judgements"]:
+        if card["key"] in codes:
+            card["judgement"]["code"] = codes[card["key"]]
+    return data
+
+
 def reasons(field: str, text: str, inp: dict, check: str) -> list[str]:
     """1번째 실제 출력의 field만 바꿔 검사하고 그 항목을 가리키는 check 사유를 돌려준다."""
     reply = BASE_REPLY | {field: [text] if field == "next" else text}
@@ -41,3 +49,31 @@ def test_percent_in_metric_name_is_citable() -> None:
 )
 def test_percent_not_in_metric_name_still_fails(text) -> None:
     assert reasons("improve", text, five_card_input(), "numbers")
+
+
+@pytest.mark.parametrize(
+    ("field", "text"),
+    [
+        ("conclusion", "같은 카테고리 기존 상품보다 반응이 낮습니다."),
+        ("risk", "같은 카테고리 기존 상품보다 전환이 낮은 것이 위험 요인입니다."),
+    ],
+)
+def test_category_insufficient_is_read_as_no_card(field, text) -> None:
+    assert reasons(field, text, with_codes(category="insufficient"), "judgement")
+    assert reasons(field, text, with_codes(category="lower"), "judgement") == []
+
+
+@pytest.mark.parametrize(
+    ("field", "text"),
+    [
+        ("improve", "가격 인하를 권합니다."),
+        ("next", "가격 실험으로 가상 구매 반응이 달라지는지 확인하세요."),
+    ],
+)
+@pytest.mark.parametrize("code", ["insufficient", "no_signal"])
+def test_price_without_check_signal_does_not_allow_price_change(
+    field, text, code
+) -> None:
+    # 판정 보류는 카드 없음과 같고, 점검 신호 없음도 가격 점검을 요구하지 않으므로 같은 규칙이다.
+    assert reasons(field, text, with_codes(price=code), "judgement")
+    assert reasons(field, text, with_codes(price="check_price"), "judgement") == []

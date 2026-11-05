@@ -5,7 +5,8 @@
 - 근거 존재는 별도 코드 없이 schema(evidence 1개 이상)와 numbers(evidence 지표가 집계에 있고 값이 같음)로 이미 검사된다.
 - judgement는 항목마다 서버 판정과 어긋나지 않는지와 문장 수를 본다(ROC-206, TC-AI-021~027).
   target은 핵심 타깃 후보 밖의 고객군(ROC-95), 나머지는 sample 코드·카드가 없는 category·price와 맞는지 본다.
-  카드가 있을 때의 category·price 해석은 ROC-207이다.
+  판정 보류(insufficient) 카드는 카드 없음과 같고, price 점검 신호 없음(no_signal)도 가격 조정 규칙은 카드 없음과 같다(ROC-207).
+  higher·lower·similar·check_price일 때 문장이 판정과 반대인지는 보지 않는다.
 """
 
 import re
@@ -87,6 +88,9 @@ SAMPLE_SHORTAGE = re.compile(r"표본[^.,]{0,6}?(?:부족(?!하지)|적[어은�
 SAMPLE_SKIP_WORDS = re.compile(
     r"아니|않|군|집단|세부|세그먼트|그룹|일부|별|교차|하위|나누|나눠"
 )
+# 이 코드인 category·price 카드는 판정하지 않은 것이라 카드 없음과 같게 본다(ROC-207). price no_signal은 가격 점검을 요구하지 않는다.
+CATEGORY_UNJUDGED = (None, "insufficient")
+PRICE_NO_CHECK = (None, "insufficient", "no_signal")
 # category 카드가 없을 때: 카테고리·기존 상품과 반응을 비교한 문장
 CATEGORY_WORDS = re.compile(r"카테고리|기존 상품")
 REACTION_WORDS = re.compile(r"반응|전환")
@@ -325,7 +329,7 @@ def check_judgement(insight: Insight, agent_input: dict) -> list[str]:
             )
         for part in parts:
             if (
-                "category" not in codes
+                codes.get("category") in CATEGORY_UNJUDGED
                 and field_name in ("conclusion", "risk")
                 and (words := category_comparison(part))
             ):
@@ -333,12 +337,12 @@ def check_judgement(insight: Insight, agent_input: dict) -> list[str]:
                     f"judgement: {name}에 카테고리 대비 판정 없이 카테고리·기존 상품과 반응을 비교함({words})"
                 )
             if (
-                "price" not in codes
+                codes.get("price") in PRICE_NO_CHECK
                 and field_name in ("improve", "next")
                 and (words := price_change(part))
             ):
                 reasons.append(
-                    f"judgement: {name}에 가격 검토 판정 없이 가격 조정·가격 실험을 권함({words})"
+                    f"judgement: {name}에 가격을 먼저 점검하라는 판정 없이 가격 조정·가격 실험을 권함({words})"
                 )
             if field_name == "next" and not NOT_VERIFICATION_SKIP.search(part):
                 reasons += [
