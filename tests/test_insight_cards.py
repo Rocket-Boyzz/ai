@@ -155,6 +155,53 @@ def test_price_difference_with_right_direction_passes(card, text) -> None:
     assert reasons("improve", text, price_input(*card)) == []
 
 
+@pytest.mark.parametrize(
+    ("field", "text"),
+    [
+        ("improve", "가격 조정보다는 상세 페이지 문구와 사진을 먼저 확인해 보세요."),
+        ("improve", "가격을 조정하기보다 상품 설명을 보완하는 편이 좋습니다."),
+        (
+            "improve",
+            "가격 위치는 카테고리 중앙값보다 7.3% 낮은 편이라 가격 조정 필요성은 낮습니다.",
+        ),
+        ("next", "가격 민감도보다 상세 페이지 문구에 따른 반응 차이를 확인합니다."),
+    ],
+)
+def test_no_signal_allows_sentences_that_put_price_change_aside(field, text) -> None:
+    assert reasons(field, text, price_input(*NO_SIGNAL_MINUS_7)) == []
+
+
+@pytest.mark.parametrize("text", ["가격을 10% 낮추세요.", "가격 인하를 권합니다."])
+def test_no_signal_still_fails_price_change(text) -> None:
+    assert reasons("improve", text, price_input(*NO_SIGNAL_MINUS_7), "judgement")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "가격을 2,000원 수준으로 낮추세요.",
+        "100g당 가격을 카테고리 중앙값인 2,000원으로 인하하는 것이 맞습니다.",
+        "가격을 25% 인하하세요.",
+    ],
+)
+def test_check_price_does_not_allow_setting_a_price(text) -> None:
+    # 가격 확정 금지: 점검을 권할 수는 있어도 얼마로 바꾸라고 쓰지 않는다.
+    assert reasons("improve", text, five_card_input(), "judgement")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "가격을 먼저 점검해 볼 수 있습니다.",
+        "가격대를 달리해 가상 구매 반응을 비교해 보세요.",
+        "가격 실험을 진행해 여러 가격대별 전환율을 비교해 보세요.",
+        "테스트 상품은 100g당 2,500원으로 카테고리 중앙값(2,000원)보다 25% 높습니다.",
+    ],
+)
+def test_check_price_allows_checking_without_setting_a_price(text) -> None:
+    assert reasons("improve", text, five_card_input()) == []
+
+
 def category_higher_no_signal() -> dict:
     """실제 출력 B의 입력: category higher(기존 평균 8%, 상대 반응 1.9배), price no_signal."""
     data = with_codes(category="higher", price="no_signal")
