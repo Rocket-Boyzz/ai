@@ -6,6 +6,7 @@
 
 import copy
 import json
+import re
 from types import SimpleNamespace
 
 import litellm
@@ -25,7 +26,7 @@ SMALL_SAMPLE_MIN_VIEWERS = 30
 
 # 문장 속 수치는 배경 집계(고유 조회자 100, 고유 가상 구매자 15, 전환율 15%)와 소표본 기준 30명만 쓴다.
 VALID_INSIGHT = {
-    "conclusion": "판정 가능한 표본으로, 같은 카테고리와 비슷한 반응입니다.",
+    "conclusion": "판정 가능한 표본이고, 카테고리 대비 반응은 아직 판정하지 않았습니다.",
     "summary": "고유 조회자 100명 중 15명이 가상 구매했습니다.",
     "evidence": [{"metric": "고유 조회자 수", "value": 100}],
     "target": "서버 판정에 핵심 타깃 후보가 없어 핵심 타깃을 정하기 어렵습니다.",
@@ -36,6 +37,10 @@ VALID_INSIGHT = {
 }
 # "가상 구매 전환율 15%"처럼 문장에 쓰인 지표 이름 → 집계 지표 이름
 METRIC_NAMES = {"가상 구매 전환율": "가상 구매 전환율(%)"}
+# 문장 속 핵심 타깃 후보 → 입력의 고객군 이름. 없음은 빈 목록이다.
+TARGET_GROUPS = {"30대 여성": ["연령대·성별 30대·여"], "없음": []}
+# "N문장이고"를 만들 때 되풀이하는 문장. 판정 카드가 없어도 어느 검사에도 걸리지 않는다.
+FILLER_SENTENCE = "반응을 더 지켜봐야 합니다."
 # 문장 속 순서·횟수 → 숫자
 ORDINALS = {"첫 번째": 1, "두 번째": 2, "세 번째": 3}
 COUNTS = {"한 번": 1, "두 번": 2, "세 번": 3}
@@ -118,6 +123,37 @@ def add_basis(agent_input: dict, basis: str) -> None:
             "basis": basis,
         }
     )
+
+
+@given(parsers.parse("서버 판정 카드 {key}의 코드가 {code}이고"))
+def set_card_code(agent_input: dict, key: str, code: str) -> None:
+    agent_input["judgements"].append(
+        {"key": key, "label": key, "judgement": {"code": code}, "basis": ""}
+    )
+
+
+@given(parsers.parse("서버 판정에 {key} 카드가 없고"))
+def no_card(agent_input: dict, key: str) -> None:
+    assert all(card["key"] != key for card in agent_input["judgements"])
+
+
+@given(parsers.parse("서버가 고른 핵심 타깃 후보가 {candidate}이고"))
+def set_target_candidates(agent_input: dict, candidate: str) -> None:
+    agent_input["keyTargetGroups"] = TARGET_GROUPS[candidate]
+
+
+# name을 낱말 하나로 묶어 "next 첫 항목이 N문장이고"와 섞이지 않게 한다.
+@given(
+    parsers.re(r"생성된 인사이트의 (?P<name>\w+) 항목이 (?P<count>\d+)문장이고"),
+    converters={"count": int},
+)
+def set_sentence_count(insight: dict, name: str, count: int) -> None:
+    insight[name] = " ".join([FILLER_SENTENCE] * count)
+
+
+@given(parsers.parse("생성된 인사이트의 next 첫 항목이 {count:d}문장이고"))
+def set_first_next_sentence_count(insight: dict, count: int) -> None:
+    insight["next"][0] = " ".join([FILLER_SENTENCE] * count)
 
 
 @given(parsers.parse("생성된 인사이트의 {name} 항목이 비어 있고"))
@@ -277,3 +313,18 @@ def run_validation(insight: dict, agent_input: dict):
 def check_result(validation, check: str, result: str) -> None:
     expected = {"통과": "pass", "실패": "fail"}[result]
     assert validation.checks.get(check) == expected, validation.reasons
+
+
+@then(parsers.parse("인사이트 검증에서 {name} 항목은 {result}다"))
+def item_result(validation, name: str, result: str) -> None:
+    """실패면 그 항목을 가리키는 judgement 사유가 있고, 통과면 그 항목을 가리키는 사유가 어느 검사에도 없다.
+
+    사유는 '{검사}: {항목}…' 모양이다. next는 next[0]처럼 번호가 붙는다.
+    """
+    item = rf"{re.escape(name)}(?:\[\d+\])?(?![A-Za-z_])"
+    if result == "실패":
+        pattern = re.compile(rf"judgement: {item}")
+    else:
+        pattern = re.compile(rf"\w+: {item}")
+    found = [reason for reason in validation.reasons if pattern.match(reason)]
+    assert bool(found) == (result == "실패"), validation.reasons

@@ -13,7 +13,7 @@ from app.tools.validate_insight import validate_insight
 FIXTURES = Path(__file__).parent / "fixtures" / "insight"
 
 BASE = {
-    "conclusion": "판정 가능한 표본으로, 같은 카테고리와 비슷한 반응입니다.",
+    "conclusion": "판정 가능한 표본이고, 카테고리 대비 반응은 아직 판정하지 않았습니다.",
     "summary": "고유 조회자 100명 중 15명이 가상 구매했습니다.",
     "evidence": [{"metric": "고유 조회자 수", "value": 100}],
     "target": "핵심 타깃 후보가 없어 핵심 타깃을 정하기 어렵습니다.",
