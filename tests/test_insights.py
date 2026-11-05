@@ -264,7 +264,8 @@ def test_first_attempt_has_no_retry_section_and_retry_has_reasons_outside_metric
     assert second.split("</집계>")[0] == first.split("</집계>")[0]
 
 
-def test_retry_after_llm_error_passes_error_kind_and_records_it(llm) -> None:
+def test_retry_after_llm_error_records_it_without_retry_section(llm) -> None:
+    # 고칠 인사이트가 없으므로 LLM 오류 사유는 프롬프트에 넣지 않고 failedAttempts에만 남긴다.
     llm.replies.append(TRANSIENT_ERRORS["timeout"]())
 
     job = run_insight()
@@ -274,11 +275,27 @@ def test_retry_after_llm_error_passes_error_kind_and_records_it(llm) -> None:
     assert job["result"]["failedAttempts"] == [
         {"attempt": 1, "reasons": ["llm: Timeout"]}
     ]
-    assert "- llm: Timeout" in user_prompts(llm)[1]
+    assert "<이전 검사 실패 사유>" not in user_prompts(llm)[1]
 
 
-def test_only_previous_attempt_reasons_are_passed(llm) -> None:
-    llm.replies.extend([TRANSIENT_ERRORS["timeout"](), MISSING_RISK])
+NUMBERS_MISMATCH = json.dumps(
+    {**INSIGHT, "evidence": [{"metric": "가상 구매 전환율(%)", "value": 20}]}
+)
+
+
+def test_only_latest_check_failure_reasons_are_passed(llm) -> None:
+    llm.replies.extend([NUMBERS_MISMATCH, MISSING_RISK])
+
+    run_insight()
+
+    third = user_prompts(llm)[2]
+    assert "schema: risk missing" in third
+    assert "numbers: " not in third
+
+
+def test_llm_error_attempt_is_skipped_for_latest_check_failure_reasons(llm) -> None:
+    # 1번 검사 실패, 2번 Timeout이면 3번에는 1번 사유가 들어간다.
+    llm.replies.extend([MISSING_RISK, TRANSIENT_ERRORS["timeout"]()])
 
     run_insight()
 

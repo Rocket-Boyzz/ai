@@ -21,7 +21,7 @@ SYSTEM_PROMPT = Template(
     (PROMPT_DIR / "insight_system.md").read_text(encoding="utf-8")
 ).substitute(banned_phrases=banned_phrases_for_prompt())
 USER_PROMPT = Template((PROMPT_DIR / "insight_user.md").read_text(encoding="utf-8"))
-# 다시 만들 때만 붙이는 직전 시도의 실패 사유 구역. 직전 응답 원문은 넣지 않는다.
+# 다시 만들 때만 붙이는 가장 최근 검사 실패의 사유 구역. 직전 응답 원문은 넣지 않는다.
 RETRY_PROMPT = Template((PROMPT_DIR / "insight_retry.md").read_text(encoding="utf-8"))
 SCHEMA_NAME = "insight"
 
@@ -91,7 +91,7 @@ RESPONSE_SCHEMA = {
 def build_user_prompt(
     agent_input: dict, previous_reasons: list[str] | None = None
 ) -> str:
-    """집계를 담은 사용자 프롬프트. previous_reasons가 있으면 <집계> 밖에 직전 시도의 실패 사유 구역을 붙인다."""
+    """집계를 담은 사용자 프롬프트. previous_reasons가 있으면 <집계> 밖에 가장 최근 검사 실패의 사유 구역을 붙인다."""
     prompt = USER_PROMPT.substitute(
         metrics=json.dumps(agent_input, ensure_ascii=False, indent=2)
     )

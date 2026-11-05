@@ -6,7 +6,8 @@ START → check_data → write_insight → check_insight → (통과) END | (실
 
 검사는 schema·numbers(ROC-93)·bannedPhrases·smallSample·judgement(ROC-95)다. 재시도 규칙(ROC-97, ai ADR 2026-11-05)
 - 최초 포함 MAX_ATTEMPTS(3)번. 검사 실패와 LLM 일시 오류(시간 초과·429·5xx·연결 오류)를 같은 횟수 안에서 센다.
-- 다시 만들 때 직전 시도의 실패 사유(검사 사유 또는 LLM 오류 종류)를 사용자 프롬프트에 넣는다. 직전 응답 원문은 넣지 않는다.
+- 다시 만들 때 가장 최근의 검사 실패 사유를 사용자 프롬프트에 넣는다. LLM 오류 시도는 고칠 인사이트가 없어 건너뛰고,
+  검사 실패가 없었으면 넣지 않는다. 직전 응답 원문은 넣지 않는다.
 - LLM 설정 오류(400·401·403·404)는 다시 해도 같아 바로 AI_UNAVAILABLE로 끝낸다.
 - 3번 모두 실패하면 마지막 시도의 실패 종류로 코드를 정한다: 검사 실패면 INSIGHT_VALIDATION_FAILED, LLM 오류면 AI_UNAVAILABLE.
   인사이트는 결과에 남지 않고, details에 시도별 실패 사유(failedAttempts)를 남긴다.
@@ -33,6 +34,8 @@ logger = logging.getLogger(__name__)
 MAX_ATTEMPTS = 3
 
 AI_UNAVAILABLE = ("AI_UNAVAILABLE", "AI 호출 오류로 인사이트를 만들지 못했습니다.")
+# LLM 오류 시도의 사유 머리말. 검사 사유(schema: …, numbers: …)와 구분한다.
+LLM_REASON_PREFIX = "llm: "
 VALIDATION_FAILED = (
     "INSIGHT_VALIDATION_FAILED",
     "인사이트가 검사를 통과하지 못했습니다.",
@@ -106,10 +109,10 @@ async def check_data(state: InsightState) -> dict:
 
 
 async def write_insight(state: InsightState) -> dict:
-    """에이전트를 한 번 부른다. 다시 만들 때는 직전 시도의 실패 사유를 함께 넘긴다."""
+    """에이전트를 한 번 부른다. 다시 만들 때는 가장 최근의 검사 실패 사유를 함께 넘긴다."""
     attempt = state["attempts"] + 1
     failed = state["failedAttempts"]
-    previous_reasons = failed[-1]["reasons"] if failed else None
+    previous_reasons = latest_check_reasons(failed)
     try:
         reply = await generate_insight(state["input"], previous_reasons)
     except OpenAIError as exc:
@@ -139,7 +142,15 @@ async def write_insight(state: InsightState) -> dict:
 
 def llm_reasons(error: str) -> list[str]:
     """LLM 오류의 실패 사유. 오류 종류만 쓴다(응답 원문·키·요청 본문은 넣지 않는다)."""
-    return [f"llm: {error}"]
+    return [f"{LLM_REASON_PREFIX}{error}"]
+
+
+def latest_check_reasons(failed: list[dict]) -> list[str] | None:
+    """가장 최근 검사 실패의 사유. LLM 오류 시도는 고칠 인사이트가 없어 건너뛴다. 검사 실패가 없으면 None."""
+    for attempt in reversed(failed):
+        if not attempt["reasons"][0].startswith(LLM_REASON_PREFIX):
+            return attempt["reasons"]
+    return None
 
 
 async def check_insight(state: InsightState) -> dict:
