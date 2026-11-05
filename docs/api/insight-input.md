@@ -24,7 +24,7 @@ backend  → POST /ai/v1/insights { productId, from, to, unit, input }   (AI: 20
 AI 서버  → input으로 리포트 생성 → 검사 → 작업 결과
 ```
 
-- 1차 분석의 트렌드 해석(ROC-88, `POST /ai/v1/trend-interpretations`)과 같은 방식이다. 거기서도 backend가 네이버 값을 조회해 요청 본문으로 넘긴다(ADR-025).
+- 1차 분석의 트렌드 해석(ROC-88, `POST /ai/v1/idea-analyses/{jobId}/naver-results`)과 같은 방식이다. 거기서도 backend가 네이버 값을 조회해 요청 본문으로 넘긴다(ADR-025).
 - 대시보드와 리포트가 같은 시점의 같은 값을 본다. backend는 대시보드 지표와 같은 트랜잭션·같은 코드로 `input`을 만든다.
 - AI 서버에는 backend 주소·인증 정보가 필요 없다. backend에 AI 전용 내부 API를 열지 않아도 된다.
 
