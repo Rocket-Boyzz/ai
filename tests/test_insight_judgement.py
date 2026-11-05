@@ -10,49 +10,13 @@ from pathlib import Path
 import pytest
 
 from app.tools.validate_insight import split_sentences, validate_insight
-from tests.insight_inputs import sample_input
+from tests.insight_inputs import five_card_input, sample_input
 
 REAL_INSIGHTS = json.loads(
     (
         Path(__file__).parent / "fixtures" / "insight" / "real-insights-2026-11-05.json"
     ).read_text(encoding="utf-8")
 )["cases"]
-
-
-def five_card_input() -> dict:
-    """sample-input에 category(lower)·price(check_price) 카드와 카테고리·가격 지표를 더한 입력. 숫자는 가짜다.
-
-    카드 문구·지표 이름은 backend develop(ROC-199)의 JudgementLabels·InsightMetricNames와 같다.
-    """
-    data = sample_input()
-    data["metrics"] |= {
-        "같은 카테고리 기존 상품 평균 가상 구매 전환율(%)": 25,
-        "기존 상품 대비 상대 반응(배)": 0.6,
-        "테스트 상품 100g당 가격(원)": 2500,
-        "카테고리 100g당 가격 중앙값(원)": 2000,
-        "카테고리 100g당 가격 25% 값(원)": 1700,
-        "카테고리 100g당 가격 75% 값(원)": 2400,
-        "카테고리 중앙값 대비 가격 차이(%)": 25,
-    }
-    data["judgements"] += [
-        {
-            "key": "category",
-            "label": "카테고리 대비 반응",
-            "judgement": {"code": "lower", "tone": "caution", "label": "낮음"},
-            "basis": "이 상품 전환율 15%의 95% 구간(9.3~23.3%) 상한이 같은 카테고리 기존 상품 평균(25%)보다 낮습니다.",
-        },
-        {
-            "key": "price",
-            "label": "가격 검토 방향",
-            "judgement": {
-                "code": "check_price",
-                "tone": "caution",
-                "label": "가격 먼저 점검",
-            },
-            "basis": "카테고리 대비 반응이 낮고, 카테고리 중앙값 대비 가격 차이 25%가 점검 기준 15% 이상이라 가격을 먼저 점검해 볼 수 있습니다.",
-        },
-    ]
-    return data
 
 
 @pytest.mark.parametrize(
