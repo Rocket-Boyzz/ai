@@ -177,6 +177,7 @@ def test_cards_hold_item_facts_and_server_trend_sentence(llm) -> None:
         "queriedTerm",
         "type",
         "status",
+        "weekly",
         "facts",
         "trend",
     ]
@@ -196,6 +197,7 @@ def test_cards_hold_item_facts_and_server_trend_sentence(llm) -> None:
         "queriedTerm",
         "tried",
         "status",
+        "weekly",
         "facts",
         "trend",
     ]
@@ -207,6 +209,54 @@ def test_cards_hold_item_facts_and_server_trend_sentence(llm) -> None:
     assert compound["facts"]["sparse"] is True
     assert compound["facts"]["compoundRank"] == 2
     assert "genderShare" not in compound["facts"]
+
+
+def test_cards_carry_weekly_series_for_the_chart(llm) -> None:
+    cards = run(REALISTIC)["result"]["cards"]
+
+    # 기간 8주를 순서대로 내고, 받은 지수는 소수 둘째 자리로 반올림한다.
+    truffle = cards[0]["weekly"]
+    assert [p["period"] for p in truffle] == [
+        "2026-09-07",
+        "2026-09-14",
+        "2026-09-21",
+        "2026-09-28",
+        "2026-10-05",
+        "2026-10-12",
+        "2026-10-19",
+        "2026-10-26",
+    ]
+    assert [p["ratio"] for p in truffle] == [
+        73.2,
+        80.07,
+        47.42,
+        62.2,
+        100.0,
+        82.47,
+        69.76,
+        78.01,
+    ]
+    # 값이 없는 주(9/28, 10/26)는 0이 아니라 null이다.
+    compound = cards[3]["weekly"]
+    assert len(compound) == 8
+    assert [p["ratio"] for p in compound] == [
+        1.2,
+        1.2,
+        1.2,
+        None,
+        1.2,
+        1.2,
+        1.2,
+        None,
+    ]
+
+
+def test_failed_card_has_empty_weekly(llm) -> None:
+    cards = run(fixture("partial-failure"))["result"]["cards"]
+
+    failed = next(c for c in cards if c["status"] == "failed")
+    assert failed["weekly"] == []
+    assert failed["facts"] is None
 
 
 def test_result_facts_and_interpretation_keep_the_frame(llm) -> None:

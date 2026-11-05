@@ -17,6 +17,7 @@ from starlette.exceptions import HTTPException
 from app import settings
 from app.graphs.idea_analysis import idea_analysis_graph
 from app.graphs.insight import insight_graph
+from app.graphs.intro_draft import intro_draft_graph
 from app.graphs.ping import ping_graph
 from app.insight_input import InsightInput
 from app.jobs import expire_if_due, jobs, resume_job, start_job, thread_config
@@ -49,6 +50,7 @@ JOB_EXPIRED = (
     "JOB_EXPIRED",
     "네이버 조회 결과를 기다리는 시간이 지났습니다. 1차 분석부터 다시 요청해 주세요.",
 )
+REQUIRED_FIELD_MISSING = ("REQUIRED_FIELD_MISSING", "필수 항목을 모두 입력해 주세요.")
 ONE_LINER_REQUIRED = ("ONE_LINER_REQUIRED", "한 줄 소개를 입력해 주세요.")
 # 한 줄 소개 길이 상한(글자 수). 넘으면 INVALID_INPUT이다.
 ONE_LINER_MAX_LENGTH = 200
@@ -149,6 +151,39 @@ class InsightRequest(BaseModel):
     input: InsightInput
 
 
+class IntroDraftRequest(BaseModel):
+    """백엔드 IntroDraftService가 보내는 본문. 필수값은 비었는지 직접 검사해 REQUIRED_FIELD_MISSING으로 돌려주려고 선택으로 받는다.
+
+    모르는 필드는 거절하지 않고 무시한다(거절하면 백엔드 접수가 400으로 실패한다).
+    description(기업이 쓴 설명)·price·totalAmount·amountUnit은 받기만 하고 쓰지 않는다(ADR 2026-11-05-intro-draft).
+    """
+
+    name: str | None = None
+    category_name: str | None = Field(default=None, alias="categoryName")
+    price: int | None = None
+    unit_label: str | None = Field(default=None, alias="unitLabel")
+    key_features: str | None = Field(default=None, alias="keyFeatures")
+    keywords: list[str] | None = None
+    description: object = None
+    total_amount: object = Field(default=None, alias="totalAmount")
+    amount_unit: object = Field(default=None, alias="amountUnit")
+
+
+def missing_intro_fields(body: IntroDraftRequest) -> list[str]:
+    """빠졌거나 공백뿐인 필수 항목 이름(백엔드 검사 순서: name, categoryName, price, unitLabel, keyFeatures)."""
+    texts = {
+        "name": body.name,
+        "categoryName": body.category_name,
+        "unitLabel": body.unit_label,
+        "keyFeatures": body.key_features,
+    }
+    missing = [name for name, value in texts.items() if not (value or "").strip()]
+    if body.price is None:
+        missing.append("price")
+    order = ["name", "categoryName", "price", "unitLabel", "keyFeatures"]
+    return sorted(missing, key=order.index)
+
+
 class ServiceCategory(BaseModel):
     id: int
     path: list[str]
@@ -214,6 +249,26 @@ async def create_insight(
         "input": body.input.as_agent_dict(),
     }
     return start_job(background_tasks, "insight", insight_graph, graph_input)
+
+
+@app.post("/ai/v1/intro-drafts", status_code=202, response_model=None)
+async def create_intro_draft(
+    body: IntroDraftRequest, request: Request, background_tasks: BackgroundTasks
+) -> dict | JSONResponse:
+    missing = missing_intro_fields(body)
+    if missing:
+        return error_response(
+            request, 400, *REQUIRED_FIELD_MISSING, {"fields": missing}
+        )
+    # 그래프에는 초안에 쓰는 항목만 넘긴다. 가격·용량·기업이 쓴 설명은 여기서 버린다.
+    graph_input = {
+        "name": body.name,
+        "category_name": body.category_name,
+        "unit_label": body.unit_label,
+        "key_features": body.key_features,
+        "keywords": body.keywords or [],
+    }
+    return start_job(background_tasks, "intro_draft", intro_draft_graph, graph_input)
 
 
 @app.post(
