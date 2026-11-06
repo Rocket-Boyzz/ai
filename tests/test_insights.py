@@ -149,12 +149,27 @@ def test_one_unique_viewer_is_not_no_data(llm) -> None:
     # ROC-211: NO_DATA(표본 부족)는 조회자 0명뿐이다. 1~29명은 소표본이어도 리포트를 만든다(결론 보류는 리포트 안에서).
     body = sample_request()
     body["input"]["metrics"]["고유 조회자 수"] = 1
+    body["input"]["smallSample"] = True
+    sample_card = next(j for j in body["input"]["judgements"] if j["key"] == "sample")
+    sample_card["judgement"]["code"] = "insufficient"
+    # 집계(1명)·판정 보류에 맞는 응답이라 검사를 모두 통과한다. 다른 이유로 실패하면 COMPLETED가 아니다.
+    llm.replies.append(
+        json.dumps(
+            {
+                **INSIGHT,
+                "conclusion": "표본이 충분하지 않아 추가 수집이 필요합니다.",
+                "summary": "고른 기간의 고유 조회자는 1명입니다.",
+                "evidence": [{"metric": "고유 조회자 수", "value": 1}],
+            }
+        )
+    )
 
     job_id = client.post("/ai/v1/insights", json=body).json()["jobId"]
     job = client.get(f"/ai/v1/jobs/{job_id}").json()
 
-    assert job.get("error", {}).get("code") != "NO_DATA"
-    assert llm.calls
+    assert job["status"] == "COMPLETED", job.get("error")
+    assert job["result"]["attempts"] == 1
+    assert len(llm.calls) == 1
 
 
 def test_input_without_cards_still_runs(llm) -> None:
