@@ -185,3 +185,54 @@ def test_reason_names_matched_word_in_korean() -> None:
         if r.startswith("judgement")
     ]
     assert "'가격을 10% 낮추'" in price
+
+
+# ROC-218: 추이가 하락으로 판정되지 않았으면(변화 판정 없음 등) 내려간 것으로 읽히는 말을 쓰지 않는다.
+# TC 시나리오 없음: ROC-218 — 추이 변화 판정 없음일 때 하락 표현이 있으면 judgement 실패
+FALLING_SENTENCES = [
+    ("summary", "마지막 주 전환율은 첫 주보다 떨어졌습니다.", "떨어졌"),
+    ("conclusion", "최근 전환율이 하락하고 있어 주의가 필요합니다.", "하락"),
+    ("risk", "주별 전환율이 감소 추세라 반응이 약해질 수 있습니다.", "감소"),
+    (
+        "risk",
+        "마지막 주 반응이 낮아졌지만 구간이 겹쳐 변화를 판정하지 않았습니다.",
+        "낮아졌",
+    ),
+    ("limit", "변화 판정 없음이지만 가상 구매 반응은 줄어드는 흐름입니다.", "줄어드"),
+]
+# 판정을 부정하거나, 확인할 일로 묻거나, 전환·반응이 아닌 지표를 말한 문장은 넘긴다.
+NOT_FALLING_SENTENCES = [
+    ("conclusion", "첫 주와 마지막 주 구간이 겹쳐 하락으로 판정하지 않았습니다."),
+    ("summary", "주별 전환율의 하락 여부는 판정되지 않았습니다."),
+    ("risk", "전환율 감소 추세는 확인되지 않았습니다."),
+    ("next", "주별 전환율이 낮아지는지 계속 확인하세요."),
+    ("summary", "마지막 주 조회 수는 첫 주보다 줄었습니다."),
+    ("improve", "같은 카테고리 대비 반응이 낮아 우선 가격을 점검해 볼 수 있습니다."),
+]
+
+
+def with_trend(code: str | None) -> dict:
+    data = sample_input()
+    data["judgements"] = [c for c in data["judgements"] if c["key"] != "trend"]
+    if code:
+        data["judgements"].append(
+            {"key": "trend", "label": "기간 추이", "judgement": {"code": code}}
+        )
+    return data
+
+
+@pytest.mark.parametrize("code", ["flat", "insufficient", "not_comparable", None])
+@pytest.mark.parametrize(("field", "text", "word"), FALLING_SENTENCES)
+def test_falling_words_fail_when_trend_is_not_falling(code, field, text, word) -> None:
+    found = reasons_for(field, text, with_trend(code))
+    assert any(r.startswith("judgement") and f"'{word}" in r for r in found), found
+
+
+@pytest.mark.parametrize(("field", "text"), NOT_FALLING_SENTENCES)
+def test_not_falling_sentences_pass_when_trend_is_flat(field, text) -> None:
+    assert reasons_for(field, text, with_trend("flat")) == []
+
+
+@pytest.mark.parametrize(("field", "text", "word"), FALLING_SENTENCES)
+def test_falling_words_pass_when_trend_is_falling(field, text, word) -> None:
+    assert reasons_for(field, text, with_trend("falling")) == []

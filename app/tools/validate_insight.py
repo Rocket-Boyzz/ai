@@ -7,6 +7,7 @@
   target은 핵심 타깃 후보 밖의 고객군(ROC-95), 나머지는 sample 코드·카드가 없는 category·price와 맞는지 본다.
   판정 보류(insufficient) 카드는 카드 없음과 같고, price 점검 신호 없음(no_signal)도 가격 조정 규칙은 카드 없음과 같다(ROC-207).
   higher·lower·similar·check_price일 때 문장이 판정과 반대인지는 보지 않는다. 다만 가격을 정하는 문장(2,000원으로 낮추)은 늘 실패다.
+  trend가 하락(falling)이 아니면(변화 판정 없음·판정 보류·비교 불가·카드 없음) 전환·반응이 내려갔다고 읽히는 말도 실패다(ROC-218).
 """
 
 import re
@@ -118,6 +119,20 @@ HEDGE_WORDS = re.compile(r"아직|않|어렵|없|전이|전에|이르|이릅|단
 NOT_VERIFICATION = ("쿠폰", "광고", "프로모션", "인플루언서")
 # 같은 문장에 있으면 넘기는 말: 판촉을 빼는 말, 문구 비교(상세 페이지 문구를 바꿔 보는 검증)
 NOT_VERIFICATION_SKIP = re.compile(r"없이|않|빼고|문구")
+# 추이가 하락으로 판정되지 않았을 때(변화 판정 없음·판정 보류·비교 불가·카드 없음) 내려간 것으로 읽히는 말(ROC-218).
+# '낮아'는 '반응이 낮아 …'(낮아서)와 겹쳐 '낮아지·낮아졌·낮아진'만 본다.
+TREND_NOT_FALLING = (None, "insufficient", "not_comparable", "flat")
+FALLING_WORDS = re.compile(
+    r"하락|감소|떨어[지져졌진]|줄어[들드든듦]|줄었|줄고|낮아[지져졌진]|둔화|약세|내림세|내려[가갔간]|악화"
+)
+# 전환·반응을 말하는 문장만 본다. '조회 수가 줄었다'처럼 추이 판정(전환율 구간 비교) 밖의 지표는 넘긴다.
+FALLING_SUBJECT = re.compile(r"전환|추이|반응|수요|구매|흐름|추세")
+# 하락 말 바로 뒤(FALLING_NEGATION_SPAN자 안, 구 끝·'지만' 전)에 오면 하락을 부정하거나 묻는 문장이다
+# (하락으로 판정하지 않았습니다, 하락 여부, 낮아지는지 확인). '낮아졌지만 … 판정하지 않았습니다'는 넘기지 않는다.
+# ponytail: 낱말 목록이라 '첫 주보다 낮습니다'처럼 움직임 말 없이 비교한 문장은 놓친다. 프롬프트로 막는다.
+FALLING_NEGATION = re.compile(r"않|아니|아닌|없|어렵|여부|는지|인지|이르|단정")
+FALLING_NEGATION_SPAN = 12
+FALLING_CONTRAST = re.compile(r"지만|는데|으나|[" + re.escape(CLAUSE_END) + "]")
 
 
 @dataclass(frozen=True)
@@ -357,6 +372,10 @@ def check_judgement(insight: Insight, agent_input: dict) -> list[str]:
                 f"judgement: {name}은(는) {limit}문장 이하여야 함({len(parts)}문장)"
             )
         for part in parts:
+            if codes.get("trend") in TREND_NOT_FALLING and (words := falling(part)):
+                reasons.append(
+                    f"judgement: {name}에 기간 추이 하락 판정 없이 내려간 것으로 읽히는 말({words})"
+                )
             if (
                 codes.get("category") in CATEGORY_UNJUDGED
                 and field_name in ("conclusion", "risk")
@@ -444,6 +463,18 @@ def category_comparison(sentence: str) -> str | None:
     if not all(found) or HEDGE_WORDS.search(sentence):
         return None
     return "·".join(f"'{m.group()}'" for m in found)
+
+
+def falling(sentence: str) -> str | None:
+    """전환·반응이 내려갔다고 읽히는 문장이면 걸린 말('하락'), 아니면 None. 하락 말 바로 뒤의 부정·물음은 넘긴다."""
+    if not FALLING_SUBJECT.search(sentence):
+        return None
+    for found in FALLING_WORDS.finditer(sentence):
+        after = sentence[found.end() : found.end() + FALLING_NEGATION_SPAN]
+        after = FALLING_CONTRAST.split(after, maxsplit=1)[0]
+        if not FALLING_NEGATION.search(after):
+            return f"'{found.group()}'"
+    return None
 
 
 def price_change(sentence: str) -> str | None:
