@@ -54,7 +54,7 @@
     },
     {
       "name": "카드 5장 1차(category lower, price check_price). 출력 항목 일부만 기록됨",
-      "input": "sample-input.json + category(lower)·price(check_price) 카드와 카테고리·가격 지표 7개. 만드는 코드: tests/test_insight_judgement.py 의 five_card_input()",
+      "input": "sample-input.json + category(lower)·price(check_price) 카드와 카테고리·가격 지표 7개. 파일: five-card-input.json",
       "partial_insight": {
         "conclusion": "표본은 판정 가능하며, 기간 내 전환율 변화는 변화 판정 없음입니다. 다만 같은 카테고리 대비 반응이 낮아 우선 가격을 점검할 필요가 있습니다.",
         "improve": "가격을 먼저 점검하세요. 현재 100g당 가격은 2500원이고 카테고리 100g당 가격 중앙값은 2000원으로 카테고리 중앙값보다 25% 높습니다. 가격 요인이 전환율 저조의 주요 원인인지 확인하기 위해 가격 민감도를 우선 점검하십시오.",

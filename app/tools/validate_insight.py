@@ -5,7 +5,8 @@
 - 근거 존재는 별도 코드 없이 schema(evidence 1개 이상)와 numbers(evidence 지표가 집계에 있고 값이 같음)로 이미 검사된다.
 - judgement는 항목마다 서버 판정과 어긋나지 않는지와 문장 수를 본다(ROC-206, TC-AI-021~027).
   target은 핵심 타깃 후보 밖의 고객군(ROC-95), 나머지는 sample 코드·카드가 없는 category·price와 맞는지 본다.
-  카드가 있을 때의 category·price 해석은 ROC-207이다.
+  판정 보류(insufficient) 카드는 카드 없음과 같고, price 점검 신호 없음(no_signal)도 가격 조정 규칙은 카드 없음과 같다(ROC-207).
+  higher·lower·similar·check_price일 때 문장이 판정과 반대인지는 보지 않는다. 다만 가격을 정하는 문장(2,000원으로 낮추)은 늘 실패다.
 """
 
 import re
@@ -59,6 +60,8 @@ LOW_WORDS = re.compile(r"낮|저렴|(?<!비)[싸싼]|밑돌")
 HIGH_WORDS = re.compile(r"높|비[싸싼쌉쌌쌀]|웃돌")
 # 값의 부호가 방향을 뜻하는 지표는 이름에 '차이'가 들어간 지표다(카테고리 중앙값 대비 가격 차이(%)).
 DIRECTION_METRIC_WORD = "차이"
+# 지표 이름 속 % 수치(95% 구간·25% 값·75% 값)는 이 말이 바로 뒤에 올 때만 인용으로 본다(ROC-207).
+NAME_PERCENT_FOLLOW = re.compile(r"\s*(?:값|구간)")
 
 # ── 항목별 판정 검사(judgement, ROC-206) ──
 # ponytail: 낱말 목록 기반이라 다른 말로 풀어 쓴 표현은 놓친다. 오탐(멀쩡한 리포트를 실패시킴)을 피하려고 목록을 좁게 두고
@@ -87,6 +90,9 @@ SAMPLE_SHORTAGE = re.compile(r"표본[^.,]{0,6}?(?:부족(?!하지)|적[어은�
 SAMPLE_SKIP_WORDS = re.compile(
     r"아니|않|군|집단|세부|세그먼트|그룹|일부|별|교차|하위|나누|나눠"
 )
+# 이 코드인 category·price 카드는 판정하지 않은 것이라 카드 없음과 같게 본다(ROC-207). price no_signal은 가격 점검을 요구하지 않는다.
+CATEGORY_UNJUDGED = (None, "insufficient")
+PRICE_NO_CHECK = (None, "insufficient", "no_signal")
 # category 카드가 없을 때: 카테고리·기존 상품과 반응을 비교한 문장
 CATEGORY_WORDS = re.compile(r"카테고리|기존 상품")
 REACTION_WORDS = re.compile(r"반응|전환")
@@ -95,6 +101,16 @@ COMPARE_WORDS = re.compile(r"높|낮|비슷|유사|웃돌|밑돌|못 미")
 PRICE_CHANGE = re.compile(
     r"가격[을를]\s*(?:\S+\s+)?(?:낮추|낮춘|올리|올려|올린|인하|인상|조정|할인)"
     r"|가격\s*(?:인하|인상|조정|할인|실험|테스트|민감도)"
+)
+# 가격 조정 말 바로 뒤에 오면 조정을 권하지 않고 다른 일을 앞세운 문장이다(가격 조정보다는…, 가격을 조정하기보다…, 가격 조정 필요성은 낮습니다).
+PRICE_CHANGE_ASIDE = re.compile(
+    r"(?:하기|기|하는\s*것|는\s*것)?\s*(?:보다|보단|대신)|\s*필요성"
+)
+# 가격을 정하는 문장: 원·% 수치 뒤 같은 구 안에서 낮추·인하·올리·인상·조정(가격을 2,000원 수준으로 낮추세요, 25% 인하).
+# 사이에 '가격'·'낮'·'높'이 끼면 위치 설명 뒤 다른 말이라 보지 않는다(7.3% 낮은 편이라 가격 조정 필요성은…).
+# ponytail: 수치가 붙은 경우만 본다. '중앙값 수준으로 낮추세요'처럼 수치 없이 정하는 문장은 놓친다(오탐 방지).
+PRICE_SETTING = re.compile(
+    r"\d[\d,]*(?:\.\d+)?\s*(?:원|%)(?:(?!가격|낮|높)[^.!?,;\n]){0,15}?(?:낮추|낮춰|낮춘|올리|올려|올린|인하|인상|조정)"
 )
 # 판정하지 않았다·말하기 어렵다·단정하기 이르다처럼 판단을 미루는 문장. category·price 검사는 이 문장을 넘긴다.
 HEDGE_WORDS = re.compile(r"아직|않|어렵|없|전이|전에|이르|이릅|단정|모르|불확실")
@@ -176,10 +192,17 @@ def check_numbers(insight: Insight, agent_input: dict) -> list[str]:
     any_unit = set().union(*allowed.values())
     directional = direction_metrics(metrics)
     others = allowed_numbers(agent_input, skip_direction=True)
+    name_percents = metric_name_percents(metrics)
     for name, sentence in sentences(insight):
         text = prepare(sentence)
         numbers = extract_numbers(sentence)
         for index, number in enumerate(numbers):
+            if (
+                number.unit == "%"
+                and number.value in name_percents
+                and NAME_PERCENT_FOLLOW.match(text, number.end)
+            ):
+                continue  # 지표 이름(75% 값)을 인용한 것이라 값·방향 대조 대상이 아니다.
             candidates = allowed.get(number.unit, set()) if number.unit else any_unit
             if number.value not in candidates:
                 reasons.append(f"numbers: {name}에 집계에 없는 수치 '{number.text}'")
@@ -190,6 +213,16 @@ def check_numbers(insight: Insight, agent_input: dict) -> list[str]:
                 continue
             reasons += check_direction(name, text, numbers, index, directional, others)
     return reasons
+
+
+def metric_name_percents(metrics: dict) -> set[Decimal]:
+    """지표 이름 속 % 수치(95% 구간의 95, 75% 값의 75). 이름 속 다른 숫자(100g 등)는 넣지 않는다."""
+    return {
+        number.value
+        for name in metrics
+        for number in extract_numbers(name)
+        if number.unit == "%"
+    }
 
 
 def direction_metrics(metrics: dict) -> dict[tuple[Decimal, str | None], dict]:
@@ -325,7 +358,7 @@ def check_judgement(insight: Insight, agent_input: dict) -> list[str]:
             )
         for part in parts:
             if (
-                "category" not in codes
+                codes.get("category") in CATEGORY_UNJUDGED
                 and field_name in ("conclusion", "risk")
                 and (words := category_comparison(part))
             ):
@@ -333,12 +366,17 @@ def check_judgement(insight: Insight, agent_input: dict) -> list[str]:
                     f"judgement: {name}에 카테고리 대비 판정 없이 카테고리·기존 상품과 반응을 비교함({words})"
                 )
             if (
-                "price" not in codes
+                codes.get("price") in PRICE_NO_CHECK
                 and field_name in ("improve", "next")
                 and (words := price_change(part))
             ):
                 reasons.append(
-                    f"judgement: {name}에 가격 검토 판정 없이 가격 조정·가격 실험을 권함({words})"
+                    f"judgement: {name}에 가격을 먼저 점검하라는 판정 없이 가격 조정·가격 실험을 권함({words})"
+                )
+            # 위 사유가 이미 붙은 문장에는 같은 말로 사유를 하나 더 붙이지 않는다.
+            elif field_name in ("improve", "next") and (words := price_setting(part)):
+                reasons.append(
+                    f"judgement: {name}에 가격을 정하는 말({words}). 가격은 점검할 방향만 쓴다"
                 )
             if field_name == "next" and not NOT_VERIFICATION_SKIP.search(part):
                 reasons += [
@@ -409,11 +447,26 @@ def category_comparison(sentence: str) -> str | None:
 
 
 def price_change(sentence: str) -> str | None:
-    """가격 조정·실험을 권한 문장이면 걸린 말('가격을 10% 낮추'), 아니면 None."""
-    found = PRICE_CHANGE.search(sentence)
-    if not found or HEDGE_WORDS.search(sentence):
+    """가격 조정·실험을 권한 문장이면 걸린 말('가격을 10% 낮추'), 아니면 None.
+
+    판단을 미루는 말이 있거나, 조정 말 바로 뒤에 '보다·대신·필요성'이 오면 권한 것으로 보지 않는다.
+    """
+    if HEDGE_WORDS.search(sentence):
         return None
-    return f"'{found.group()}'"
+    for found in PRICE_CHANGE.finditer(sentence):
+        if not PRICE_CHANGE_ASIDE.match(sentence, found.end()):
+            return f"'{found.group()}'"
+    return None
+
+
+def price_setting(sentence: str) -> str | None:
+    """가격을 얼마로 바꾸라고 정한 문장이면 걸린 말('2,000원 수준으로 낮추'), 아니면 None. 판정과 상관없이 본다."""
+    if "가격" not in sentence or HEDGE_WORDS.search(sentence):
+        return None
+    for found in PRICE_SETTING.finditer(sentence):
+        if not PRICE_CHANGE_ASIDE.match(sentence, found.end()):
+            return f"'{found.group()}'"
+    return None
 
 
 def sentences(insight: Insight) -> list[tuple[str, str]]:
@@ -477,21 +530,26 @@ def allowed_numbers(
     문장 수치는 부호를 떼고 뽑으므로(ADR 결정 2-3) metrics 값도 절댓값으로 담는다(-5 → 5).
     부호(높다·낮다 방향)는 여기서 보지 않는다. 방향은 check_direction이 방향 지표(이름에 '차이')에 대해서만 본다.
     skip_direction=True면 방향 지표를 빼고 모은다(방향 아닌 다른 허용 값에도 같은 값이 있는지 볼 때).
+    이때 basis 수치 중 방향 지표의 |값|·단위와 같은 것도 뺀다. price basis가 '가격 차이 18.2%'처럼 그 값을 되풀이해
+    방향 검사가 늘 꺼지는 것을 막는다(ROC-207). 지표 이름 속 % 수치는 check_numbers가 따로 본다.
     """
     allowed: dict[str | None, set[Decimal]] = {}
 
     def add(value: Decimal, unit: str | None) -> None:
         allowed.setdefault(unit, set()).add(value)
 
-    for name, value in agent_input.get(METRICS_KEY, {}).items():
+    metrics = agent_input.get(METRICS_KEY, {})
+    for name, value in metrics.items():
         if skip_direction and DIRECTION_METRIC_WORD in name:
             continue
         add(abs(to_decimal(value)), metric_unit(name))
+    echoes = set(direction_metrics(metrics)) if skip_direction else set()
     texts = [card.get("basis", "") for card in agent_input.get("judgements", [])]
     texts.append(agent_input.get("smallSampleRule", ""))
     for text in texts:
         for number in extract_numbers(text):
-            add(number.value, number.unit)
+            if (number.value, number.unit) not in echoes:
+                add(number.value, number.unit)
     return allowed
 
 
