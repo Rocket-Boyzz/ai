@@ -210,7 +210,7 @@ ai `app/tools/sample_metrics.py`의 고정 예시 수치(고유 조회자 100명
   | `price` | `no_signal` | neutral | 점검 신호 없음 | 반응이 낮지 않거나, 낮아도 가격 차이가 기준 미만 | 가격 조정·가격 실험을 권하지 않는다 |
   | `price` | `insufficient` | neutral | 판정 보류 | 카테고리 판정 보류, 또는 가격 위치를 낼 수 없다 | 카드 없음과 같다. 가격 조정·가격 실험을 권하지 않는다 |
 
-- AI 검사(`judgement`)는 `category`가 없거나 `insufficient`일 때, `price`가 없거나 `check_price`가 아닐 때의 규칙만 본다. 가격을 얼마로 바꾸라고 정한 문장("2,000원 수준으로 낮추세요")은 판정과 상관없이 실패다. `higher`·`lower`·`similar`·`check_price`일 때 리포트가 판정과 반대인지는 아직 검사하지 않는다(ai ADR [2026-11-05 카테고리·가격 판정 카드](../adr/2026-11-05-insight-category-price-cards.md)).
+- AI 검사(`judgement`)는 `category`가 없거나 `insufficient`일 때, `price`가 없거나 `check_price`가 아닐 때의 규칙만 본다. 가격을 얼마로 바꾸라고 정한 문장("2,000원 수준으로 낮추세요")은 판정과 상관없이 실패다. `trend`가 `falling`이 아니면(카드 없음 포함) 전환·반응이 하락·감소했다고 읽히는 문장도 실패다(ROC-218, ai ADR [2026-11-06 인사이트 추이 문구·핵심 타깃 후보·보수적 해석](../adr/2026-11-06-insight-trend-target-wording.md)). `higher`·`lower`·`similar`·`check_price`일 때 리포트가 판정과 반대인지는 아직 검사하지 않는다(ai ADR [2026-11-05 카테고리·가격 판정 카드](../adr/2026-11-05-insight-category-price-cards.md)).
 - AI는 `judgement.code`로 판정을 읽는다. `label`·`basis` 문구가 바뀌어도 AI 코드는 바꾸지 않아도 된다.
 - **`basis`의 숫자:** 리포트는 `basis` 문장의 숫자를 인용할 수 있다. 그래서 `basis`에는 `metrics`에 있는 값이나 설정 기준값(30명·100명·1.2배 등)만 쓴다.
 - **`basis`의 날짜:** `YYYY-MM-DD`로 쓴다. `MM-dd`(예: `10-19`)는 AI 수치 검사가 날짜가 아닌 숫자 두 개로 읽는다. backend #115에서 반영됐다(`2026-10-19 주`).
