@@ -145,6 +145,18 @@ def test_no_unique_viewers_ends_with_no_data_without_llm(llm, viewers) -> None:
     assert llm.calls == []
 
 
+def test_one_unique_viewer_is_not_no_data(llm) -> None:
+    # ROC-211: NO_DATA(표본 부족)는 조회자 0명뿐이다. 1~29명은 소표본이어도 리포트를 만든다(결론 보류는 리포트 안에서).
+    body = sample_request()
+    body["input"]["metrics"]["고유 조회자 수"] = 1
+
+    job_id = client.post("/ai/v1/insights", json=body).json()["jobId"]
+    job = client.get(f"/ai/v1/jobs/{job_id}").json()
+
+    assert job.get("error", {}).get("code") != "NO_DATA"
+    assert llm.calls
+
+
 def test_input_without_cards_still_runs(llm) -> None:
     # 카드가 없는 항목은 판정하지 않은 것으로 본다(명세 6절). judgements가 비어 있어도 작업은 돈다.
     body = sample_request()
