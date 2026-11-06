@@ -6,20 +6,23 @@
 import os
 
 # LiteLLM 모델 이름은 '공급자/모델' 형식이다.
-INSIGHT_MODEL = os.getenv("INSIGHT_MODEL") or "openai/gpt-5-mini"
+# 모든 LLM 기본 모델은 gpt-6-luna다(2026-11-05 사용자 결정). 요소 분해·트렌드 해석을 gpt-5-mini와 비교한 실험에서
+# 정확도는 같거나 높고 더 싸서 정했다. 카테고리 분류(DECISION_MODEL)도 같은 모델이다(app/classification/decisions.py).
+DEFAULT_LLM_MODEL = "openai/gpt-6-luna"
+INSIGHT_MODEL = os.getenv("INSIGHT_MODEL") or DEFAULT_LLM_MODEL
 # 1차 분석 요소 분해 에이전트 모델(ROC-87)
-IDEA_MODEL = os.getenv("IDEA_MODEL") or "openai/gpt-5-mini"
+IDEA_MODEL = os.getenv("IDEA_MODEL") or DEFAULT_LLM_MODEL
 # 트렌드 해석 에이전트 모델(ROC-88)
 # JSON 스키마 strict 구조화 출력을 지원하는 모델이어야 한다. 지원하지 않으면 400으로 작업이 FAILED(AI_UNAVAILABLE)가 된다.
-TREND_MODEL = os.getenv("TREND_MODEL") or "openai/gpt-5-mini"
-# 트렌드 해석 생각 정도(reasoning_effort: minimal·low·medium·high). 기본 low(2026-11-04 실험: 해석 1건 평균 18초, 최대 41초).
-# 한계: low는 요소 1개 입력에서 월 검색 수와 클릭 추이를 "전환"으로 엮는 해석이 남는다(검사 없음, validate.py 모듈 설명).
-# 정확도 문제가 커지면 "none"으로 두어 모델 기본값을 쓰고 LLM_TIMEOUT_SECONDS를 120으로 늘린다(기본값은 호출 최대 54초).
-TREND_REASONING_EFFORT = os.getenv("TREND_REASONING_EFFORT") or "low"
+TREND_MODEL = os.getenv("TREND_MODEL") or DEFAULT_LLM_MODEL
+# 트렌드 해석 생각 정도(reasoning_effort: minimal·low·medium·high). 기본 none: 보내지 않아 모델 기본값을 쓴다(2026-11-05 사용자 결정).
+# 2026-11-05 실험(10사례×3번): gpt-6-luna 기본은 첫 시도 검사 통과 97%, 한 건 중앙값 27.7초·p90 35초.
+# low는 11.3초로 빠르지만 첫 시도 통과 87%이고 합성어 순위를 틀리게 쓴 문장이 4번 나왔다(검사가 잡음).
+TREND_REASONING_EFFORT = os.getenv("TREND_REASONING_EFFORT") or "none"
 # 상품 설명 초안 에이전트 모델(ROC-89). JSON 스키마 strict 구조화 출력을 지원하는 모델이어야 한다.
-INTRO_DRAFT_MODEL = os.getenv("INTRO_DRAFT_MODEL") or "openai/gpt-5-mini"
+INTRO_DRAFT_MODEL = os.getenv("INTRO_DRAFT_MODEL") or DEFAULT_LLM_MODEL
 # 설명 초안의 부적절 내용 검사 모델(ROC-89). 같은 조건이다.
-INTRO_CHECK_MODEL = os.getenv("INTRO_CHECK_MODEL") or "openai/gpt-5-mini"
+INTRO_CHECK_MODEL = os.getenv("INTRO_CHECK_MODEL") or DEFAULT_LLM_MODEL
 # LLM 호출 한 번의 시간 상한(초). 작업 전체 상한은 따로 두지 않는다. 인사이트는 시간 초과를 일시 오류로 보고 최초 포함 3번까지 시도한다(ROC-97).
 LLM_TIMEOUT_SECONDS = float(os.getenv("LLM_TIMEOUT_SECONDS") or 60)
 # 1차 분석이 멈춰 백엔드의 네이버 조회 결과를 기다리는 시간(초). 지나면 작업이 FAILED(WAIT_EXPIRED)다(제안 30분, 2026-11-04).

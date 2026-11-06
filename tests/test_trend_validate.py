@@ -6,7 +6,7 @@ import pytest
 
 from app.graphs.trend import known_names
 from app.trends.validate import validate_reply
-from tests.trend_helpers import analysed, fixture
+from tests.trend_helpers import analysed, element, fixture, request_body
 from tests.trend_reply import REPLY, reply, reply_json
 
 REQUEST, CARDS, ANALYSIS = analysed(fixture("realistic"))
@@ -111,6 +111,20 @@ def test_weaknesses_range() -> None:
     assert "schema" in failed(weaknesses=reply()["weaknesses"][:1])  # 서버 코드 2개
     extra = [*reply()["weaknesses"], *([reply()["weaknesses"][0]] * 3)]
     assert "schema" in failed(weaknesses=extra)  # 최대 4개
+
+
+def test_weaknesses_message_states_real_minimum_without_server_codes() -> None:
+    # 서버 코드가 0개여도 약점은 1개 이상이다. 문제 문장이 "0개 이상"이면 LLM이 0개를 다시 내 3번 모두 실패한다(2026-11-05).
+    # 오르는 상품 종류 하나(쫄깃한 떡볶이 실측과 같은 모양): 유의할 점이 없다.
+    body = request_body(
+        [element("떡볶이", [60, 62, 65, 63, 70, 74, 78, 80], type="product")]
+    )
+    request, _cards, analysis = analysed(body)
+    assert analysis.codes == []
+
+    result = validate_reply(reply_json(weaknesses=[]), analysis, known_names(request))
+
+    assert "weaknesses는 1개 이상(서버 코드 0개), 최대 4개여야 한다." in result.reasons
 
 
 def test_actions_count_and_kinds() -> None:

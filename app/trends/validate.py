@@ -12,10 +12,9 @@
   (판정이 다른 조합이 한 절에 섞이거나, 요소 이름으로 합성어를 말하는 절은 해당 판정을 보지 않는다)
 - 가설 확인도 '가상 쇼핑몰' 안에서 확인한다(schema)
 검사로 못 잡는 것(자료에 없는 개념, 서비스 밖 방법, 상품명 상표 겹침, 한글 외래어)은 프롬프트와 사람 검토로 다룬다(미정).
-한계(2026-11-04, 생각 정도 low): 월 검색 수와 클릭 지수 추이를 "노출 대비 클릭이 약하다"처럼 전환으로 엮는 해석은
-검사하지 않고 프롬프트 규칙(14번)으로만 막는다. 실험에서 요소 1개 입력 3번 중 2번 남았다("가상 구매 전환" 같은 정상 문장과
-가르기 어려워 낱말 검사를 넣지 않았다). 정확도 문제가 커지면 TREND_REASONING_EFFORT=none(모델 기본값, 이 오해 0/3)과
-LLM_TIMEOUT_SECONDS=120으로 바꾼다.
+한계: 월 검색 수와 클릭 지수 추이를 "노출 대비 클릭이 약하다"처럼 전환으로 엮는 해석은 검사하지 않고 프롬프트 규칙(14번)으로만
+막는다("가상 구매 전환" 같은 정상 문장과 가르기 어려워 낱말 검사를 넣지 않았다). 2026-11-04 gpt-5-mini low 실험에서 요소 1개 입력
+3번 중 2번 남았고, 모델 기본 생각 정도에서는 0/3이었다. 2026-11-05부터 기본은 gpt-6-luna 기본 생각 정도다(settings.py).
 """
 
 import json
@@ -192,8 +191,10 @@ def check_schema(reply: Reply, analysis: Analysis, _names: frozenset[str]) -> li
         reasons.append(f"strengths는 1~{STRENGTHS_MAX}개여야 한다.")
     codes = len(analysis.cautions)
     if not (max(codes, 1) <= len(reply.weaknesses) <= max(WEAKNESSES_MAX, codes)):
+        # 코드가 0개여도 약점은 1개 이상이다. 문제 문장에 실제 하한을 적어야 LLM이 0개를 다시 내지 않는다
+        # (2026-11-05: "0개 이상"으로 적어 요소 1개 사례가 3번 모두 실패하고 틀 문장으로 떨어졌다).
         reasons.append(
-            f"weaknesses는 서버 코드 수({codes}개) 이상, 최대 {max(WEAKNESSES_MAX, codes)}개여야 한다."
+            f"weaknesses는 {max(codes, 1)}개 이상(서버 코드 {codes}개), 최대 {max(WEAKNESSES_MAX, codes)}개여야 한다."
         )
     low, high = ACTIONS_COUNT
     kinds = [a.kind for a in reply.actions]
