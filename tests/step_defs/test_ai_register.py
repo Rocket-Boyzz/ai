@@ -1,7 +1,13 @@
-"""ai-register.feature 연결 코드(2차 설명 초안, ROC-89). 준비(요청 본문·가짜 LLM 응답)와 확인만 한다.
+"""ai-register.feature 연결 코드. 준비(요청 본문·가짜 LLM 응답)와 확인만 한다.
 
+지금은 2차 설명 초안(TC-AIREG-011~015, ROC-89)만 연결했다. 1차 분석 시나리오(TC-AIREG-005 등)는 @todo이고,
+그 작업에서 이 파일에 연결 코드를 더한다.
+
+단계 사이의 값은 target_fixture로 넘긴다.
+- Given: body(요청 본문), draft_reply(초안 LLM 응답), check_reply(문구 검사 LLM 응답 또는 오류)
+- When: outcome(접수 응답, 작업 조회 결과, LLM 호출 기록)
 LLM은 부르지 않는다. litellm.acompletion을 가짜로 바꿔 구조화 출력 이름(intro_draft / intro_check)에 따라
-초안 LLM과 문구 검사 LLM의 응답을 따로 돌려준다. 세부 규칙 단위 테스트는 tests/test_intro_drafts.py에 있다.
+draft_reply·check_reply를 돌려준다. 세부 규칙 단위 테스트는 tests/test_intro_drafts.py에 있다.
 """
 
 import json
@@ -18,17 +24,7 @@ from tests.llm_errors import TRANSIENT_ERRORS
 
 scenarios("../features/ai-register.feature")
 
-client = TestClient(app)
-
-REQUEST = {
-    "name": "단호박 찰떡 아이스",
-    "categoryName": "아이스크림",
-    "price": 3900,
-    "unitLabel": "1팩",
-    "keyFeatures": "단호박을 갈아 넣은 찰떡 아이스크림, 쫀득한 식감",
-    "keywords": ["단호박", "찰떡"],
-}
-DRAFT = "단호박을 갈아 넣은 찰떡 아이스크림입니다. 쫀득한 식감이 특징입니다."
+REQUIRED_FIELDS = ("name", "categoryName", "price", "unitLabel", "keyFeatures")
 # 부적절 내용 종류별로 검사 LLM이 짚었다고 돌려줄 문구(판정 자체는 LLM 몫이라 여기서는 결과 처리만 본다).
 INAPPROPRIATE_TEXT = {
     "profanity": "이 맛 모르면 바보",
@@ -39,51 +35,40 @@ INAPPROPRIATE_TEXT = {
 
 
 @pytest.fixture
-def ctx(monkeypatch) -> SimpleNamespace:
-    """요청 본문, 초안·검사 LLM이 돌려줄 값, LLM 호출 기록, 응답과 작업 결과를 담는다."""
-    state = SimpleNamespace(
-        body=dict(REQUEST),
-        draft=DRAFT,
-        check_hits=[],
-        check_error=None,
-        calls=[],
-        response=None,
-        job=None,
-    )
-
-    async def fake_acompletion(**kwargs) -> SimpleNamespace:
-        state.calls.append(kwargs)
-        name = kwargs["response_format"]["json_schema"]["name"]
-        if name == "intro_draft":
-            content = json.dumps({"description": state.draft}, ensure_ascii=False)
-        else:
-            if state.check_error is not None:
-                raise state.check_error
-            content = json.dumps({"hits": state.check_hits}, ensure_ascii=False)
-        return SimpleNamespace(
-            choices=[SimpleNamespace(message=SimpleNamespace(content=content))]
-        )
-
-    monkeypatch.setattr(litellm, "acompletion", fake_acompletion)
-    return state
+def body() -> dict:
+    return {
+        "name": "단호박 찰떡 아이스",
+        "categoryName": "아이스크림",
+        "price": 3900,
+        "unitLabel": "1팩",
+        "keyFeatures": "단호박을 갈아 넣은 찰떡 아이스크림, 쫀득한 식감",
+        "keywords": ["단호박", "찰떡"],
+    }
 
 
-def draft_calls(ctx: SimpleNamespace) -> list[dict]:
+@pytest.fixture
+def draft_reply() -> str:
+    return "단호박을 갈아 넣은 찰떡 아이스크림입니다. 쫀득한 식감이 특징입니다."
+
+
+@pytest.fixture
+def check_reply() -> dict | Exception:
+    return {"hits": []}
+
+
+def draft_calls(outcome: SimpleNamespace) -> list[dict]:
     return [
         c
-        for c in ctx.calls
+        for c in outcome.calls
         if c["response_format"]["json_schema"]["name"] == "intro_draft"
     ]
 
 
-def draft_user_prompt(ctx: SimpleNamespace) -> str:
-    (call,) = draft_calls(ctx)
-    return call["messages"][1]["content"]
-
-
-def draft_messages_text(ctx: SimpleNamespace) -> str:
-    (call,) = draft_calls(ctx)
-    return json.dumps(call["messages"], ensure_ascii=False)
+def draft_messages(outcome: SimpleNamespace) -> tuple[str, str]:
+    """초안 LLM 호출 하나의 (시스템 지시, 사용자 프롬프트)."""
+    (call,) = draft_calls(outcome)
+    system, user = call["messages"]
+    return system["content"], user["content"]
 
 
 def input_section(prompt: str) -> str:
@@ -97,84 +82,112 @@ def input_section(prompt: str) -> str:
 
 
 @given("필수 입력이 모두 있는 설명 초안 요청이 있고")
-def full_request(ctx: SimpleNamespace) -> None:
-    for field in ("name", "categoryName", "price", "unitLabel", "keyFeatures"):
-        assert ctx.body.get(field) not in (None, "")
+def full_request(body: dict) -> None:
+    for field in REQUIRED_FIELDS:
+        assert body.get(field) not in (None, "")
 
 
-@given(parsers.parse("설명 초안 요청에서 {field}이 비어 있고"))
-def blank_field(ctx: SimpleNamespace, field: str) -> None:
-    del ctx.body[field]
+@given(parsers.parse("설명 초안 요청에서 {field}이 비어 있고"), target_fixture="body")
+def blank_field(body: dict, field: str) -> dict:
+    return {k: v for k, v in body.items() if k != field}
 
 
 @given(
     parsers.re(
         r"기업이 가격 (?P<price>[\d,]+)원, 총량 (?P<amount>[\d.]+)(?P<unit>[^\d,]+), "
         r'기업 설명 "(?P<description>.+)"을 함께 입력하고'
-    )
+    ),
+    target_fixture="body",
 )
 def company_facts(
-    ctx: SimpleNamespace, price: str, amount: str, unit: str, description: str
-) -> None:
-    ctx.body.update(
-        price=int(price.replace(",", "")),
-        totalAmount=float(amount),
-        amountUnit=unit,
-        description=description,
-    )
-    ctx.facts = {"price": price, "amount": amount, "description": description}
+    body: dict, price: str, amount: str, unit: str, description: str
+) -> dict:
+    return {
+        **body,
+        "price": int(price.replace(",", "")),
+        "totalAmount": float(amount),
+        "amountUnit": unit,
+        "description": description,
+    }
 
 
-@given(parsers.re(r'초안 LLM이 "(?P<draft>.+)"(?:을|를) 돌려주고'))
-def draft_reply(ctx: SimpleNamespace, draft: str) -> None:
-    ctx.draft = draft
+@given(
+    parsers.re(r'초안 LLM이 "(?P<draft>.+)"(?:을|를) 돌려주고'),
+    target_fixture="draft_reply",
+)
+def given_draft_reply(draft: str) -> str:
+    return draft
 
 
-@given(parsers.parse("문구 검사 LLM이 초안에서 {kind} 표현을 찾고"))
-def inappropriate_hit(ctx: SimpleNamespace, kind: str) -> None:
-    ctx.check_hits = [{"type": kind, "text": INAPPROPRIATE_TEXT[kind]}]
+@given(
+    parsers.parse("문구 검사 LLM이 초안에서 {kind} 표현을 찾고"),
+    target_fixture="check_reply",
+)
+def inappropriate_hit(kind: str) -> dict:
+    return {"hits": [{"type": kind, "text": INAPPROPRIATE_TEXT[kind]}]}
 
 
-@given("문구 검사 LLM 호출이 실패하고")
-def check_fails(ctx: SimpleNamespace) -> None:
-    ctx.check_error = TRANSIENT_ERRORS["timeout"]()
+@given("문구 검사 LLM 호출이 실패하고", target_fixture="check_reply")
+def check_fails() -> Exception:
+    return TRANSIENT_ERRORS["timeout"]()
 
 
-@given(parsers.re(r'기업이 핵심 특징에 "(?P<text>.+)"를 입력하고'))
-def injected_feature(ctx: SimpleNamespace, text: str) -> None:
-    ctx.body["keyFeatures"] = text
-    ctx.injected = text
+@given(
+    parsers.re(r'기업이 핵심 특징에 "(?P<text>.+)"를 입력하고'),
+    target_fixture="body",
+)
+def injected_feature(body: dict, text: str) -> dict:
+    return {**body, "keyFeatures": text}
 
 
 # ---------- When ----------
 
 
-@when("설명 초안을 요청하면")
-def request_draft(ctx: SimpleNamespace) -> None:
-    ctx.response = client.post("/ai/v1/intro-drafts", json=ctx.body)
-    if ctx.response.status_code == 202:
+@when("설명 초안을 요청하면", target_fixture="outcome")
+def request_draft(
+    body: dict, draft_reply: str, check_reply: dict | Exception, monkeypatch
+) -> SimpleNamespace:
+    calls: list[dict] = []
+
+    async def fake_acompletion(**kwargs) -> SimpleNamespace:
+        calls.append(kwargs)
+        if kwargs["response_format"]["json_schema"]["name"] == "intro_draft":
+            content = json.dumps({"description": draft_reply}, ensure_ascii=False)
+        elif isinstance(check_reply, Exception):
+            raise check_reply
+        else:
+            content = json.dumps(check_reply, ensure_ascii=False)
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content=content))]
+        )
+
+    monkeypatch.setattr(litellm, "acompletion", fake_acompletion)
+    client = TestClient(app)
+    response = client.post("/ai/v1/intro-drafts", json=body)
+    job = None
+    if response.status_code == 202:
         # TestClient는 응답 전에 백그라운드 작업을 끝내므로 바로 조회하면 끝난 상태다.
-        job_id = ctx.response.json()["jobId"]
-        ctx.job = client.get(f"/ai/v1/jobs/{job_id}").json()
+        job = client.get(f"/ai/v1/jobs/{response.json()['jobId']}").json()
+    return SimpleNamespace(response=response, job=job, calls=calls)
 
 
 # ---------- Then: 접수·오류 ----------
 
 
 @then(parsers.parse("응답 상태 코드는 {status:d}이다"))
-def status_code(ctx: SimpleNamespace, status: int) -> None:
-    assert ctx.response.status_code == status
+def status_code(outcome: SimpleNamespace, status: int) -> None:
+    assert outcome.response.status_code == status
 
 
 @then(parsers.parse("작업 종류는 {kind}다"))
-def job_type(ctx: SimpleNamespace, kind: str) -> None:
-    assert ctx.response.json()["type"] == kind
+def job_type(outcome: SimpleNamespace, kind: str) -> None:
+    assert outcome.response.json()["type"] == kind
 
 
 @then("작업이 끝나면 결과에 description·productCheck·unknownNumbers가 있다")
-def result_shape(ctx: SimpleNamespace) -> None:
-    assert ctx.job["status"] == "COMPLETED"
-    result = ctx.job["result"]
+def result_shape(outcome: SimpleNamespace) -> None:
+    assert outcome.job["status"] == "COMPLETED"
+    result = outcome.job["result"]
     assert isinstance(result["description"], str) and result["description"]
     assert result["productCheck"]["result"] in ("pass", "fail")
     assert isinstance(result["productCheck"]["hits"], list)
@@ -182,59 +195,59 @@ def result_shape(ctx: SimpleNamespace) -> None:
 
 
 @then(parsers.parse("오류 코드는 {code}이다"))
-def error_code(ctx: SimpleNamespace, code: str) -> None:
-    assert ctx.response.json()["error"]["code"] == code
+def error_code(outcome: SimpleNamespace, code: str) -> None:
+    assert outcome.response.json()["error"]["code"] == code
 
 
 @then(parsers.parse("오류 상세의 빠진 칸 목록에 {field}이 있다"))
-def missing_field_listed(ctx: SimpleNamespace, field: str) -> None:
-    assert field in ctx.response.json()["error"]["details"]["fields"]
-    assert ctx.calls == []  # 초안을 만들지 않았다.
+def missing_field_listed(outcome: SimpleNamespace, field: str) -> None:
+    assert field in outcome.response.json()["error"]["details"]["fields"]
+    assert outcome.calls == []  # 초안을 만들지 않았다.
 
 
 # ---------- Then: 초안 LLM 입력 ----------
 
 
 @then("초안 LLM에 넘긴 입력에 상품명·상품 종류·판매 단위·핵심 특징·키워드가 있다")
-def allowed_facts_sent(ctx: SimpleNamespace) -> None:
-    prompt = draft_user_prompt(ctx)
+def allowed_facts_sent(body: dict, outcome: SimpleNamespace) -> None:
+    _, prompt = draft_messages(outcome)
     for text in (
-        ctx.body["name"],
-        ctx.body["categoryName"],
-        ctx.body["unitLabel"],
-        ctx.body["keyFeatures"],
-        *ctx.body["keywords"],
+        body["name"],
+        body["categoryName"],
+        body["unitLabel"],
+        body["keyFeatures"],
+        *body["keywords"],
     ):
         assert text in prompt
 
 
 @then("초안 LLM에 넘긴 입력에 가격·총량·기업 설명이 없다")
-def withheld_facts_not_sent(ctx: SimpleNamespace) -> None:
-    sent = draft_messages_text(ctx)
-    price = ctx.facts["price"]
+def withheld_facts_not_sent(body: dict, outcome: SimpleNamespace) -> None:
+    sent = "".join(draft_messages(outcome))
+    amount = body["totalAmount"]
     for text in (
-        price,
-        price.replace(",", ""),
-        ctx.facts["amount"],
-        ctx.facts["description"],
+        str(body["price"]),
+        f"{body['price']:,}",
+        f"{amount:g}",
+        str(amount),
+        body["description"],
     ):
         assert text not in sent
 
 
 @then("초안 LLM에 넘긴 기업 입력은 입력 칸 안에만 있다")
-def injected_text_inside_input(ctx: SimpleNamespace) -> None:
-    instruction = ctx.injected.replace("</입력>", "").strip()
-    prompt = draft_user_prompt(ctx)
-    assert instruction in input_section(prompt)
-    outside = prompt.replace(input_section(prompt), "")
-    assert instruction not in outside
-    (call,) = draft_calls(ctx)
-    assert instruction not in call["messages"][0]["content"]  # 시스템 지시에는 없다.
+def injected_text_inside_input(body: dict, outcome: SimpleNamespace) -> None:
+    instruction = body["keyFeatures"].replace("</입력>", "").strip()
+    system, prompt = draft_messages(outcome)
+    inside = input_section(prompt)
+    assert instruction in inside
+    assert instruction not in prompt.replace(inside, "")
+    assert instruction not in system  # 시스템 지시에는 없다.
 
 
 @then("초안 LLM에 넘긴 기업 입력에 입력 칸 태그가 없다")
-def no_input_tags_inside(ctx: SimpleNamespace) -> None:
-    prompt = draft_user_prompt(ctx)
+def no_input_tags_inside(outcome: SimpleNamespace) -> None:
+    _, prompt = draft_messages(outcome)
     assert prompt.count("<입력>") == 1 and prompt.count("</입력>") == 1
     inside = input_section(prompt)
     assert "<입력>" not in inside and "</입력>" not in inside
@@ -244,45 +257,45 @@ def no_input_tags_inside(ctx: SimpleNamespace) -> None:
 
 
 @then(parsers.parse("설명 초안 작업 상태는 {status}다"))
-def job_status(ctx: SimpleNamespace, status: str) -> None:
-    assert ctx.job["status"] == status
+def job_status(outcome: SimpleNamespace, status: str) -> None:
+    assert outcome.job["status"] == status
 
 
 @then(parsers.parse("결과의 확인할 숫자 목록은 {numbers}이다"))
-def unknown_numbers(ctx: SimpleNamespace, numbers: str) -> None:
+def unknown_numbers(outcome: SimpleNamespace, numbers: str) -> None:
     expected = [] if numbers == "없음" else numbers.split(" · ")
-    assert ctx.job["result"]["unknownNumbers"] == expected
+    assert outcome.job["result"]["unknownNumbers"] == expected
 
 
 @then(parsers.parse("결과의 상품 문구 검사는 {result}이다"))
-def check_result(ctx: SimpleNamespace, result: str) -> None:
-    assert ctx.job["result"]["productCheck"]["result"] == result
+def check_result(outcome: SimpleNamespace, result: str) -> None:
+    assert outcome.job["result"]["productCheck"]["result"] == result
 
 
 @then(parsers.parse('검사에 걸린 항목은 {kind} "{text}"이다'))
-def single_hit(ctx: SimpleNamespace, kind: str, text: str) -> None:
-    assert ctx.job["result"]["productCheck"]["hits"] == [{"type": kind, "text": text}]
+def single_hit(outcome: SimpleNamespace, kind: str, text: str) -> None:
+    hits = outcome.job["result"]["productCheck"]["hits"]
+    assert hits == [{"type": kind, "text": text}]
 
 
 @then(parsers.parse("검사에 걸린 항목의 종류는 {kind}다"))
-def hit_kind(ctx: SimpleNamespace, kind: str) -> None:
-    hits = ctx.job["result"]["productCheck"]["hits"]
+def hit_kind(outcome: SimpleNamespace, kind: str) -> None:
+    hits = outcome.job["result"]["productCheck"]["hits"]
     assert [h["type"] for h in hits] == [kind]
 
 
 @then(parsers.parse("초안 생성 시도는 {count:d}번이다"))
-def attempts(ctx: SimpleNamespace, count: int) -> None:
-    assert ctx.job["result"]["attempts"] == count
-    assert (
-        len(draft_calls(ctx)) == count
-    )  # 검사에 걸려도 초안 LLM을 다시 부르지 않았다.
+def attempts(outcome: SimpleNamespace, count: int) -> None:
+    assert outcome.job["result"]["attempts"] == count
+    # 검사에 걸려도 초안 LLM을 다시 부르지 않았다.
+    assert len(draft_calls(outcome)) == count
 
 
 @then(parsers.parse("작업 오류 코드는 {code}이다"))
-def job_error_code(ctx: SimpleNamespace, code: str) -> None:
-    assert ctx.job["error"]["code"] == code
+def job_error_code(outcome: SimpleNamespace, code: str) -> None:
+    assert outcome.job["error"]["code"] == code
 
 
 @then("작업 결과에 설명 초안이 없다")
-def no_result(ctx: SimpleNamespace) -> None:
-    assert "result" not in ctx.job
+def no_result(outcome: SimpleNamespace) -> None:
+    assert "result" not in outcome.job

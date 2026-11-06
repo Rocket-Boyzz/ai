@@ -79,12 +79,12 @@ def run(body: dict | None = None) -> dict:
 # ---------- 접수와 결과 모양 ----------
 
 
-def test_request_returns_job_and_completes_with_result_shape(llm) -> None:
+def test_accepted_body_and_full_result_match_spec(llm) -> None:
+    # TC-AIREG-012는 202·작업 종류·세 필드가 있는지만 본다. 여기서는 명세 §5의 접수 본문과 결과 전체 모양을 본다.
     accepted = client.post("/ai/v1/intro-drafts", json=REQUEST)
     job_id = accepted.json()["jobId"]
     job = client.get(f"/ai/v1/jobs/{job_id}").json()
 
-    assert accepted.status_code == 202
     assert accepted.json() == {
         "jobId": job_id,
         "type": "intro_draft",
@@ -104,6 +104,7 @@ def test_draft_call_uses_structured_output_and_model(llm) -> None:
     run()
 
     draft_call, check_call = llm.calls
+    assert draft_call["messages"][0]["content"] == SYSTEM_PROMPT
     assert draft_call["model"] == settings.INTRO_DRAFT_MODEL
     assert draft_call["response_format"]["type"] == "json_schema"
     assert draft_call["response_format"]["json_schema"]["strict"] is True
@@ -136,13 +137,10 @@ def test_optional_fields_may_be_missing_or_null(llm) -> None:
 @pytest.mark.parametrize(
     "field", ["name", "categoryName", "price", "unitLabel", "keyFeatures"]
 )
-@pytest.mark.parametrize("blank", ["missing", "empty", "spaces", "null"])
-def test_missing_required_field_is_400(llm, field, blank) -> None:
-    body = dict(REQUEST)
-    if blank == "missing":
-        del body[field]
-    else:
-        body[field] = {"empty": "", "spaces": "   ", "null": None}[blank]
+@pytest.mark.parametrize("blank", ["empty", "spaces", "null"])
+def test_blank_required_field_is_400(llm, field, blank) -> None:
+    # 칸이 아예 없는 경우는 TC-AIREG-013. 여기서는 빈 문자열·공백뿐·null도 빈 것으로 보는지 본다.
+    body = {**REQUEST, field: {"empty": "", "spaces": "   ", "null": None}[blank]}
     if field == "price" and blank in ("empty", "spaces"):
         return  # 숫자 칸에 문자열은 형식 오류(INVALID_INPUT)라 아래 별도 테스트
 
@@ -174,36 +172,19 @@ def test_wrong_type_is_invalid_input() -> None:
     assert response.json()["error"]["code"] == "INVALID_INPUT"
 
 
-def test_description_is_neither_used_nor_checked(llm) -> None:
-    # 기업이 쓴 설명은 받기만 하고 버린다. 비어 있거나 금지어가 있어도 접수에 영향이 없다.
+def test_description_does_not_affect_acceptance_or_check(llm) -> None:
+    # 초안 LLM에 넘기지 않는 것은 TC-AIREG-011. 여기서는 비어 있거나 금지어가 있어도 접수·검사에 영향이 없고
+    # 문구 검사 LLM에도 넘기지 않는지 본다.
     for description in ("", "   ", "농심 신라면 욕설 ZZZ-DESC"):
         job = run({**REQUEST, "description": description})
         assert job["status"] == "COMPLETED"
+        assert job["result"]["productCheck"]["result"] == "pass"
 
     for call in llm.calls:
         assert "ZZZ-DESC" not in json.dumps(call["messages"], ensure_ascii=False)
 
 
 # ---------- 프롬프트 ----------
-
-
-def test_prompt_has_only_allowed_facts_and_wraps_input(llm) -> None:
-    run()
-
-    system, user = llm.calls[0]["messages"]
-    assert system["content"] == SYSTEM_PROMPT
-    assert "<입력>" in user["content"] and "</입력>" in user["content"]
-    for text in (
-        "단호박 찰떡 아이스",
-        "아이스크림",
-        "1팩",
-        "단호박을 갈아",
-        "단호박, 찰떡",
-    ):
-        assert text in user["content"]
-    # 가격·용량은 프롬프트에 넣지 않는다.
-    for text in ("3900", "450.5", "amountUnit", "totalAmount"):
-        assert text not in user["content"]
 
 
 def test_system_prompt_rules() -> None:
@@ -230,24 +211,6 @@ def test_input_tags_in_company_input_are_removed() -> None:
 
 
 # ---------- 검사: 브랜드 ----------
-
-
-def test_brand_hit_fails_check_but_completes_without_regenerating(llm) -> None:
-    llm.replies += [draft_reply("농심 신라면처럼 쫀득한 아이스크림입니다."), CLEAN]
-
-    job = run()
-
-    assert job["status"] == "COMPLETED"
-    assert job["result"]["description"] == "농심 신라면처럼 쫀득한 아이스크림입니다."
-    assert job["result"]["productCheck"] == {
-        "result": "fail",
-        "hits": [
-            {"type": "brand", "text": "농심"},
-            {"type": "brand", "text": "신라면"},
-        ],
-    }
-    assert job["result"]["attempts"] == 1
-    assert len(llm.calls) == 2  # 초안 LLM은 한 번만 부른다.
 
 
 @pytest.mark.parametrize(
@@ -288,22 +251,6 @@ def test_brand_terms_file_records_origin() -> None:
 # ---------- 검사: 부적절 내용(LLM) ----------
 
 
-def test_inappropriate_hit_fails_check(llm) -> None:
-    llm.replies += [
-        draft_reply(),
-        json.dumps({"hits": [{"type": "political", "text": "특정 정당"}]}),
-    ]
-
-    job = run()
-
-    assert job["status"] == "COMPLETED"
-    assert job["result"]["productCheck"] == {
-        "result": "fail",
-        "hits": [{"type": "political", "text": "특정 정당"}],
-    }
-    assert len(llm.calls) == 2
-
-
 def test_brand_and_inappropriate_hits_are_merged_in_order(llm) -> None:
     llm.replies += [
         draft_reply("오뚜기 같은 상품입니다."),
@@ -326,14 +273,14 @@ def test_check_receives_draft_but_not_company_input(llm) -> None:
 # ---------- 숫자 ----------
 
 
-def test_numbers_in_draft_are_returned_but_job_completes(llm) -> None:
-    llm.replies += [draft_reply("450g 한 팩에 3,900원이며 1.5배 쫀득합니다."), CLEAN]
+def test_numbers_alone_do_not_fail_check(llm) -> None:
+    # 숫자 목록은 TC-AIREG-012. 여기서는 숫자만 있으면 알리기만 하고 문구 검사는 pass인지 본다(ADR 결정 4).
+    llm.replies += [draft_reply("450g 한 팩에 3,900원입니다."), CLEAN]
 
     job = run()
 
-    assert job["status"] == "COMPLETED"
-    assert job["result"]["unknownNumbers"] == ["450", "3,900", "1.5"]
-    assert job["result"]["productCheck"]["result"] == "pass"
+    assert job["result"]["unknownNumbers"] == ["450", "3,900"]
+    assert job["result"]["productCheck"] == {"result": "pass", "hits": []}
 
 
 @pytest.mark.parametrize(
@@ -342,6 +289,7 @@ def test_numbers_in_draft_are_returned_but_job_completes(llm) -> None:
         ("숫자가 없습니다", []),
         ("100% 국산 100% 보장", ["100"]),
         ("１２３ 전각", ["123"]),
+        ("1.5배 쫀득", ["1.5"]),
         ("2026-11-05", ["2026", "11", "05"]),
         ("삼백 그램", []),  # 한글 수사는 숫자로 보지 않는다
     ],
@@ -398,6 +346,7 @@ def test_draft_format_error_fails_job(llm) -> None:
 
 @pytest.mark.parametrize("kind", [*CONFIG_ERRORS, *TRANSIENT_ERRORS])
 def test_check_llm_error_fails_job_instead_of_passing_unchecked(llm, kind) -> None:
+    # TC-AIREG-014는 시간 초과 하나만 본다. 여기서는 설정 오류·일시 오류 종류 전부를 본다.
     factory = {**CONFIG_ERRORS, **TRANSIENT_ERRORS}[kind]
     llm.replies += [draft_reply(), factory()]
 

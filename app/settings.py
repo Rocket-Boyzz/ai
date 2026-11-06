@@ -23,7 +23,7 @@ TREND_REASONING_EFFORT = os.getenv("TREND_REASONING_EFFORT") or "none"
 INTRO_DRAFT_MODEL = os.getenv("INTRO_DRAFT_MODEL") or DEFAULT_LLM_MODEL
 # 설명 초안의 부적절 내용 검사 모델(ROC-89). 같은 조건이다.
 INTRO_CHECK_MODEL = os.getenv("INTRO_CHECK_MODEL") or DEFAULT_LLM_MODEL
-# LLM 호출 한 번의 시간 상한(초). 작업 전체 시간 상한·타임아웃 처리 정책은 ROC-97에서 정한다.
+# LLM 호출 한 번의 시간 상한(초). 작업 전체 상한은 따로 두지 않는다. 인사이트는 시간 초과를 일시 오류로 보고 최초 포함 3번까지 시도한다(ROC-97).
 LLM_TIMEOUT_SECONDS = float(os.getenv("LLM_TIMEOUT_SECONDS") or 60)
 # 1차 분석이 멈춰 백엔드의 네이버 조회 결과를 기다리는 시간(초). 지나면 작업이 FAILED(WAIT_EXPIRED)다(제안 30분, 2026-11-04).
 IDEA_WAIT_TTL_SECONDS = float(os.getenv("IDEA_WAIT_TTL_SECONDS") or 1800)
