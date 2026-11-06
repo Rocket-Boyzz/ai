@@ -251,7 +251,8 @@ ai `app/tools/sample_metrics.py`의 고정 예시 수치(고유 조회자 100명
 | 503 | `AI_UNAVAILABLE` | LLM 호출 실패: 3번 시도했고 마지막 시도가 LLM 오류(시간 초과·429·5xx·연결), 또는 설정 오류(400·401·403·404)로 바로 끝남 | 일시 오류는 3번까지, 설정 오류는 없음 | `attempts`, `failedAttempts` |
 | 500 | `INTERNAL_ERROR` | 그 밖의 예외(코드 오류) | 없음 | `{}` |
 
-- `failedAttempts`: `[{"attempt": 1, "reasons": ["schema: risk missing"]}, {"attempt": 2, "reasons": ["llm: Timeout"]}]`. 검사 사유는 `검사이름: ...`, LLM 오류는 `llm: 예외 종류`다. LLM 응답 원문·오류 메시지·키는 넣지 않는다(ai ADR 2026-11-05 재시도).
+- `failedAttempts`: `[{"attempt": 1, "reasons": ["schema: risk missing"]}, {"attempt": 2, "reasons": ["llm: Timeout"]}]`. 검사 사유는 `검사이름: ...`, LLM 오류는 `llm: 예외 종류`다. LLM 오류 메시지·키와 응답 원문 전체는 넣지 않지만, 검사 사유에 응답 속 항목 이름·값이 들어갈 수 있다. backend는 이 값을 사용자에게 보여주지 않고 내부 로그에만 쓴다(ai ADR 2026-11-05 재시도).
+- 작업 조회의 `error`에는 공통 오류 형식의 `requestId`·`details.traceId`가 없다. `traceId`는 작업 객체 맨 위에 있다(기존 구조).
 - backend 매핑 참고(ROC-213): `NO_DATA`는 "표본 부족", 나머지(`AI_UNAVAILABLE`·`INSIGHT_VALIDATION_FAILED`·`INTERNAL_ERROR`)는 "그 외"로 나눈다.
 
 ## 9. 할 일
