@@ -187,7 +187,7 @@ ai `app/tools/sample_metrics.py`의 고정 예시 수치(고유 조회자 100명
 
 - 이유: 값이 없는 지표를 리포트가 인용하지 못하게 한다. `0`은 "전환율 0%"로 읽혀 사실과 달라진다.
 - 0명 고객군도 `smallSampleGroups`에 넣는다(30명 미만).
-- **데이터 없음**(조회·구매 0건)이면 backend가 접수 단계에서 422 `NO_DATA`로 끝내고 AI 서버를 부르지 않는다(ADR-040 3-1). AI 서버도 `고유 조회자 수`가 0이면 `NO_DATA`로 끝낸다.
+- **데이터 없음**(조회·구매 0건)이면 backend가 접수 단계에서 422 `NO_DATA`로 끝내고 AI 서버를 부르지 않는다(ADR-040 3-1). AI 서버도 `고유 조회자 수`가 0이거나 없으면 `NO_DATA`로 끝낸다(8절).
 - 소표본이어도 요청한다. 리포트는 막지 않는다(ADR-039).
 - **전환율이 구간 상한보다 클 수 있다.** 기간 안에 조회하지 않은 구매자가 섞이면 고유 가상 구매자 수가 고유 조회자 수보다 클 수 있다. backend는 이때 윌슨 구간만 구매자 수를 조회자 수로 잘라 계산한다(backend 임시 규칙). 그래서 `가상 구매 전환율(%)`(자르지 않은 값)이 `… 95% 구간 상한(%)`보다 클 수 있다.
   - 수치 검사는 인용한 값이 입력에 있는지만 보고 값끼리 크기를 비교하지 않아 영향이 없다.
@@ -242,7 +242,17 @@ ai `app/tools/sample_metrics.py`의 고정 예시 수치(고유 조회자 100명
   - `field`: 요청 본문 기준 경로를 `.`으로 잇는다(맨 앞 `body`는 뺀다). 배열은 숫자 칸이다(`input.judgements.0.basis`).
   - `reason`: 지금은 Pydantic 영어 메시지다. backend 테스트는 `field`만 비교한다. 사용자에게 보일지는 ROC-186에서 정한다.
 
-실행 중 오류(`NO_DATA`, `INSIGHT_VALIDATION_FAILED`, `AI_UNAVAILABLE`)는 지금처럼 작업 `FAILED`의 `error`로 돌려준다.
+실행 중 오류는 작업 조회(`GET /ai/v1/jobs/{jobId}`)의 `status: "FAILED"`와 `error: {code, message, details}`로 돌려준다(ROC-211). 이때 `result`는 없다. 상태 열은 backend가 브라우저에 줄 때의 HTTP 상태(api-convention)다.
+
+| 상태 | 코드 | 상황 | 재시도 | `details` |
+| --- | --- | --- | --- | --- |
+| 422 | `NO_DATA` | 표본 부족: `고유 조회자 수`가 0이거나 없음. 1~29명은 실패가 아니라 리포트를 만든다(소표본은 리포트 안에서 밝힘) | 없음. LLM을 부르지 않는다 | `{}` |
+| 422 | `INSIGHT_VALIDATION_FAILED` | 검증 실패: 3번 시도했고 마지막 시도가 검사 실패 | 최초 포함 3번 | `attempts`, `failedAttempts` |
+| 503 | `AI_UNAVAILABLE` | LLM 호출 실패: 3번 시도했고 마지막 시도가 LLM 오류(시간 초과·429·5xx·연결), 또는 설정 오류(400·401·403·404)로 바로 끝남 | 일시 오류는 3번까지, 설정 오류는 없음 | `attempts`, `failedAttempts` |
+| 500 | `INTERNAL_ERROR` | 그 밖의 예외(코드 오류) | 없음 | `{}` |
+
+- `failedAttempts`: `[{"attempt": 1, "reasons": ["schema: risk missing"]}, {"attempt": 2, "reasons": ["llm: Timeout"]}]`. 검사 사유는 `검사이름: ...`, LLM 오류는 `llm: 예외 종류`다. LLM 응답 원문·오류 메시지·키는 넣지 않는다(ai ADR 2026-11-05 재시도).
+- backend 매핑 참고(ROC-213): `NO_DATA`는 "표본 부족", 나머지(`AI_UNAVAILABLE`·`INSIGHT_VALIDATION_FAILED`·`INTERNAL_ERROR`)는 "그 외"로 나눈다.
 
 ## 9. 할 일
 
