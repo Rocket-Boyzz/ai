@@ -199,6 +199,14 @@ FALLING_SENTENCES = [
         "낮아졌",
     ),
     ("limit", "변화 판정 없음이지만 가상 구매 반응은 줄어드는 흐름입니다.", "줄어드"),
+    # -ㅂ니다 활용형
+    ("summary", "전환율이 떨어집니다.", "떨어집"),
+    ("summary", "전환율이 낮아집니다.", "낮아집"),
+    ("summary", "전환율이 줄어듭니다.", "줄어듭"),
+    ("summary", "전환율이 첫 주 12.5%에서 마지막 주 16%로 떨어집니다.", "떨어집"),
+    ("risk", "전환율이 마지막 주에 내려왔습니다.", "내려왔"),
+    ("risk", "전환율 추이가 하향하고 있습니다.", "하향"),
+    ("risk", "가상 구매 반응이 꺾였습니다.", "꺾"),
 ]
 # 판정을 부정하거나, 확인할 일로 묻거나, 전환·반응이 아닌 지표를 말한 문장은 넘긴다.
 NOT_FALLING_SENTENCES = [
@@ -208,6 +216,25 @@ NOT_FALLING_SENTENCES = [
     ("next", "주별 전환율이 낮아지는지 계속 확인하세요."),
     ("summary", "마지막 주 조회 수는 첫 주보다 줄었습니다."),
     ("improve", "같은 카테고리 대비 반응이 낮아 우선 가격을 점검해 볼 수 있습니다."),
+    # 판단을 미루는 말(이릅·모릅)
+    ("conclusion", "전환율이 하락했다고 보기는 이릅니다."),
+    ("conclusion", "전환율 하락으로 판단하기 이릅니다."),
+    ("conclusion", "전환율이 하락했다고 말하기는 아직 이릅니다."),
+    ("risk", "전환율이 하락할지는 아직 모릅니다."),
+    # 가능성 표현(~ㄹ 수 있습니다)은 하락 판정 단정이 아니다.
+    ("risk", "앞으로 반응이 줄어들 수 있습니다."),
+    ("risk", "가상 구매 반응이 감소할 수 있습니다."),
+    ("limit", "가상 구매라 실제 구매에서는 전환율이 낮아질 수 있습니다."),
+    # 가격·부담에 붙은 하락 말, 전환·반응이 아닌 구매 지표
+    ("next", "가격 하락 시 가상 구매 반응이 달라지는지 확인합니다."),
+    ("next", "가격 하락이 구매 전환에 주는 영향을 가상 쇼핑몰에서 확인합니다."),
+    ("next", "재구매 의향 감소 요인을 상세 페이지 문구 비교로 확인합니다."),
+    ("next", "가격 부담 감소로 구매 전환이 오를지 확인합니다."),
+    ("summary", "마지막 주 조회 수와 가상 구매 수는 첫 주보다 줄었습니다."),
+    # 하락 말에서 떨어진 자리의 부정·유보
+    ("risk", "반응이 감소할 가능성은 아직 확인되지 않았습니다."),
+    ("limit", "구간이 겹쳐 전환율 하락으로 판정할 근거는 아직 없습니다."),
+    ("summary", "전환율 추이는 하락, 상승 어느 쪽으로도 판정하지 않았습니다."),
 ]
 
 
@@ -233,6 +260,11 @@ def test_not_falling_sentences_pass_when_trend_is_flat(field, text) -> None:
     assert reasons_for(field, text, with_trend("flat")) == []
 
 
+@pytest.mark.parametrize("code", ["falling", "rising"])
 @pytest.mark.parametrize(("field", "text", "word"), FALLING_SENTENCES)
-def test_falling_words_pass_when_trend_is_falling(field, text, word) -> None:
-    assert reasons_for(field, text, with_trend("falling")) == []
+def test_falling_words_are_not_checked_when_trend_is_judged(
+    code, field, text, word
+) -> None:
+    # 상승일 때 하락 말은 판정과 반대지만 다른 카드처럼 반대 문장은 아직 검사하지 않는다(ADR 2026-11-06 결정 1-3).
+    found = reasons_for(field, text, with_trend(code))
+    assert [r for r in found if r.startswith("judgement")] == []

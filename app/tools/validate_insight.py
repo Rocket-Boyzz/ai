@@ -120,19 +120,26 @@ NOT_VERIFICATION = ("쿠폰", "광고", "프로모션", "인플루언서")
 # 같은 문장에 있으면 넘기는 말: 판촉을 빼는 말, 문구 비교(상세 페이지 문구를 바꿔 보는 검증)
 NOT_VERIFICATION_SKIP = re.compile(r"없이|않|빼고|문구")
 # 추이가 하락으로 판정되지 않았을 때(변화 판정 없음·판정 보류·비교 불가·카드 없음) 내려간 것으로 읽히는 말(ROC-218).
-# '낮아'는 '반응이 낮아 …'(낮아서)와 겹쳐 '낮아지·낮아졌·낮아진'만 본다.
+# '낮아'는 '반응이 낮아 …'(낮아서)와 겹쳐 '낮아지·낮아졌·낮아집' 같은 활용형만 본다.
 TREND_NOT_FALLING = (None, "insufficient", "not_comparable", "flat")
 FALLING_WORDS = re.compile(
-    r"하락|감소|떨어[지져졌진]|줄어[들드든듦]|줄었|줄고|낮아[지져졌진]|둔화|약세|내림세|내려[가갔간]|악화"
+    r"하락|감소|하향|둔화|약세|내림세|악화|꺾"
+    r"|떨어[지져졌진질집]|낮아[지져졌진질집]|줄어[들드든듦듭]|줄었|줄고|내려[가갔간갈갑오왔온]"
 )
-# 전환·반응을 말하는 문장만 본다. '조회 수가 줄었다'처럼 추이 판정(전환율 구간 비교) 밖의 지표는 넘긴다.
-FALLING_SUBJECT = re.compile(r"전환|추이|반응|수요|구매|흐름|추세")
-# 하락 말 바로 뒤(FALLING_NEGATION_SPAN자 안, 구 끝·'지만' 전)에 오면 하락을 부정하거나 묻는 문장이다
-# (하락으로 판정하지 않았습니다, 하락 여부, 낮아지는지 확인). '낮아졌지만 … 판정하지 않았습니다'는 넘기지 않는다.
-# ponytail: 낱말 목록이라 '첫 주보다 낮습니다'처럼 움직임 말 없이 비교한 문장은 놓친다. 프롬프트로 막는다.
-FALLING_NEGATION = re.compile(r"않|아니|아닌|없|어렵|여부|는지|인지|이르|단정")
-FALLING_NEGATION_SPAN = 12
-FALLING_CONTRAST = re.compile(r"지만|는데|으나|[" + re.escape(CLAUSE_END) + "]")
+# 전환·반응·추이를 말하는 문장만 본다. '조회 수·가상 구매 수가 줄었다'처럼 추이 판정(전환율 구간 비교) 밖의 지표는 넘긴다.
+FALLING_SUBJECT = re.compile(r"전환|추이|반응|수요|흐름|추세")
+# 하락 말 바로 앞이 가격·부담이면 전환·반응이 아니라 가격 이야기다(가격 하락 시, 부담 감소로).
+FALLING_NOT_REACTION = re.compile(r"(?:가격|부담)\s*$")
+# 하락 말 바로 뒤가 '~ㄹ 수 있다'면 가능성이라 하락 판정 단정이 아니다(줄어들 수 있습니다, 감소할 수도).
+FALLING_POSSIBLE = re.compile(r"[할될]?\s*수도?\s*있")
+# 하락 말 뒤부터 문장 끝(또는 '지만'·'는데'·'으나' 전)까지 이 말이 있으면 하락을 부정·유보하거나 묻는 문장이다
+# (하락으로 판정하지 않았습니다, 하락 여부, 낮아지는지 확인, 보기는 이릅니다). '낮아졌지만 … 판정하지 않았습니다'는 넘기지 않는다.
+# ponytail: 낱말 목록이라 '첫 주보다 낮습니다'처럼 움직임 말 없이 비교한 문장은 놓친다(프롬프트로 막는다).
+#   부정이 다른 서술어에 붙은 문장('전환율이 하락해 수요가 없습니다')도 넘긴다.
+FALLING_NEGATION = re.compile(
+    r"않|아니|아닌|없|어렵|여부|는지|인지|이르|이릅|모르|모릅|단정"
+)
+FALLING_CONTRAST = re.compile(r"지만|는데|으나|[.!?;\n]")
 
 
 @dataclass(frozen=True)
@@ -466,11 +473,18 @@ def category_comparison(sentence: str) -> str | None:
 
 
 def falling(sentence: str) -> str | None:
-    """전환·반응이 내려갔다고 읽히는 문장이면 걸린 말('하락'), 아니면 None. 하락 말 바로 뒤의 부정·물음은 넘긴다."""
+    """전환·반응이 내려갔다고 읽히는 문장이면 걸린 말('하락'), 아니면 None.
+
+    가격·부담에 붙은 하락 말, 가능성(~ㄹ 수 있다), 하락 말 뒤 같은 구의 부정·유보·물음은 넘긴다.
+    """
     if not FALLING_SUBJECT.search(sentence):
         return None
     for found in FALLING_WORDS.finditer(sentence):
-        after = sentence[found.end() : found.end() + FALLING_NEGATION_SPAN]
+        if FALLING_NOT_REACTION.search(sentence[: found.start()]):
+            continue
+        after = sentence[found.end() :]
+        if FALLING_POSSIBLE.match(after):
+            continue
         after = FALLING_CONTRAST.split(after, maxsplit=1)[0]
         if not FALLING_NEGATION.search(after):
             return f"'{found.group()}'"
