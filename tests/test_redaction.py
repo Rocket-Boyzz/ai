@@ -45,6 +45,8 @@ MASKED_OPENAI_KEY = (
         "kim.seller@example.co.kr",
         "010-1234-5678",
         "01012345678",
+        "+82-10-1234-5678",
+        "82 10 1234 5678",
     ],
 )
 def test_secrets_and_contacts_are_masked(secret) -> None:
@@ -70,6 +72,11 @@ def test_configured_secret_values_are_masked_even_without_known_shape(
         "연령대 20대 여 전환율 14.6%",
         "jobId=3f2b8c1e-7d4a-4c9e-9b1a-2e6f5d8c0a17",
         "요소 term=단호박 skip",
+        "바코드 8801012345678 상품",
+        "상품 ID OS8801045570419",
+        "사용자ab01012345678",
+        "유선 02-123-4567",
+        "inputTokens=1234567 costUsd=0.00082",
     ],
 )
 def test_ordinary_text_is_unchanged(text) -> None:
@@ -77,6 +84,17 @@ def test_ordinary_text_is_unchanged(text) -> None:
 
 
 # ---------- 로그 ----------
+
+
+def test_log_with_dict_args_and_percent_is_kept(caplog) -> None:
+    with caplog.at_level(logging.INFO, logger="app"):
+        logging.getLogger("app.test").info("%(who)s 100%%", {"who": "판매자"})
+        logging.getLogger("app.test").info("전환율 14.6% 그대로")
+
+    assert [r.getMessage() for r in caplog.records[-2:]] == [
+        "판매자 100%",
+        "전환율 14.6% 그대로",
+    ]
 
 
 def test_log_message_and_args_are_masked(caplog) -> None:
@@ -184,9 +202,22 @@ def test_langsmith_client_masks_inputs_outputs_metadata_and_error() -> None:
     assert MASKED_OPENAI_KEY not in hidden_error
 
 
-def test_server_uses_redacting_client_globally(monkeypatch) -> None:
+def test_client_is_installed_once_with_anonymizer(monkeypatch) -> None:
     monkeypatch.setattr(run_trees, "_CLIENT", None)
 
     install_redacting_client()
+    first = run_trees.get_cached_client()
+    install_redacting_client()
 
-    assert run_trees.get_cached_client()._anonymizer is not None
+    assert first._anonymizer is not None
+    assert run_trees.get_cached_client() is first  # 두 번째에는 새로 만들지 않는다
+
+
+def test_no_langsmith_client_is_made_when_tracing_is_off(monkeypatch) -> None:
+    # 리뷰 지적: 추적이 꺼져 있으면 LangSmith 클라이언트를 만들지 않는다(만들 때 접속·스레드가 생긴다).
+    monkeypatch.setattr(run_trees, "_CLIENT", None)
+
+    accepted = client.post("/ai/v1/ping", json={"message": "hi"})
+
+    assert accepted.status_code == 202
+    assert run_trees._CLIENT is None

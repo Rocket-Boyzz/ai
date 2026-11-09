@@ -24,14 +24,11 @@ from app.insight_input import InsightInput
 from app.jobs import expire_if_due, jobs, resume_job, start_job, thread_config
 from app.log_context import install as install_job_logging
 from app.metrics import metrics_response, record_http_metrics
-from app.tracing import install_redacting_client
 from app.trends.schemas import NaverResults, TrendRequest
 
 logger = logging.getLogger(__name__)
 # 작업 실행 중 app 로그에 jobId·traceId를 붙인다(ROC-188).
 install_job_logging()
-# LangSmith로 보내는 값에서 비밀값·이메일·휴대전화를 가린다(ROC-84).
-install_redacting_client()
 
 SERVICE_PATH_PREFIX = "/ai/v1/"
 # 받아 쓰는 X-Request-Id 형식(ROC-83). 백엔드는 req_ + 영문·숫자를 보낸다.

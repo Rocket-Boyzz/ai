@@ -13,6 +13,7 @@ LLM에 보내는 실제 프롬프트는 바꾸지 않는다. 기록(로그·추�
 import os
 import re
 from collections.abc import Callable
+from functools import cache
 from typing import Any
 
 from langsmith.anonymizer import DEFAULT_SECRET_RULES, create_anonymizer
@@ -23,17 +24,38 @@ EXTRA_RULES = [
     # LLM 오류 메시지 속 일부가 가려진 OpenAI 키(sk-proj-*****abcd)나 짧은 키
     re.compile(r"\bsk-[A-Za-z0-9_\-\*]{8,}"),
     re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"),  # 이메일
-    re.compile(r"(?<!\d)01[016789][-.\s]?\d{3,4}[-.\s]?\d{4}(?!\d)"),  # 휴대전화
+    # 휴대전화(국내 010-…, 국제 +82-10-…). 유선전화(02-, 031-)는 가리지 않는다(2026-11-09 결정 범위).
+    # 앞이 영문·숫자면(ab01012345678, 바코드 안) 휴대전화로 보지 않는다.
+    re.compile(
+        r"(?<![\w+])(?:\+?82[-.\s]?1[016789]|01[016789])[-.\s]?\d{3,4}[-.\s]?\d{4}(?!\d)"
+    ),
 ]
+# 가릴 것이 있을 수 있는 문자열인지 빠르게 거른다(로그마다 규칙 전부를 돌리지 않으려고).
+# 기본 비밀값 규칙·추가 규칙이 잡는 모양의 공통 조각이다. 놓치면 가리지 않으므로 넓게 둔다.
+MAYBE_SENSITIVE = re.compile(
+    r"@|sk-|lsv2_|ls__|gh[pousr]_|github_pat_|glpat-|AKIA|ASIA|ABIA|ACCA|A3T|AIza|ya29\.|xox|xapp-|"
+    r"hooks\.slack|_live_|_test_|npm_|pypi-|SG\.|eyJ|PRIVATE KEY|bearer|token|secret|passw|key|auth|"
+    r"01[016789]|82",
+    re.IGNORECASE,
+)
 SECRET_ENV_NAMES = ("OPENAI_API_KEY", "LANGSMITH_API_KEY", "AI_SERVICE_TOKEN")
 # 이보다 짧은 값은 흔한 낱말과 겹칠 수 있어 실제 값 일치로는 가리지 않는다.
 MIN_SECRET_LENGTH = 8
 
 
-def _secret_values() -> list[str]:
-    values = [(os.environ.get(name) or "").strip() for name in SECRET_ENV_NAMES]
-    return sorted(
-        {v for v in values if len(v) >= MIN_SECRET_LENGTH}, key=len, reverse=True
+def _secret_values() -> tuple[str, ...]:
+    """설정된 키·토큰 값(8자 이상). 8자 미만 값은 실제 값 일치로 가리지 않는다(모양 규칙에는 걸릴 수 있다)."""
+    return _sorted_secrets(
+        tuple((os.environ.get(name) or "").strip() for name in SECRET_ENV_NAMES)
+    )
+
+
+@cache
+def _sorted_secrets(values: tuple[str, ...]) -> tuple[str, ...]:
+    return tuple(
+        sorted(
+            {v for v in values if len(v) >= MIN_SECRET_LENGTH}, key=len, reverse=True
+        )
     )
 
 
@@ -42,8 +64,11 @@ def redact(text: str) -> str:
     if not text:
         return text
     # 실제 키 값은 규칙보다 먼저 지운다(규칙이 키의 일부만 가리면 나머지가 남을 수 있다).
-    for value in _secret_values():
+    secrets = _secret_values()
+    for value in secrets:
         text = text.replace(value, MASK)
+    if not MAYBE_SENSITIVE.search(text):
+        return text
     for rule in DEFAULT_SECRET_RULES:
         replace = (rule.get("replace") or MASK).replace("[SECRET_DETECTED]", MASK)
         text = rule["pattern"].sub(replace, text)
