@@ -21,6 +21,7 @@ from langsmith import Client, tracing_context
 from langsmith.run_trees import RunTree
 
 from app import llm
+from app.classification.decisions import Choice, ask_choice, decision_usage
 from app.jobs import jobs
 from app.log_context import job_logging
 from app.main import app
@@ -252,3 +253,66 @@ def test_other_libraries_named_like_app_are_not_tagged(caplog) -> None:
         logging.getLogger("appdirs").info("다른 라이브러리")
 
     assert caplog.records[-1].getMessage() == "다른 라이브러리"
+
+
+# ---------- 카테고리 분류(Decisions API) 호출 ----------
+
+
+class UsageDecisions:
+    """정해 둔 답과 사용량(usage)을 돌려주는 Decisions 클라이언트."""
+
+    def create(self, **request) -> dict:
+        return {
+            "answers": [
+                {
+                    "type": "choice",
+                    "name": "category",
+                    "choice": "50000152",
+                    "confidence": 0.9,
+                    "probabilities": [{"value": "50000152", "probability": 0.9}],
+                }
+            ],
+            "usage": {"input_tokens": 300, "output_tokens": 10},
+        }
+
+
+def test_decision_call_becomes_langsmith_llm_run_with_usage_and_cost(
+    monkeypatch, caplog
+) -> None:
+    monkeypatch.setattr(litellm, "cost_per_token", lambda **_: (0.00003, 0.000005))
+    fake_client = MagicMock(spec=Client)
+    parent = RunTree(name="classify", run_type="chain", client=fake_client)
+
+    with (
+        tracing_context(enabled=True, parent=parent, client=fake_client),
+        caplog.at_level(logging.INFO, logger="app.classification.decisions"),
+    ):
+        answer = ask_choice(
+            UsageDecisions(),
+            "지시",
+            {"name": "단호박 비밀상품ZZZ"},
+            Choice("고르기", {"50000152": "아이스크림"}),
+        )
+
+    assert answer.choice == "50000152"
+    run = parent.child_runs[0]
+    assert run.run_type == "llm"
+    assert run.extra["metadata"]["ls_model_name"] == "gpt-6-luna"
+    assert run.extra["metadata"]["usage_metadata"] == {
+        "input_tokens": 300,
+        "output_tokens": 10,
+        "total_tokens": 310,
+        "total_cost": 0.000035,
+    }
+    assert run.inputs["input"][1]["content"][0]["data"]["name"] == "단호박 비밀상품ZZZ"
+    assert run.outputs["answers"][0]["choice"] == "50000152"
+    assert "결정 호출 model=gpt-6-luna inputTokens=300 outputTokens=10" in caplog.text
+    assert "비밀상품ZZZ" not in caplog.text  # 로그에는 원문을 남기지 않는다
+
+
+@pytest.mark.parametrize(
+    "response",
+    [{}, {"usage": None}, {"usage": {"prompt_tokens": "x"}}, "문자열 응답"],
+)
+def test_decision_usage_tolerates_missing_or_odd_usage(response) -> None:
+    assert decision_usage("gpt-6-luna", response) == {}
