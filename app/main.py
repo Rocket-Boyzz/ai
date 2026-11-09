@@ -21,10 +21,13 @@ from app.graphs.intro_draft import intro_draft_graph
 from app.graphs.ping import ping_graph
 from app.insight_input import InsightInput
 from app.jobs import expire_if_due, jobs, resume_job, start_job, thread_config
+from app.log_context import install as install_job_logging
 from app.metrics import metrics_response, record_http_metrics
 from app.trends.schemas import NaverResults, TrendRequest
 
 logger = logging.getLogger(__name__)
+# 작업 실행 중 app 로그에 jobId·traceId를 붙인다(ROC-188).
+install_job_logging()
 
 SERVICE_PATH_PREFIX = "/ai/v1/"
 UNAUTHORIZED = ("UNAUTHORIZED", "서비스 인증에 실패했습니다.")
@@ -61,15 +64,19 @@ HTTP_ERRORS = {
 }
 
 
+def request_id_of(request: Request) -> str:
+    """백엔드가 넘긴 X-Request-Id를 쓰고, 없으면 만든다(ADR-019). 오류 응답과 작업 기록이 같은 규칙을 쓴다(ROC-83)."""
+    return request.headers.get("X-Request-Id") or f"req_{uuid.uuid4().hex[:12]}"
+
+
 def error_response(
     request: Request, status: int, code: str, message: str, details: dict | None = None
 ) -> JSONResponse:
-    """공통 오류 형식(ADR-011). requestId는 백엔드가 넘긴 X-Request-Id를 쓰고, 없으면 만든다(ADR-019)."""
-    request_id = request.headers.get("X-Request-Id") or f"req_{uuid.uuid4().hex[:12]}"
+    """공통 오류 형식(ADR-011)."""
     error = {
         "code": code,
         "message": message,
-        "requestId": request_id,
+        "requestId": request_id_of(request),
         "details": details or {},
     }
     return JSONResponse({"error": error}, status_code=status)
@@ -214,8 +221,16 @@ async def metrics() -> Response:
 
 
 @app.post("/ai/v1/ping", status_code=202)
-async def ping(body: PingRequest, background_tasks: BackgroundTasks) -> dict:
-    return start_job(background_tasks, "ping", ping_graph, {"message": body.message})
+async def ping(
+    body: PingRequest, request: Request, background_tasks: BackgroundTasks
+) -> dict:
+    return start_job(
+        background_tasks,
+        "ping",
+        ping_graph,
+        {"message": body.message},
+        request_id_of(request),
+    )
 
 
 @app.post("/ai/v1/idea-analyses", status_code=202, response_model=None)
@@ -231,7 +246,11 @@ async def create_idea_analysis(
         "categories": [c.model_dump(by_alias=True) for c in body.categories],
     }
     return start_job(
-        background_tasks, "idea_analysis", idea_analysis_graph, graph_input
+        background_tasks,
+        "idea_analysis",
+        idea_analysis_graph,
+        graph_input,
+        request_id_of(request),
     )
 
 
@@ -248,7 +267,9 @@ async def create_insight(
         "unit": body.unit,
         "input": body.input.as_agent_dict(),
     }
-    return start_job(background_tasks, "insight", insight_graph, graph_input)
+    return start_job(
+        background_tasks, "insight", insight_graph, graph_input, request_id_of(request)
+    )
 
 
 @app.post("/ai/v1/intro-drafts", status_code=202, response_model=None)
@@ -268,7 +289,13 @@ async def create_intro_draft(
         "key_features": body.key_features,
         "keywords": body.keywords or [],
     }
-    return start_job(background_tasks, "intro_draft", intro_draft_graph, graph_input)
+    return start_job(
+        background_tasks,
+        "intro_draft",
+        intro_draft_graph,
+        graph_input,
+        request_id_of(request),
+    )
 
 
 @app.post(
@@ -312,6 +339,7 @@ async def submit_naver_results(
         job,
         idea_analysis_graph,
         trend_request.model_dump(mode="json", by_alias=True),
+        request_id_of(request),
     )
 
 
@@ -321,4 +349,5 @@ async def get_job(job_id: str, request: Request) -> dict | JSONResponse:
     if job is None:
         return error_response(request, 404, *JOB_NOT_FOUND)
     expire_if_due(job)
-    return job
+    # requestId는 내부 추적용이라 작업 조회 응답(명세 §7)에 넣지 않는다(ROC-83).
+    return {key: value for key, value in job.items() if key != "requestId"}
