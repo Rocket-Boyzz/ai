@@ -3,9 +3,13 @@
 API 키는 LiteLLM이 환경 변수(OPENAI_API_KEY)에서 읽는다. 키와 프롬프트·응답 원문은 로그에 남기지 않는다.
 """
 
+import logging
+
 import litellm
 
 from app import settings
+
+logger = logging.getLogger(__name__)
 
 # response_format을 넘기지 않는 호출(인사이트 등)의 기본값: JSON 객체 모드
 JSON_OBJECT_FORMAT = {"type": "json_object"}
@@ -58,7 +62,17 @@ async def complete_json(
         num_retries=0,
         **extra,
     )
-    return response.choices[0].message.content
+    message = response.choices[0].message
+    # 도구는 주지 않는다(ai-agent-rules). 그래도 모델이 도구 호출을 돌려주면 실행하지 않고 막고 기록한다(ROC-96).
+    # 본문 없음으로 돌려주므로 각 에이전트는 출력 형식 오류로 보고 정해진 횟수 안에서 다시 만든다.
+    # 도구 이름·인자는 모델이 만든 값이라 남기지 않는다.
+    tool_calls = getattr(message, "tool_calls", None) or []
+    if tool_calls or getattr(message, "function_call", None):
+        logger.warning(
+            "tool_call_blocked model=%s count=%d", model, max(len(tool_calls), 1)
+        )
+        return None
+    return message.content
 
 
 def is_config_error(exc: Exception) -> bool:
