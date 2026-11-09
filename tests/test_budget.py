@@ -98,12 +98,97 @@ def test_usage_without_price_counts_tokens_only(caplog) -> None:
     assert "토큰만" in caplog.text
 
 
-def test_broken_file_starts_from_zero_with_warning(caplog) -> None:
+def test_broken_file_is_set_aside_and_counting_restarts(caplog) -> None:
     Path(settings.AI_BUDGET_FILE).write_text("{깨진", encoding="utf-8")
 
     with caplog.at_level(logging.WARNING, logger="app.budget"):
         assert budget.month_usage()["costUsd"] == 0
     assert "0부터" in caplog.text
+    assert (
+        Path(settings.AI_BUDGET_FILE + ".broken").read_text(encoding="utf-8") == "{깨진"
+    )
+
+
+def test_saved_month_total_is_continued_after_restart(monkeypatch, tmp_path) -> None:
+    # 다시 켠 서버처럼 처음 쓰는 경로의 파일 값에 이어 더한다.
+    path = tmp_path / "restart.json"
+    path.write_text(
+        json.dumps(
+            {
+                budget.month_key(): {
+                    "calls": 3,
+                    "inputTokens": 30,
+                    "outputTokens": 3,
+                    "costUsd": 19.5,
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(settings, "AI_BUDGET_FILE", str(path))
+
+    budget.record({"input_tokens": 10, "output_tokens": 1, "total_cost": 0.5})
+
+    assert month_file()[budget.month_key()] == {
+        "calls": 4,
+        "inputTokens": 40,
+        "outputTokens": 4,
+        "costUsd": 20.0,
+    }
+    assert budget.is_exceeded()  # 기본 상한 $20
+
+
+def test_unreadable_file_is_not_overwritten_and_memory_keeps_counting(
+    monkeypatch, caplog
+) -> None:
+    # 리뷰 지적: 잠깐 못 읽은 파일을 0으로 보고 덮어쓰면 누적이 사라진다.
+    path = Path(settings.AI_BUDGET_FILE)
+    saved = json.dumps(
+        {
+            budget.month_key(): {
+                "calls": 1,
+                "inputTokens": 1,
+                "outputTokens": 1,
+                "costUsd": 19.0,
+            }
+        }
+    )
+    path.write_text(saved, encoding="utf-8")
+    real_read = Path.read_text
+
+    def locked(self, *args, **kwargs):
+        if self == path:
+            raise PermissionError("잠김")
+        return real_read(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked)
+    monkeypatch.setattr(settings, "AI_MONTHLY_BUDGET_USD", 0.5)
+    with caplog.at_level(logging.WARNING, logger="app.budget"):
+        budget.record({"input_tokens": 1, "output_tokens": 1, "total_cost": 0.6})
+
+    assert real_read(path, encoding="utf-8") == saved  # 덮어쓰지 않았다
+    assert budget.is_exceeded()  # 메모리 누적으로 상한 검사
+    assert "메모리로만" in caplog.text
+
+    monkeypatch.setattr(
+        Path, "read_text", real_read
+    )  # 다시 읽히면 파일 값에 이어 더한다
+    budget.record({"input_tokens": 1, "output_tokens": 1, "total_cost": 0.4})
+    assert month_file()[budget.month_key()]["costUsd"] == 20.0
+
+
+def test_write_failure_keeps_memory_total(monkeypatch, caplog) -> None:
+    monkeypatch.setattr(settings, "AI_MONTHLY_BUDGET_USD", 0.001)
+
+    def fail(*args, **kwargs):
+        raise OSError("읽기 전용")
+
+    monkeypatch.setattr(budget.os, "replace", fail)
+    with caplog.at_level(logging.WARNING, logger="app.budget"):
+        budget.record({"input_tokens": 1, "output_tokens": 1, "total_cost": 0.002})
+
+    assert budget.is_exceeded()
+    assert "쓰지 못했습니다" in caplog.text
 
 
 @pytest.mark.parametrize(
