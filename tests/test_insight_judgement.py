@@ -13,6 +13,8 @@ from app.tools.validate_insight import split_sentences, validate_insight
 from tests.insight_inputs import (
     five_card_input,
     flat_overlap_input,
+    key_target_close_input,
+    key_target_distinct_input,
     near_tie_input,
     sample_input,
 )
@@ -389,3 +391,31 @@ REAL_ROC218 = [
 def test_real_roc218_outputs_pass(case, field, text) -> None:
     inp = near_tie_input() if case == "A" else flat_overlap_input()
     assert reasons_for(field, text, inp) == []
+
+
+# ROC-239: 2026-11-09 keyTargetGap 프롬프트로 받은 실제 gpt-6-luna target 출력. (입력, 문장)
+# close는 후보를 함께 쓰고, distinct는 1위(20대 여성)를 중심으로 쓰되 "후보"를 유지한다. 1·2위 차이(%p)와 basis의 기준 1%p를 인용한다.
+REAL_ROC239 = [
+    (
+        "close",
+        "핵심 타깃 후보는 20대 전체로 함께 봅니다. 상위 두 후보의 전환율 차이는 0.3%p로 기준 1%p보다 작아 후보 간 순위를 나누지 않습니다. 기간 추이가 변화 판정 없음이므로 후보 반응이 앞으로도 이어질지는 아직 확인되지 않았습니다.",
+    ),
+    (
+        "close",
+        "핵심 타깃 후보는 20대 전체입니다. 20대 여성과 20대 남성도 후보에 포함되며, 상위 후보 간 차이가 근소해 한 집단을 우선하지 않습니다. 기간 추이는 변화 판정 없음이므로 후보의 반응이 앞으로도 이어지는지는 아직 확인되지 않았습니다.",
+    ),
+    (
+        "distinct",
+        "핵심 타깃 후보는 20대 여성을 중심으로 볼 수 있으며, 20대 전체와 20대 남성도 후보입니다. 상위 두 후보의 전환율 차이는 2%p로 기준 1%p 이상입니다. 기간 변화는 판정되지 않아 후보 반응이 앞으로도 이어질지는 아직 확인되지 않았습니다.",
+    ),
+    (
+        "distinct",
+        "20대 여성이 핵심 타깃 후보의 중심입니다. 20대 전체와 20대 남성도 후보이며, 상위 두 후보의 전환율 차이는 2%p로 기준 1%p 이상입니다. 기간 추이는 변화 판정 없음이므로 후보 반응이 이어지는지는 더 확인해야 합니다.",
+    ),
+]
+
+
+@pytest.mark.parametrize(("case", "text"), REAL_ROC239)
+def test_real_roc239_target_outputs_pass(case, text) -> None:
+    inp = key_target_close_input() if case == "close" else key_target_distinct_input()
+    assert reasons_for("target", text, inp) == []
