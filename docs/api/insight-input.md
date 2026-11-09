@@ -157,10 +157,11 @@ ai `app/tools/sample_metrics.py`의 고정 예시 수치(고유 조회자 100명
 | `테스트 상품 100{g·ml}당 가격(원)` | ○ | | | | `proposed.pricePosition.unitPrice` |
 | `카테고리 100{g·ml}당 가격 중앙값(원)`, `… 25% 값(원)`, `… 75% 값(원)` | ○ | | | | `proposed.pricePosition.medianPrice`·`p25Price`·`p75Price` |
 | `카테고리 중앙값 대비 가격 차이(%)` | ○ | | | | `proposed.pricePosition.diffRate` |
-| `같은 카테고리 기존 상품 평균 가상 구매 전환율(%)`, `기존 상품 대비 상대 반응(배)` | ○ | | | | ROC-161 뒤 `proposed.categoryBaseline` |
+| `같은 카테고리 기존 상품 평균 가상 구매 전환율(%)`, `기존 상품 대비 상대 반응(배)` | ○ | | | | `proposed.categoryBaseline.conversionRate`·`ratio`(공통 ADR-049·050) |
 
 - **단위는 이름 끝에 둔다.** 비율 `(%)`, 금액 `(원)`, 배수 `(배)`. 사람 수는 `…자 수`, 건수는 `조회 수`·`가상 구매 수`로 끝낸다. AI 수치 검사가 이름으로 단위를 정한다.
 - 가격 단위(`g`·`ml`)는 `pricePosition.amountUnit`을 따른다(아이스크림은 `ml`).
+- 카테고리 비교는 기존 상품 평균만 넣는다. 다른 기업 테스트 상품 평균(`categoryBaseline.testProducts`)과 두 평균의 95% 구간(`conversionInterval`)은 화면에 보여 주기만 하고 넣지 않는다(공통 ADR-050 결정 9, ADR-057). `category` 판정도 기존 상품 평균하고만 비교한다.
 - 이름을 바꾸거나 지표를 더하면 ai에 알려 준다. AI 코드는 그대로 동작하지만 프롬프트 예시와 평가 사례(ROC-91)를 고쳐야 한다.
 
 ## 5. 값 규칙
@@ -180,7 +181,9 @@ ai `app/tools/sample_metrics.py`의 고정 예시 수치(고유 조회자 100명
 | 조회자 0명인 추이 칸·고객군 | 그 칸의 `가상 구매 전환율(%)`과 구간 | `고유 조회자 수` 0, `고유 가상 구매자 수` 0 |
 | 노출 0명(`proposed.impression` null) | `고유 노출자 수`, `노출 대비 조회율(%)` | |
 | 가격 위치 없음(`proposed.pricePosition` null) | 가격 지표 5개 | |
-| 카테고리 비교 없음(ROC-161 전) | 비교 지표 2개 | |
+| 카테고리 비교 없음(`proposed.categoryBaseline` null: 세부 카테고리가 아니거나 고른 기간이 운영 기간과 겹치지 않음) | 비교 지표 2개 | |
+| 기존 상품 평균 없음(`categoryBaseline.conversionRate` null: 기존 상품 고유 조회자 합 0) | 비교 지표 2개 | |
+| 기존 상품 평균이 0(`categoryBaseline.ratio` null) | `기존 상품 대비 상대 반응(배)` | `같은 카테고리 기존 상품 평균 가상 구매 전환율(%)` 0 |
 
 - 이유: 값이 없는 지표를 리포트가 인용하지 못하게 한다. `0`은 "전환율 0%"로 읽혀 사실과 달라진다.
 - 0명 고객군도 `smallSampleGroups`에 넣는다(30명 미만).
