@@ -242,13 +242,13 @@ ai `app/tools/sample_metrics.py`의 고정 예시 수치(고유 조회자 100명
   - `field`: 요청 본문 기준 경로를 `.`으로 잇는다(맨 앞 `body`는 뺀다). 배열은 숫자 칸이다(`input.judgements.0.basis`).
   - `reason`: 지금은 Pydantic 영어 메시지다. backend 테스트는 `field`만 비교한다. 사용자에게 보일지는 ROC-186에서 정한다.
 
-실행 중 오류는 작업 조회(`GET /ai/v1/jobs/{jobId}`)의 `status: "FAILED"`와 `error: {code, message, details}`로 돌려준다(ROC-211). 이때 `result`는 없다. 상태 열은 backend가 브라우저에 줄 때의 HTTP 상태(api-convention)다.
+실행 중 오류는 작업 조회(`GET /ai/v1/jobs/{jobId}`)의 `status: "FAILED"`와 `error: {code, message, details}`로 돌려준다(ROC-211). 이때 `result`는 없다. `BE→브라우저 상태` 열은 backend가 브라우저에 줄 때의 HTTP 상태(api-convention)다.
 
-| 상태 | 코드 | 상황 | 재시도 | `details` |
+| BE→브라우저 상태 | 코드 | 상황 | 재시도 | `details` |
 | --- | --- | --- | --- | --- |
 | 422 | `NO_DATA` | 표본 부족: `고유 조회자 수`가 0이거나 없음. 1~29명은 실패가 아니라 리포트를 만든다(소표본은 리포트 안에서 밝힘) | 없음. LLM을 부르지 않는다 | `{}` |
 | 422 | `INSIGHT_VALIDATION_FAILED` | 검증 실패: 3번 시도했고 마지막 시도가 검사 실패 | 최초 포함 3번 | `attempts`, `failedAttempts` |
-| 503 | `AI_UNAVAILABLE` | LLM 호출 실패: 3번 시도했고 마지막 시도가 LLM 오류(시간 초과·429·5xx·연결), 또는 설정 오류(400·401·403·404)로 바로 끝남 | 일시 오류는 3번까지, 설정 오류는 없음 | `attempts`, `failedAttempts` |
+| 503 | `AI_UNAVAILABLE` | LLM 호출 실패: 3번 시도했고 마지막 시도가 설정 오류가 아닌 LLM 오류(시간 초과·429·5xx·연결 등), 또는 설정 오류(400·401·403·404)로 바로 끝남 | 일시 오류는 3번까지, 설정 오류는 없음 | `attempts`, `failedAttempts` |
 | 500 | `INTERNAL_ERROR` | 그 밖의 예외(코드 오류) | 없음 | `{}` |
 
 - `failedAttempts`: `[{"attempt": 1, "reasons": ["schema: risk missing"]}, {"attempt": 2, "reasons": ["llm: Timeout"]}]`. 검사 사유는 `검사이름: ...`, LLM 오류는 `llm: 예외 종류`다. LLM 오류 메시지·키와 응답 원문 전체는 넣지 않지만, 검사 사유에 응답 속 항목 이름·값이 들어갈 수 있다. backend는 이 값을 사용자에게 보여주지 않고 내부 로그에만 쓴다(ai ADR 2026-11-05 재시도).
@@ -265,6 +265,7 @@ ai `app/tools/sample_metrics.py`의 고정 예시 수치(고유 조회자 100명
 | AI | 검사·프롬프트가 `metrics`·`smallSampleGroups`·`judgements[].code`를 읽게 바꾸기. `(원)`·`(배)` 단위 추가 | ROC-94, ROC-93·95 |
 | AI·QA | 평가 사례(ROC-91 `tests/fixtures/insight`)를 이 형식으로 맞추기 | ROC-94 |
 | 문서 | 공통 ADR-030 미정 항목 닫기, AI 서버 API 명세서 §6·§8(pull·`get_aggregated_metrics` → push·`input`, §8 예시 이름), 백엔드 API 명세서 §11 | ROC-94 (초안 작성, Confluence는 확인 후 반영) |
+| 문서 | AI 서버 API 명세서 §6 오류 표에 `NO_DATA` 조건(`고유 조회자 수`가 0이거나 없음)과 `failedAttempts` 형식(8절) 반영 | ROC-211 (Confluence는 확인 후 반영) |
 
 - 참고 구현: 지금 ai `app/tools/metrics.py`의 `to_agent_input`이 이름 규칙(4절)대로 지표를 펼친다. BE가 옮길 때 참고할 수 있다. 다만 소표본은 BE `smallSample` 값을 쓰고, 0명 칸 전환율은 키를 뺀다(지금 코드와 다름).
 
