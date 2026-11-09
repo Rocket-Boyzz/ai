@@ -47,6 +47,10 @@
 - 프롬프트는 별도 파일로 관리하고, 바꾸면 대표 입력으로 결과를 확인한다.
 - 실행마다 `traceId`를 남기고, 로그에 API 키와 개인정보 원문을 넣지 않는다.
 
+## LLM mock (테스트 환경 전용)
+- `LLM_MODE=mock`이면 LLM·결정 모델(OPENAI_API_KEY)을 부르지 않고 검증을 통과하는 고정 모양 응답을 쓴다. 기동 때 경고 로그가 한 줄 남는다. 대상은 인사이트·분류·요소 분해·설명 초안·초안 검사이고 트렌드 해석은 mock이 아니다(네이버 결과가 모두 failed·no_data면 LLM 없이 끝난다).
+- 기본(없음)은 실제 호출이다. 운영·dev 배포 설정에는 넣지 않는다. QA Test env(qa 레포)만 쓴다(`app/settings.py` LLM_MOCK).
+
 ## 실행 추적 (LangSmith)
 - 켜기: 서버를 띄우는 셸에서 `LANGSMITH_TRACING=true`, `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT`를 `export`한다. 조직 단위 키면 `LANGSMITH_WORKSPACE_ID`도 넣는다(없으면 403으로 거절돼 기록이 남지 않는다). 앱은 `.env`를 자동으로 읽지 않는다. 스위치나 키가 하나라도 없으면 아무것도 보내지 않는다(`app/tracing.py`).
 - 보는 곳: LangSmith 웹(smith.langchain.com)의 해당 프로젝트. 작업 조회 응답의 `traceId`가 실행 ID이고, 메타데이터 `jobId`·`jobType`으로도 찾는다.
