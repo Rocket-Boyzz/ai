@@ -30,6 +30,11 @@ def numbers(text: str) -> list[tuple[str, str | None]]:
         ("조회자 30 명", [("30", "명")]),  # 단위 앞 공백 한 칸까지
         ("구매 3회", [("3", "건")]),  # 회는 건과 같은 단위
         ("평균보다 5%p 높습니다", [("5", "%p")]),  # %p는 %와 다른 단위
+        ("5%P", [("5", "%p")]),  # %p 표기 차이는 같은 단위(ADR 2026-11-02 결정 1)
+        ("5%포인트", [("5", "%p")]),
+        ("5% 포인트", [("5", "%p")]),
+        ("5퍼센트포인트", [("5", "%p")]),
+        ("5 퍼센트 포인트", [("5", "%p")]),
         ("+5%와 -3명", [("5", "%"), ("3", "명")]),  # 부호는 떼고 값만
         ("9~23%", [("9", None), ("23", "%")]),  # 범위는 숫자마다 따로
         ("15/100", [("15", None), ("100", None)]),
@@ -447,6 +452,9 @@ def target_numbers(text: str, agent_input: dict) -> list[str]:
         (key_target_distinct_input, "1·2위 전환율 차이는 2%p입니다."),
         (key_target_distinct_input, "차이가 기준 1%p 이상입니다."),
         (key_target_distinct_input, "20대 여성은 20대 전체보다 2%p 높습니다."),
+        (key_target_distinct_input, "1·2위 전환율 차이는 2%P입니다."),
+        (key_target_distinct_input, "1·2위 전환율 차이는 2%포인트입니다."),
+        (key_target_distinct_input, "1·2위 전환율 차이는 2 퍼센트포인트입니다."),
     ],
 )
 def test_percent_point_citation_passes(make_input, text) -> None:
@@ -462,6 +470,7 @@ def test_percent_point_citation_passes(make_input, text) -> None:
         (key_target_distinct_input, "20대 여성 전환율은 2%입니다.", "2%"),
         (key_target_distinct_input, "20대 여성과 20대 남성은 4%p 차이입니다.", "4%p"),
         (key_target_distinct_input, "20대 여성 전환율은 36%p입니다.", "36%p"),
+        (key_target_close_input, "1·2위 전환율 차이는 0.5%포인트입니다.", "0.5%포인트"),
     ],
 )
 def test_wrong_percent_point_citation_fails(make_input, text, cited) -> None:

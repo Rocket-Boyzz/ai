@@ -39,18 +39,25 @@ SMALL_SAMPLE_ALLOWED = ("limit", "next")
 # 보이지 않는 제로폭 문자: U+200B~U+200D, U+2060, U+FEFF
 ZERO_WIDTH = re.compile("[\u200b-\u200d\u2060\ufeff]")
 ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
-# 연령대 표기(20대, 20~30대, 50대 이상)와 순위 표기(1위, 1·2위)는 수치로 보지 않는다.
-# 순위는 지표 이름 '핵심 타깃 1·2위 전환율 차이(%p)'를 글에 쓸 때 나온다(ROC-239).
-AGE_GROUP = re.compile(r"\d+(?:\s*~\s*\d+)?대|\d+(?:·\d+)*위")
+# 연령대 표기(20대, 20~30대, 50대 이상)는 수치로 보지 않는다.
+AGE_GROUP = re.compile(r"\d+(?:\s*~\s*\d+)?대")
+# 순위 표기(1위, 1·2위)도 수치로 보지 않는다. 지표 이름 '핵심 타깃 1·2위 전환율 차이(%p)'를 글에 쓸 때 나온다(ROC-239).
+RANK = re.compile(r"\d+(?:·\d+)*위")
 # next 문장 맨 앞의 목록 번호(1. 2))
 LIST_NUMBER = re.compile(r"^\s*\d+[.)]\s*")
 # 쉼표 묶음(1,000)과 소수(14.6)를 숫자 하나로 본다. 앞의 부호는 값에 넣지 않는다.
 # 원·배는 ROC-94 명세 4절로 추가했다(ai ADR 2026-11-02 결정 2-5 표에는 없었다): 1,863원, 1.51배.
 # %p(퍼센트포인트)는 ROC-239로 추가했다: 핵심 타깃 1·2위 전환율 차이(%p), target basis의 기준 1%p. %와 다른 단위라 서로 맞추지 않는다.
-NUMBER = re.compile(r"(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?: ?(%p|%|명|건|회|원|배))?")
-# 숫자 바로 뒤 단위. 회는 건과 같은 단위로 본다.
+# 표기 차이(%P, %포인트, 퍼센트포인트, 사이 공백)는 같은 %p로 본다(ai ADR 2026-11-02 결정 1).
+NUMBER = re.compile(
+    r"(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?"
+    r"(?: ?(%\s?[pP]|%\s?포인트|퍼센트\s?포인트|%|명|건|회|원|배))?"
+)
+# 숫자 바로 뒤 단위(공백을 빼고 소문자로 바꾼 표기 → 단위). 회는 건과 같은 단위로 본다.
 UNITS = {
     "%p": "%p",
+    "%포인트": "%p",
+    "퍼센트포인트": "%p",
     "%": "%",
     "명": "명",
     "건": "건",
@@ -274,7 +281,10 @@ def metric_name_percents(metrics: dict) -> set[Decimal]:
 
 
 def direction_metrics(metrics: dict) -> dict[tuple[Decimal, str | None], dict]:
-    """방향 지표(이름에 '차이'가 있고 값이 0이 아닌 것)를 (|값|, 단위) → {지표 이름: 값}으로 모은다."""
+    """방향 지표(이름에 '차이'가 있고 값이 0이 아닌 것)를 (|값|, 단위) → {지표 이름: 값}으로 모은다.
+
+    %p 지표(핵심 타깃 1·2위 전환율 차이)는 늘 0 이상이라 부호가 방향을 뜻하지 않아 넣지 않는다(is_direction_metric, ROC-239).
+    """
     found: dict[tuple[Decimal, str | None], dict] = {}
     for name, value in metrics.items():
         if is_direction_metric(name) and to_decimal(value) != 0:
@@ -581,7 +591,7 @@ def prepare(text: str) -> str:
     def mask(match: re.Match) -> str:
         return " " * len(match.group())
 
-    return AGE_GROUP.sub(mask, ISO_DATE.sub(mask, text))
+    return RANK.sub(mask, AGE_GROUP.sub(mask, ISO_DATE.sub(mask, text)))
 
 
 def extract_numbers(text: str) -> list[Number]:
@@ -594,7 +604,7 @@ def extract_numbers(text: str) -> list[Number]:
     return [
         Number(
             value=Decimal(integer.replace(",", "") + (fraction or "")),
-            unit=UNITS[unit] if unit else None,
+            unit=UNITS[re.sub(r"\s", "", unit).lower()] if unit else None,
             text=match.group(0),
             start=match.start(),
             end=match.end(),
@@ -625,6 +635,7 @@ def allowed_numbers(
     문장 수치는 부호를 떼고 뽑으므로(ADR 결정 2-3) metrics 값도 절댓값으로 담는다(-5 → 5).
     부호(높다·낮다 방향)는 여기서 보지 않는다. 방향은 check_direction이 방향 지표(이름에 '차이')에 대해서만 본다.
     skip_direction=True면 방향 지표를 빼고 모은다(방향 아닌 다른 허용 값에도 같은 값이 있는지 볼 때).
+    %p 지표는 방향 지표가 아니라 이때도 담는다(is_direction_metric, ROC-239).
     이때 basis 수치 중 방향 지표의 |값|·단위와 같은 것도 뺀다. price basis가 '가격 차이 18.2%'처럼 그 값을 되풀이해
     방향 검사가 늘 꺼지는 것을 막는다(ROC-207). 지표 이름 속 % 수치는 check_numbers가 따로 본다.
     """
