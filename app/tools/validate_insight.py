@@ -126,12 +126,17 @@ FALLING_WORDS = re.compile(
     r"하락|감소|하향|둔화|약세|내림세|악화|꺾"
     r"|떨어[지져졌진질집]|낮아[지져졌진질집]|줄어[들드든듦듭]|줄었|줄고|내려[가갔간갈갑오왔온]"
 )
-# 전환·반응·추이를 말하는 문장만 본다. '조회 수·가상 구매 수가 줄었다'처럼 추이 판정(전환율 구간 비교) 밖의 지표는 넘긴다.
+# 하락 말이 붙은 구에서 전환·반응·추이를 말할 때만 본다. '조회 수·가상 구매 수가 줄었다'처럼 추이 판정(전환율 구간 비교)
+# 밖의 지표는 넘기고, '조회 수는 줄었고 전환율은 …'처럼 다른 구의 전환율도 하락 말의 주어로 보지 않는다.
 FALLING_SUBJECT = re.compile(r"전환|추이|반응|수요|흐름|추세")
-# 하락 말 바로 앞이 가격·부담이면 전환·반응이 아니라 가격 이야기다(가격 하락 시, 부담 감소로).
-FALLING_NOT_REACTION = re.compile(r"(?:가격|부담)\s*$")
-# 하락 말 바로 뒤가 '~ㄹ 수 있다'면 가능성이라 하락 판정 단정이 아니다(줄어들 수 있습니다, 감소할 수도).
-FALLING_POSSIBLE = re.compile(r"[할될]?\s*수도?\s*있")
+# 하락 말 앞쪽 구의 시작: 대조·연결어미 뒤(줄었지만 …, 그대로이고 …, 보며 …)나 문장 부호 뒤.
+# ponytail: '고 '·'며 '를 모두 끊어 '전환율과 비교하고 마지막 주에 떨어졌습니다'처럼 주어가 앞 구에만 있는 문장은 놓친다.
+# 소수점(12.5%)의 마침표에서는 끊지 않는다.
+FALLING_CLAUSE_START = re.compile(r"지만|는데|으나|[고며]\s|\.(?!\d)|[!?;\n]")
+# 하락 말 바로 앞이 가격·부담(조사 포함)이면 전환·반응이 아니라 가격 이야기다(가격 하락 시, 가격이 내려갈 때, 부담 감소로).
+FALLING_NOT_REACTION = re.compile(r"(?:가격|부담)[이가을를의은는]?\s*$")
+# 하락 말 바로 뒤가 가능성이면 하락 판정 단정이 아니다(줄어들 수 있습니다, 감소할 수도, 낮아질 가능성, 떨어질 여지, 하락 우려).
+FALLING_POSSIBLE = re.compile(r"[할될]?\s*(?:수도?\s*있|가능성|여지|우려)")
 # 하락 말 뒤부터 문장 끝(또는 '지만'·'는데'·'으나'·과거형 연결어미 전)까지 이 말이 있으면 하락을 부정·유보하거나 묻는 문장이다
 # (하락으로 판정하지 않았습니다, 하락 여부, 낮아지는지 확인, 보기는 이릅니다). '낮아졌지만 … 판정하지 않았습니다'는 넘기지 않는다.
 # ponytail: 낱말 목록이라 '첫 주보다 낮습니다'처럼 움직임 말 없이 비교한 문장은 놓친다(프롬프트로 막는다).
@@ -139,9 +144,11 @@ FALLING_POSSIBLE = re.compile(r"[할될]?\s*수도?\s*있")
 FALLING_NEGATION = re.compile(
     r"않|아니|아닌|없|어렵|여부|는지|인지|이르|이릅|모르|모릅|단정"
 )
-# 과거형 연결어미(하락했고·줄었으며)에서도 끊는다. 그 뒤의 부정은 다른 서술어에 붙은 것이다. '하락했다고'의 '다고'는 끊지 않는다.
+# 과거형 연결어미(하락했고·줄었으며·내려갔고)에서도 끊는다. 그 뒤의 부정은 다른 서술어에 붙은 것이다.
+# 현재형(낮아지고 있는지, 하락하고)과 '하락했다고'의 '다고'는 끊지 않는다.
+# 하락 말의 마지막 글자부터 맞춰 본다(줄었|고, 떨어졌|고). falling()이 그 글자를 넣어 자른다.
 FALLING_CONTRAST = re.compile(
-    r"지만|는데|으나|(?:했|졌|었|였|됐)(?:고|으며)|^(?:고|으며)|[.!?;\n]"
+    r"지만|는데|으나|(?:했|졌|었|였|됐|갔|왔)(?:고|으며)|[.!?;\n]"
 )
 
 
@@ -478,17 +485,20 @@ def category_comparison(sentence: str) -> str | None:
 def falling(sentence: str) -> str | None:
     """전환·반응이 내려갔다고 읽히는 문장이면 걸린 말('하락'), 아니면 None.
 
-    가격·부담에 붙은 하락 말, 가능성(~ㄹ 수 있다), 하락 말 뒤 같은 구의 부정·유보·물음은 넘긴다.
+    하락 말이 붙은 구에 전환·반응이 없는 문장, 가격·부담에 붙은 하락 말, 가능성(~ㄹ 수 있다·가능성·여지·우려),
+    하락 말 뒤 같은 구의 부정·유보·물음은 넘긴다.
     """
-    if not FALLING_SUBJECT.search(sentence):
-        return None
     for found in FALLING_WORDS.finditer(sentence):
-        if FALLING_NOT_REACTION.search(sentence[: found.start()]):
+        before = sentence[: found.start()]
+        if FALLING_NOT_REACTION.search(before):
             continue
-        after = sentence[found.end() :]
-        if FALLING_POSSIBLE.match(after):
+        if FALLING_POSSIBLE.match(sentence[found.end() :]):
             continue
-        after = FALLING_CONTRAST.split(after, maxsplit=1)[0]
+        # 마지막 글자를 넣어 자르고 뺀다: '줄었고'의 '었고'에서 끊기게
+        after = FALLING_CONTRAST.split(sentence[found.end() - 1 :], maxsplit=1)[0][1:]
+        before = FALLING_CLAUSE_START.split(before)[-1]
+        if not FALLING_SUBJECT.search(before + found.group() + after):
+            continue
         if not FALLING_NEGATION.search(after):
             return f"'{found.group()}'"
     return None
