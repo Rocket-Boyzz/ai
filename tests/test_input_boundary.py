@@ -156,6 +156,11 @@ def test_insight_closing_tag_in_input_cannot_leave_data_block(fake_llm) -> None:
         ("metric", "01012345678 구매"),
         ("label", "소비자 3f2b8c1e-7d4a-4c9e-9b1a-2e6f5d8c0a17"),
         ("group", "연령대 20대 kim@test.co.kr"),
+        # 리뷰 지적: 태그·숨김 문자·전각으로 가려도 프롬프트에 들어가는 모양으로 본다
+        ("metric", "a@b<집계>.com 조회수"),
+        ("metric", "010\u200b1234\u200b5678 구매"),
+        ("label", "０１０-１２３４-５６７８"),
+        ("label", "소비자 3f2b8c1e7d4a4c9e9b1a2e6f5d8c0a17"),  # 하이픈 없는 UUID
     ],
 )
 def test_personal_identifier_in_insight_input_is_rejected(
@@ -174,6 +179,17 @@ def test_personal_identifier_in_insight_input_is_rejected(
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "INVALID_INPUT"
     assert value not in response.text  # 값은 응답에 넣지 않는다
+    assert fake_llm.calls == []
+
+
+def test_metric_names_that_collide_after_tag_removal_are_rejected(fake_llm) -> None:
+    body = sample_request()
+    name = next(iter(body["input"]["metrics"]))
+    body["input"]["metrics"][name + "<집계>"] = 999
+
+    response = client.post("/ai/v1/insights", json=body)
+
+    assert response.status_code == 400
     assert fake_llm.calls == []
 
 
@@ -214,6 +230,15 @@ def test_intro_input_over_limit_is_rejected(fake_llm, field, value) -> None:
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "INVALID_INPUT"
     assert fake_llm.calls == []
+
+
+def test_intro_length_is_counted_without_surrounding_spaces(fake_llm) -> None:
+    body = INTRO_REQUEST | {
+        "name": " " + "가" * 50 + "  ",
+        "keywords": [" " + "가" * 20 + " "],
+    }
+
+    assert client.post("/ai/v1/intro-drafts", json=body).status_code == 202
 
 
 def test_intro_input_at_limit_is_accepted(fake_llm) -> None:

@@ -7,6 +7,7 @@ input은 backend가 대시보드와 같은 계산으로 만든다. AI 서버는 
 
 import math
 import re
+import unicodedata
 from typing import Annotated, Any
 
 from pydantic import (
@@ -31,6 +32,7 @@ PERSONAL_IDENTIFIERS = {
     "전화번호": re.compile(r"(?<!\d)01[016789][-.\s]?\d{3,4}[-.\s]?\d{4}(?!\d)"),
     "UUID": re.compile(
         r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+        r"|(?<![0-9a-fA-F])[0-9a-fA-F]{32}(?![0-9a-fA-F])"  # 하이픈 없는 UUID
     ),
 }
 
@@ -100,11 +102,18 @@ class InsightInput(BaseModel):
         (지표는 이름 자체가 값이라 위치를 '지표 이름'으로만 적는다).
         """
         for where, text in strings_in(self.model_dump(by_alias=True)):
-            for kind, pattern in PERSONAL_IDENTIFIERS.items():
-                if pattern.search(text):
-                    raise ValueError(
-                        f"{where}에 개인 식별 정보로 보이는 값({kind})이 있습니다"
-                    )
+            # 프롬프트에 들어가는 모양(태그·숨김 문자를 지운 값)과 전각 숫자·문자를 반각으로 바꾼 값도 본다.
+            # 원문만 보면 '010​1234​5678'(제로폭 공백)이나 'a@b<집계>.com'이 검사를 지나 프롬프트에서 이어진다.
+            stripped = strip_prompt_tags(text)
+            for variant in {text, stripped, unicodedata.normalize("NFKC", stripped)}:
+                for kind, pattern in PERSONAL_IDENTIFIERS.items():
+                    if pattern.search(variant):
+                        raise ValueError(
+                            f"{where}에 개인 식별 정보로 보이는 값({kind})이 있습니다"
+                        )
+        # 태그를 지우면 같은 이름이 되는 지표가 있으면 한쪽 값이 조용히 덮인다. backend 버그로 보고 거절한다.
+        if len({strip_prompt_tags(name) for name in self.metrics}) != len(self.metrics):
+            raise ValueError("프롬프트 태그를 지우면 이름이 겹치는 지표가 있습니다")
         return self
 
     def as_agent_dict(self) -> dict:

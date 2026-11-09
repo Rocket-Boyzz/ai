@@ -10,7 +10,13 @@ from typing import Annotated, Literal
 from fastapi import BackgroundTasks, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel, Field, StringConstraints, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationError,
+)
 from starlette._utils import get_route_path
 from starlette.exceptions import HTTPException
 
@@ -166,7 +172,10 @@ class IntroDraftRequest(BaseModel):
 
     모르는 필드는 거절하지 않고 무시한다(거절하면 백엔드 접수가 400으로 실패한다).
     description(기업이 쓴 설명)·price·totalAmount·amountUnit은 받기만 하고 쓰지 않는다(ADR 2026-11-05-intro-draft).
+    글자 수 상한은 앞뒤 공백을 뺀 길이로 센다(백엔드는 앞뒤 공백을 빼고 저장한다).
     """
+
+    model_config = ConfigDict(str_strip_whitespace=True)
 
     name: str | None = Field(default=None, max_length=INTRO_NAME_MAX_LENGTH)
     category_name: str | None = Field(default=None, alias="categoryName")

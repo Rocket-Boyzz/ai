@@ -64,7 +64,8 @@ async def complete_json(
     )
     message = response.choices[0].message
     # 도구는 주지 않는다(ai-agent-rules). 그래도 모델이 도구 호출을 돌려주면 실행하지 않고 막고 기록한다(ROC-96).
-    # 본문 없음으로 돌려주므로 각 에이전트는 출력 형식 오류로 보고 정해진 횟수 안에서 다시 만든다.
+    # 본문 없음으로 돌려주므로 각 에이전트는 출력 형식 오류로 처리한다(재시도하는 에이전트는 다시 만들고,
+    # 설명 초안·초안 검사는 AI_UNAVAILABLE로 끝낸다).
     # 도구 이름·인자는 모델이 만든 값이라 남기지 않는다.
     tool_calls = getattr(message, "tool_calls", None) or []
     if tool_calls or getattr(message, "function_call", None):
