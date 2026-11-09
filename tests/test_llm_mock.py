@@ -1,5 +1,6 @@
 """ROC-243: LLM_MODE=mock이면 OPENAI_API_KEY 없이 LLM·결정 모델을 부르지 않고 세 그래프가 끝까지 COMPLETED가 된다."""
 
+import httpx
 import litellm
 import pytest
 from fastapi.testclient import TestClient
@@ -34,12 +35,18 @@ INPUTS = [
 @pytest.fixture(autouse=True)
 def mock_mode(monkeypatch) -> None:
     monkeypatch.setattr(settings, "LLM_MOCK", True)
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
 
     async def forbidden(**kwargs):
         raise AssertionError("mock 모드에서 LLM을 불렀다")
 
     monkeypatch.setattr(litellm, "acompletion", forbidden)
+
+    # 결정 모델(httpx) 경로도 막는다. 분류 mock 분기가 빠지면 호출 시도로 실패한다.
+    def forbidden_decisions(*args, **kwargs):
+        raise AssertionError("mock 모드에서 결정 모델을 불렀다")
+
+    monkeypatch.setattr(httpx.Client, "send", forbidden_decisions)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-not-used")
 
 
 def job_of(job_id: str) -> dict:
@@ -122,3 +129,11 @@ def test_mock_intro_draft_completes() -> None:
     assert job["status"] == "COMPLETED"
     assert job["result"]["description"]
     assert job["result"]["productCheck"]["result"] == "pass"
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected"),
+    [(None, False), ("", False), ("real", False), ("MOCK", True), (" mock ", True)],
+)
+def test_llm_mode_parsing(mode, expected) -> None:
+    assert settings.is_llm_mock(mode) is expected

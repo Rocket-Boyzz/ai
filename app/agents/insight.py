@@ -102,6 +102,7 @@ def build_user_prompt(
     return prompt
 
 
+# backend 집계 지표 이름이 바뀌면 같이 고친다(qa TC-FLOW-001이 이 지표를 찾는다).
 # mock이 근거로 쓰는 지표. 입력에 있으면 이 순서로 넣고, 하나도 없으면 첫 지표를 쓴다.
 MOCK_EVIDENCE_METRICS = ("가상 구매 전환율(%)", "고유 조회자 수")
 MOCK_CONCLUSIONS = {
