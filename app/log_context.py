@@ -20,7 +20,7 @@ def _record_factory(*args, **kwargs) -> logging.LogRecord:
     # app 로그에만 붙인다. 이미 jobId를 적은 로그(jobs.py의 작업 접수·종료 등)는 그대로 둔다.
     if (
         context is None
-        or not record.name.startswith("app")
+        or not (record.name == "app" or record.name.startswith("app."))
         or "jobId=" in str(record.msg)
         or not isinstance(record.args, tuple)
     ):

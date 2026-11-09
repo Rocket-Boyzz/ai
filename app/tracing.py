@@ -23,6 +23,7 @@ def run_config(job: dict, trace_id: uuid.UUID) -> RunnableConfig:
     """
     metadata = {"jobId": job["jobId"], "jobType": job["type"]}
     # 백엔드가 넘긴 요청 ID(ROC-83). 백엔드 로그의 requestId로 이 실행을 찾는다.
-    if job.get("requestId"):
-        metadata["requestId"] = job["requestId"]
+    for key in ("requestId", "resumeRequestId"):
+        if job.get(key):
+            metadata[key] = job[key]
     return {"run_id": trace_id, "metadata": metadata}

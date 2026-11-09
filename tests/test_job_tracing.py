@@ -186,7 +186,7 @@ def test_llm_call_becomes_langsmith_llm_run_with_usage_cost_and_text(fake_llm) -
     assert run.run_type == "llm"
     assert run.inputs["messages"][1] == {"role": "user", "content": "사용자 프롬프트"}
     assert run.inputs["response_format"] == "intro_draft"
-    assert "description" in run.outputs["content"]
+    assert "description" in run.outputs["choices"][0]["message"]["content"]
     metadata = run.extra["metadata"]
     assert (
         metadata["ls_provider"] == "openai"
@@ -211,3 +211,44 @@ def test_unknown_price_keeps_tokens_without_cost(fake_llm, monkeypatch) -> None:
         "output_tokens": 30,
         "total_tokens": 150,
     }
+
+
+# ---------- 리뷰 반영 ----------
+
+
+@pytest.mark.parametrize("bad", ["a" * 65, "req id with space", "req;drop"])
+def test_bad_request_id_header_is_replaced(fake_llm, bad) -> None:
+    job_id = client.post(
+        "/ai/v1/intro-drafts", json=INTRO_REQUEST, headers={"X-Request-Id": bad}
+    ).json()["jobId"]
+
+    assert jobs[job_id]["requestId"] != bad
+    assert jobs[job_id]["requestId"].startswith("req_")
+
+
+def test_resume_request_id_goes_to_trace_metadata_but_not_response() -> None:
+    job = {
+        "jobId": "j",
+        "type": "idea_analysis",
+        "requestId": "req_a",
+        "resumeRequestId": "req_b",
+    }
+    jobs["j-resume"] = {
+        **job,
+        "jobId": "j-resume",
+        "status": "COMPLETED",
+        "traceId": "t",
+    }
+
+    metadata = run_config(job, uuid.uuid4())["metadata"]
+    body = client.get("/ai/v1/jobs/j-resume").json()
+
+    assert metadata["requestId"] == "req_a" and metadata["resumeRequestId"] == "req_b"
+    assert "requestId" not in body and "resumeRequestId" not in body
+
+
+def test_other_libraries_named_like_app_are_not_tagged(caplog) -> None:
+    with caplog.at_level(logging.INFO), job_logging("j-1", "t-1"):
+        logging.getLogger("appdirs").info("다른 라이브러리")
+
+    assert caplog.records[-1].getMessage() == "다른 라이브러리"

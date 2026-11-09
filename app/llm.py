@@ -58,7 +58,10 @@ async def complete_json(
         {"role": "user", "content": user_prompt},
     ]
     response_format = response_format or JSON_OBJECT_FORMAT
-    provider, _, model_name = model.rpartition("/")
+    # 'openai/gpt-6-luna' → 공급자 openai, 모델 gpt-6-luna. 공급자가 없으면 LiteLLM 기본(openai)이다.
+    provider, _, model_name = (
+        model.partition("/") if "/" in model else ("openai", "", model)
+    )
     started = time.perf_counter()
     # LangSmith에 LLM 실행으로 남긴다(ROC-188). 노드 실행 아래에 붙고, 추적이 꺼져 있으면 보내지 않는다.
     # 프롬프트·응답 원문도 남긴다(2026-11-09 사용자 결정. 소비자 개인정보는 ROC-96으로 프롬프트에 들어가지 않는다).
@@ -68,7 +71,7 @@ async def complete_json(
         run_type="llm",
         inputs={"messages": messages, "response_format": format_name(response_format)},
         metadata={
-            "ls_provider": provider or "openai",
+            "ls_provider": provider,
             "ls_model_name": model_name,
             **({"reasoning_effort": reasoning_effort} if reasoning_effort else {}),
         },
@@ -94,7 +97,10 @@ async def complete_json(
         content = response.choices[0].message.content
         usage = usage_of(response)
         run.set(usage_metadata=usage)
-        run.add_outputs({"content": content})
+        # 채팅 응답 모양으로 남겨 LangSmith 화면에서 응답 메시지로 보이게 한다.
+        run.add_outputs(
+            {"choices": [{"message": {"role": "assistant", "content": content}}]}
+        )
         logger.info(
             "LLM 호출 model=%s inputTokens=%s outputTokens=%s costUsd=%s elapsedMs=%.0f",
             model,

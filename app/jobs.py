@@ -107,7 +107,10 @@ def resume_job(
     job["status"] = "RUNNING"
     job["traceId"] = str(trace_id)
     job.pop("expiresAt", None)
-    # 이어 가기 요청의 requestId는 따로 남긴다. 작업의 requestId(접수 때 값)는 바꾸지 않는다.
+    # 이어 가기 요청의 requestId는 따로 둔다(작업의 requestId는 접수 때 값). 이어 간 실행의 LangSmith 메타데이터에도
+    # 들어가 naver-results 요청의 requestId로도 실행을 찾는다.
+    if request_id:
+        job["resumeRequestId"] = request_id
     logger.info("작업 이어 가기 %s resumeRequestId=%s", job_ids(job), request_id or "-")
     background_tasks.add_task(run_job, job, graph, Command(resume=value), trace_id)
     return {"jobId": job["jobId"], "type": job["type"], "status": "RUNNING"}

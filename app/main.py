@@ -1,6 +1,7 @@
 import hmac
 import json
 import logging
+import re
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -30,6 +31,8 @@ logger = logging.getLogger(__name__)
 install_job_logging()
 
 SERVICE_PATH_PREFIX = "/ai/v1/"
+# 받아 쓰는 X-Request-Id 형식(ROC-83). 백엔드는 req_ + 영문·숫자를 보낸다.
+REQUEST_ID_PATTERN = re.compile(r"[A-Za-z0-9._:-]{1,64}")
 UNAUTHORIZED = ("UNAUTHORIZED", "서비스 인증에 실패했습니다.")
 
 
@@ -65,8 +68,14 @@ HTTP_ERRORS = {
 
 
 def request_id_of(request: Request) -> str:
-    """백엔드가 넘긴 X-Request-Id를 쓰고, 없으면 만든다(ADR-019). 오류 응답과 작업 기록이 같은 규칙을 쓴다(ROC-83)."""
-    return request.headers.get("X-Request-Id") or f"req_{uuid.uuid4().hex[:12]}"
+    """백엔드가 넘긴 X-Request-Id를 쓰고, 없으면 만든다(ADR-019). 오류 응답과 작업 기록이 같은 규칙을 쓴다(ROC-83).
+
+    로그·LangSmith 메타데이터·작업 기록에 들어가므로 영문·숫자·`._:-` 1~64자만 받고, 아니면 새로 만든다.
+    """
+    request_id = request.headers.get("X-Request-Id", "")
+    if REQUEST_ID_PATTERN.fullmatch(request_id):
+        return request_id
+    return f"req_{uuid.uuid4().hex[:12]}"
 
 
 def error_response(
@@ -343,11 +352,14 @@ async def submit_naver_results(
     )
 
 
+INTERNAL_JOB_FIELDS = frozenset({"requestId", "resumeRequestId"})
+
+
 @app.get("/ai/v1/jobs/{job_id}", response_model=None)
 async def get_job(job_id: str, request: Request) -> dict | JSONResponse:
     job = jobs.get(job_id)
     if job is None:
         return error_response(request, 404, *JOB_NOT_FOUND)
     expire_if_due(job)
-    # requestId는 내부 추적용이라 작업 조회 응답(명세 §7)에 넣지 않는다(ROC-83).
-    return {key: value for key, value in job.items() if key != "requestId"}
+    # requestId·resumeRequestId는 내부 추적용이라 작업 조회 응답(명세 §7)에 넣지 않는다(ROC-83).
+    return {key: value for key, value in job.items() if key not in INTERNAL_JOB_FIELDS}
