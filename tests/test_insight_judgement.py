@@ -220,6 +220,17 @@ FALLING_SENTENCES = [
     ("risk", "전환율이 떨어지고 있습니다.", "떨어지"),
     # 앞 구는 다른 지표여도 하락 말이 붙은 구에 전환·반응이 있으면 본다.
     ("summary", "조회 수는 그대로이고 전환율은 떨어졌습니다.", "떨어졌"),
+    # 재검토 지적(미탐): '…였고·…이며'로 끊긴 구에 % 수치가 있거나, 바로 앞 구에 주어가 있으면 본다.
+    ("summary", "첫 주 전환율은 22%였고 마지막 주는 13.8%로 떨어졌습니다.", "떨어졌"),
+    ("summary", "첫 주 전환율은 22%이며 마지막 주는 13.8%로 낮아졌습니다.", "낮아졌"),
+    ("summary", "전환율은 첫 주 22%이고 마지막 주 13.8%로 하락했습니다.", "하락"),
+    ("summary", "반응은 첫 주에 가장 높았으며 이후 감소했습니다.", "감소"),
+    ("summary", "전환율은 광고 없이도 마지막 주에 떨어졌습니다.", "떨어졌"),
+    (
+        "summary",
+        "첫 주 전환율은 22%, 마지막 주는 13.8%로 낮아졌으며 두 구간이 겹쳐 변화를 판정하지 않았습니다.",
+        "낮아졌",
+    ),
 ]
 # 판정을 부정하거나, 확인할 일로 묻거나, 전환·반응이 아닌 지표를 말한 문장은 넘긴다.
 NOT_FALLING_SENTENCES = [
@@ -286,6 +297,24 @@ def test_falling_words_fail_when_trend_is_not_falling(code, field, text, word) -
 @pytest.mark.parametrize(("field", "text"), NOT_FALLING_SENTENCES)
 def test_not_falling_sentences_pass_when_trend_is_flat(field, text) -> None:
     assert reasons_for(field, text, with_trend("flat")) == []
+
+
+# 뒤쪽 구를 소수점(13.8%)의 마침표에서 끊지 않는다. 수치가 있는 flat-overlap 입력(추이 flat)으로 본다.
+@pytest.mark.parametrize(
+    ("field", "text"),
+    [
+        (
+            "conclusion",
+            "전환율이 떨어졌다고 보기에는 13.8%와 22%의 구간이 겹쳐 이릅니다.",
+        ),
+        (
+            "summary",
+            "전환율이 낮아진 것처럼 보이는 13.8%도 구간이 겹쳐 하락으로 판정하지 않았습니다.",
+        ),
+    ],
+)
+def test_negation_after_decimal_is_in_same_clause(field, text) -> None:
+    assert reasons_for(field, text, flat_overlap_input()) == []
 
 
 @pytest.mark.parametrize("code", ["falling", "rising"])

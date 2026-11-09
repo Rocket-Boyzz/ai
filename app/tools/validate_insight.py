@@ -129,10 +129,15 @@ FALLING_WORDS = re.compile(
 # 하락 말이 붙은 구에서 전환·반응·추이를 말할 때만 본다. '조회 수·가상 구매 수가 줄었다'처럼 추이 판정(전환율 구간 비교)
 # 밖의 지표는 넘기고, '조회 수는 줄었고 전환율은 …'처럼 다른 구의 전환율도 하락 말의 주어로 보지 않는다.
 FALLING_SUBJECT = re.compile(r"전환|추이|반응|수요|흐름|추세")
-# 하락 말 앞쪽 구의 시작: 대조·연결어미 뒤(줄었지만 …, 그대로이고 …, 보며 …)나 문장 부호 뒤.
-# ponytail: '고 '·'며 '를 모두 끊어 '전환율과 비교하고 마지막 주에 떨어졌습니다'처럼 주어가 앞 구에만 있는 문장은 놓친다.
-# 소수점(12.5%)의 마침표에서는 끊지 않는다.
-FALLING_CLAUSE_START = re.compile(r"지만|는데|으나|[고며]\s|\.(?!\d)|[!?;\n]")
+# 하락 말 앞쪽 구의 시작: 대조 뒤(줄었지만 …)나 문장 부호 뒤. 소수점(12.5%)의 마침표에서는 끊지 않는다.
+FALLING_CLAUSE_START = re.compile(r"지만|는데|으나|\.(?!\d)|[!?;\n]")
+# 그 안을 다시 연결어미(그대로이고 …, 22%였고 …, 높았으며 …)로 나눈다. 명사 끝 '고 '(광고 없이)도 끊기지만
+# 끊긴 구에 주어가 없으면 바로 앞 구의 주어를 이어 받으므로(falling_subject) 놓치지 않는다.
+FALLING_LINK = re.compile(r"[고며]\s")
+# 추이 판정 밖의 다른 지표 주어(조회 수·가상 구매 수·구매자). 이 말이 있으면 앞 구의 주어를 이어 받지 않는다.
+OTHER_METRIC = re.compile(r"조회|구매\s*(?:수|건|자)")
+# % 수치는 전환율로 본다(조회·구매 수는 회·건·명). 다른 지표나 가격·부담과 함께 나오면 보지 않는다(가격 차이 7.3%).
+PERCENT_NOT_RATE = re.compile(r"조회|구매\s*(?:수|건|자)|가격|부담")
 # 하락 말 바로 앞이 가격·부담(조사 포함)이면 전환·반응이 아니라 가격 이야기다(가격 하락 시, 가격이 내려갈 때, 부담 감소로).
 FALLING_NOT_REACTION = re.compile(r"(?:가격|부담)[이가을를의은는]?\s*$")
 # 하락 말 바로 뒤가 가능성이면 하락 판정 단정이 아니다(줄어들 수 있습니다, 감소할 수도, 낮아질 가능성, 떨어질 여지, 하락 우려).
@@ -148,7 +153,7 @@ FALLING_NEGATION = re.compile(
 # 현재형(낮아지고 있는지, 하락하고)과 '하락했다고'의 '다고'는 끊지 않는다.
 # 하락 말의 마지막 글자부터 맞춰 본다(줄었|고, 떨어졌|고). falling()이 그 글자를 넣어 자른다.
 FALLING_CONTRAST = re.compile(
-    r"지만|는데|으나|(?:했|졌|었|였|됐|갔|왔)(?:고|으며)|[.!?;\n]"
+    r"지만|는데|으나|(?:했|졌|었|였|됐|갔|왔)(?:고|으며)|\.(?!\d)|[!?;\n]"
 )
 
 
@@ -496,12 +501,28 @@ def falling(sentence: str) -> str | None:
             continue
         # 마지막 글자를 넣어 자르고 뺀다: '줄었고'의 '었고'에서 끊기게
         after = FALLING_CONTRAST.split(sentence[found.end() - 1 :], maxsplit=1)[0][1:]
-        before = FALLING_CLAUSE_START.split(before)[-1]
-        if not FALLING_SUBJECT.search(before + found.group() + after):
+        if not falling_subject(before, found.group() + after):
             continue
         if not FALLING_NEGATION.search(after):
             return f"'{found.group()}'"
     return None
+
+
+def falling_subject(before: str, rest: str) -> bool:
+    """하락 말(rest는 하락 말부터 구 끝까지)의 주어가 전환·반응인지. before는 하락 말 앞의 문장이다.
+
+    하락 말이 붙은 구에 주어 낱말이나 % 수치가 있으면 본다. 없으면 연결어미로 끊긴 바로 앞 구의 주어를 이어 받는다
+    ('반응은 … 높았으며 이후 감소했습니다'). 어느 쪽에든 조회 수·구매 수가 있으면 이어 받지 않는다('조회 수는 줄었고 …').
+    """
+    parts = FALLING_LINK.split(FALLING_CLAUSE_START.split(before)[-1])
+    clause = parts[-1] + rest
+    if FALLING_SUBJECT.search(clause) or (
+        "%" in clause and not PERCENT_NOT_RATE.search(clause)
+    ):
+        return True
+    if len(parts) < 2 or OTHER_METRIC.search(clause) or OTHER_METRIC.search(parts[-2]):
+        return False
+    return bool(FALLING_SUBJECT.search(parts[-2]))
 
 
 def price_change(sentence: str) -> str | None:
