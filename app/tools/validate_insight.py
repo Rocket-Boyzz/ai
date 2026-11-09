@@ -39,15 +39,25 @@ SMALL_SAMPLE_ALLOWED = ("limit", "next")
 # 보이지 않는 제로폭 문자: U+200B~U+200D, U+2060, U+FEFF
 ZERO_WIDTH = re.compile("[\u200b-\u200d\u2060\ufeff]")
 ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
-# 연령대 표기(20대, 20~30대, 50대 이상)는 수치로 보지 않는다.
-AGE_GROUP = re.compile(r"\d+(?:\s*~\s*\d+)?대")
+# 연령대 표기(20대, 20~30대, 50대 이상)와 순위 표기(1위, 1·2위)는 수치로 보지 않는다.
+# 순위는 지표 이름 '핵심 타깃 1·2위 전환율 차이(%p)'를 글에 쓸 때 나온다(ROC-239).
+AGE_GROUP = re.compile(r"\d+(?:\s*~\s*\d+)?대|\d+(?:·\d+)*위")
 # next 문장 맨 앞의 목록 번호(1. 2))
 LIST_NUMBER = re.compile(r"^\s*\d+[.)]\s*")
 # 쉼표 묶음(1,000)과 소수(14.6)를 숫자 하나로 본다. 앞의 부호는 값에 넣지 않는다.
 # 원·배는 ROC-94 명세 4절로 추가했다(ai ADR 2026-11-02 결정 2-5 표에는 없었다): 1,863원, 1.51배.
-NUMBER = re.compile(r"(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?: ?(%|명|건|회|원|배))?")
+# %p(퍼센트포인트)는 ROC-239로 추가했다: 핵심 타깃 1·2위 전환율 차이(%p), target basis의 기준 1%p. %와 다른 단위라 서로 맞추지 않는다.
+NUMBER = re.compile(r"(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?: ?(%p|%|명|건|회|원|배))?")
 # 숫자 바로 뒤 단위. 회는 건과 같은 단위로 본다.
-UNITS = {"%": "%", "명": "명", "건": "건", "회": "건", "원": "원", "배": "배"}
+UNITS = {
+    "%p": "%p",
+    "%": "%",
+    "명": "명",
+    "건": "건",
+    "회": "건",
+    "원": "원",
+    "배": "배",
+}
 
 
 # 숫자 앞에 붙으면 부호로 보는 글자: -, +, 마이너스 기호(U+2212), 전각 -·+. en dash(–)는 범위 표기라 부호가 아니다.
@@ -60,6 +70,7 @@ CLAUSE_END = ".!?,;" + chr(10)
 LOW_WORDS = re.compile(r"낮|저렴|(?<!비)[싸싼]|밑돌")
 HIGH_WORDS = re.compile(r"높|비[싸싼쌉쌌쌀]|웃돌")
 # 값의 부호가 방향을 뜻하는 지표는 이름에 '차이'가 들어간 지표다(카테고리 중앙값 대비 가격 차이(%)).
+# %p 지표(핵심 타깃 1·2위 전환율 차이)는 1위 − 2위라 늘 0 이상이고 부호가 방향을 뜻하지 않아 뺀다(is_direction_metric).
 DIRECTION_METRIC_WORD = "차이"
 # 지표 이름 속 % 수치(95% 구간·25% 값·75% 값)는 이 말이 바로 뒤에 올 때만 인용으로 본다(ROC-207).
 NAME_PERCENT_FOLLOW = re.compile(r"\s*(?:값|구간)")
@@ -160,7 +171,7 @@ FALLING_CONTRAST = re.compile(
 @dataclass(frozen=True)
 class Number:
     value: Decimal
-    unit: str | None  # %, 명, 건, 원, 배. 단위가 없으면 None
+    unit: str | None  # %p, %, 명, 건, 원, 배. 단위가 없으면 None
     text: str  # 문장에 쓰인 그대로(실패 사유에 씀)
     start: int = 0  # prepare()한 문장 안의 위치
     end: int = 0
@@ -266,10 +277,15 @@ def direction_metrics(metrics: dict) -> dict[tuple[Decimal, str | None], dict]:
     """방향 지표(이름에 '차이'가 있고 값이 0이 아닌 것)를 (|값|, 단위) → {지표 이름: 값}으로 모은다."""
     found: dict[tuple[Decimal, str | None], dict] = {}
     for name, value in metrics.items():
-        if DIRECTION_METRIC_WORD in name and to_decimal(value) != 0:
+        if is_direction_metric(name) and to_decimal(value) != 0:
             key = (abs(to_decimal(value)), metric_unit(name))
             found.setdefault(key, {})[name] = value
     return found
+
+
+def is_direction_metric(name: str) -> bool:
+    """값의 부호가 낮다·높다 방향을 뜻하는 지표인지. 이름에 '차이'가 있고 %p 지표가 아니면 그렇다."""
+    return DIRECTION_METRIC_WORD in name and metric_unit(name) != "%p"
 
 
 def check_direction(
@@ -559,7 +575,7 @@ def sentences(insight: Insight) -> list[tuple[str, str]]:
 
 
 def prepare(text: str) -> str:
-    """NFC로 정규화하고 ISO 날짜·연령대 표기를 같은 길이의 공백으로 가린다(수치 위치가 바뀌지 않게)."""
+    """NFC로 정규화하고 ISO 날짜·연령대·순위 표기를 같은 길이의 공백으로 가린다(수치 위치가 바뀌지 않게)."""
     text = unicodedata.normalize("NFC", text)
 
     def mask(match: re.Match) -> str:
@@ -569,7 +585,7 @@ def prepare(text: str) -> str:
 
 
 def extract_numbers(text: str) -> list[Number]:
-    """문장에서 수치를 뽑는다. ISO 날짜와 연령대 표기는 뺀다. 한글 수사(두 배)는 수치로 보지 않는다.
+    """문장에서 수치를 뽑는다. ISO 날짜와 연령대·순위 표기는 뺀다. 한글 수사(두 배)는 수치로 보지 않는다.
 
     숫자 바로 앞(공백 0~1칸)의 부호는 sign에 담는다. 부호 앞이 숫자·단위면 범위 표기라 부호가 아니다(5-10%).
     값은 부호와 상관없이 절댓값이다. 허용 값을 뽑을 때는 sign을 보지 않는다.
@@ -619,7 +635,7 @@ def allowed_numbers(
 
     metrics = agent_input.get(METRICS_KEY, {})
     for name, value in metrics.items():
-        if skip_direction and DIRECTION_METRIC_WORD in name:
+        if skip_direction and is_direction_metric(name):
             continue
         add(abs(to_decimal(value)), metric_unit(name))
     echoes = set(direction_metrics(metrics)) if skip_direction else set()
@@ -633,11 +649,11 @@ def allowed_numbers(
 
 
 def metric_unit(name: str) -> str | None:
-    """지표 이름으로 단위를 정한다(명세 4절). 이름 끝의 (%)·(원)·(배)가 단위이고, 사람 수는 …자 수, 건수는 조회 수·가상 구매 수다.
+    """지표 이름으로 단위를 정한다(명세 4절). 이름 끝의 (%p)·(%)·(원)·(배)가 단위이고, 사람 수는 …자 수, 건수는 조회 수·가상 구매 수다.
 
     이름 끝에 단위 괄호가 없으면 아래 이름 끝으로 정하고, 어느 쪽도 아니면 단위 없음이다.
     """
-    for mark in ("%", "원", "배"):
+    for mark in ("%p", "%", "원", "배"):
         if name.endswith(f"({mark})"):
             return mark
     if name.endswith(("고유 조회자 수", "고유 가상 구매자 수", "고유 노출자 수")):

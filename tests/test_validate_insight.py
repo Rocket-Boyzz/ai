@@ -11,7 +11,11 @@ from app.tools.validate_insight import (
     metric_unit,
     validate_insight,
 )
-from tests.insight_inputs import sample_input
+from tests.insight_inputs import (
+    key_target_close_input,
+    key_target_distinct_input,
+    sample_input,
+)
 
 
 def numbers(text: str) -> list[tuple[str, str | None]]:
@@ -25,7 +29,7 @@ def numbers(text: str) -> list[tuple[str, str | None]]:
         ("조회 수 1,000건", [("1000", "건")]),
         ("조회자 30 명", [("30", "명")]),  # 단위 앞 공백 한 칸까지
         ("구매 3회", [("3", "건")]),  # 회는 건과 같은 단위
-        ("평균보다 5%p 높습니다", [("5", "%")]),
+        ("평균보다 5%p 높습니다", [("5", "%p")]),  # %p는 %와 다른 단위
         ("+5%와 -3명", [("5", "%"), ("3", "명")]),  # 부호는 떼고 값만
         ("9~23%", [("9", None), ("23", "%")]),  # 범위는 숫자마다 따로
         ("15/100", [("15", None), ("100", None)]),
@@ -47,6 +51,8 @@ def test_extract_numbers(text, expected) -> None:
         "20대 여성",
         "20~30대",
         "50대 이상",
+        "1·2위 차이",  # 순위 표기(ROC-239). 지표 이름 '핵심 타깃 1·2위 전환율 차이(%p)'를 글에 쓸 수 있다
+        "1위와 2위",
     ],
 )
 def test_dates_and_age_groups_are_not_numbers(text) -> None:
@@ -76,6 +82,8 @@ def test_text_is_nfc_normalized() -> None:
         ("노출 대비 조회율(%)", "%"),
         ("가상 구매 전환율 95% 구간 상한(%)", "%"),
         ("카테고리 중앙값 대비 가격 차이(%)", "%"),
+        ("핵심 타깃 1·2위 전환율 차이(%p)", "%p"),
+        ("연령대·성별 20대·여 전체 대비 배수(배)", "배"),
     ],
 )
 def test_metric_unit(name, unit) -> None:
@@ -263,6 +271,8 @@ def test_every_spec_metric_name_gets_a_unit() -> None:
         "카테고리 중앙값 대비 가격 차이(%)",
         "같은 카테고리 기존 상품 평균 가상 구매 전환율(%)",
         "기존 상품 대비 상대 반응(배)",
+        "연령대 20대 전체 대비 배수(배)",
+        "핵심 타깃 1·2위 전환율 차이(%p)",
     ]
     assert [n for n in names if metric_unit(n) is None] == []
 
@@ -410,3 +420,51 @@ def test_negative_evidence_value_keeps_sign() -> None:
     inp = {"metrics": DIFF_MINUS_5}
     assert validate_insight(reply(-5), inp).checks["numbers"] == "pass"
     assert validate_insight(reply(5), inp).checks["numbers"] == "fail"
+
+
+def target_numbers(text: str, agent_input: dict) -> list[str]:
+    """target 한 문장만 바꿔 numbers 사유를 돌려준다. 다른 항목에는 수치가 없다."""
+    reply = {
+        "conclusion": "결론",
+        "summary": "요약",
+        "evidence": [{"metric": "고유 조회자 수", "value": 300}],
+        "target": text,
+        "improve": "개선",
+        "limit": "한계",
+        "risk": "위험",
+        "next": ["다음"],
+    }
+    result = validate_insight(json.dumps(reply, ensure_ascii=False), agent_input)
+    return [r for r in result.reasons if r.startswith("numbers:")]
+
+
+# ROC-239: 핵심 타깃 1·2위 전환율 차이(%p)와 basis의 기준 1%p는 %p로만 인용한다. %와 %p는 서로 다른 단위다.
+@pytest.mark.parametrize(
+    ("make_input", "text"),
+    [
+        (key_target_close_input, "1·2위 전환율 차이는 0.3%p로 기준 1%p 미만입니다."),
+        (key_target_close_input, "20대 여성은 전체의 1.89배입니다."),
+        (key_target_distinct_input, "1·2위 전환율 차이는 2%p입니다."),
+        (key_target_distinct_input, "차이가 기준 1%p 이상입니다."),
+        (key_target_distinct_input, "20대 여성은 20대 전체보다 2%p 높습니다."),
+    ],
+)
+def test_percent_point_citation_passes(make_input, text) -> None:
+    assert target_numbers(text, make_input()) == []
+
+
+@pytest.mark.parametrize(
+    ("make_input", "text", "cited"),
+    [
+        (key_target_close_input, "1·2위 전환율 차이는 0.5%p입니다.", "0.5%p"),
+        (key_target_close_input, "1·2위 전환율 차이는 0.3%입니다.", "0.3%"),
+        (key_target_close_input, "차이가 기준 1% 미만입니다.", "1%"),
+        (key_target_distinct_input, "20대 여성 전환율은 2%입니다.", "2%"),
+        (key_target_distinct_input, "20대 여성과 20대 남성은 4%p 차이입니다.", "4%p"),
+        (key_target_distinct_input, "20대 여성 전환율은 36%p입니다.", "36%p"),
+    ],
+)
+def test_wrong_percent_point_citation_fails(make_input, text, cited) -> None:
+    assert target_numbers(text, make_input()) == [
+        f"numbers: target에 집계에 없는 수치 '{cited}'"
+    ]
