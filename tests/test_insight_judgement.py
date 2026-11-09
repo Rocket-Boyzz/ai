@@ -10,7 +10,12 @@ from pathlib import Path
 import pytest
 
 from app.tools.validate_insight import split_sentences, validate_insight
-from tests.insight_inputs import five_card_input, near_tie_input, sample_input
+from tests.insight_inputs import (
+    five_card_input,
+    flat_overlap_input,
+    near_tie_input,
+    sample_input,
+)
 
 REAL_INSIGHTS = json.loads(
     (
@@ -313,3 +318,45 @@ def test_candidates_sharing_one_age_fail_target() -> None:
     assert found == ["judgement: target에 핵심 타깃 후보가 아닌 고객군 '성별 남'"], (
         found
     )
+
+
+# 2026-11-09 바뀐 프롬프트로 받은 실제 gpt-6-luna 출력(대표 입력 A: near-tie, B: flat-overlap). (입력, 항목, 문장)
+# 변화 판정 없음인데 주별 수치를 판정과 함께 인용한 문장, 부정한 '하락', 후보 묶음, 보수적 해석을 고정한다.
+REAL_ROC218 = [
+    (
+        "A",
+        "conclusion",
+        "표본은 판정 가능하며, 가상 쇼핑몰에서 관찰한 전환율은 같은 카테고리 기존 상품과 비슷하다는 판정입니다. 기간 추이는 변화 판정 없음으로, 상승이나 하락을 판단하지 않았습니다.",
+    ),
+    (
+        "A",
+        "target",
+        "핵심 타깃 후보는 20대 전체입니다. 기간 추이는 변화 판정 없음이므로 이 후보의 반응이 앞으로도 이어지는지는 아직 확인되지 않았습니다.",
+    ),
+    (
+        "A",
+        "limit",
+        "고유 조회자 300명으로 표본은 판정 가능하지만, 가상 구매는 실제 구매보다 전환율이 높게 나올 수 있어 실제 구매 반응과는 구분해 해석해야 합니다.",
+    ),
+    (
+        "B",
+        "summary",
+        "가상 쇼핑몰에서 조회 345회와 가상 구매 58건이 관찰됐고, 가상 구매 전환율은 19.6%였습니다. 첫 주 전환율은 22%, 마지막 주는 13.8%이며 두 구간이 겹쳐 변화를 판정하지 않았습니다.",
+    ),
+    (
+        "B",
+        "limit",
+        "고유 조회자 240명으로 판정 가능한 표본입니다. 가상 구매는 돈을 내지 않는 방식이므로 실제 구매보다 전환율이 높게 나올 수 있습니다.",
+    ),
+    (
+        "B",
+        "risk",
+        "기간 추이는 변화 판정 없음으로, 지속적인 변화가 있는지는 확인되지 않았습니다. 가상 쇼핑몰에서 관찰한 반응만으로 실제 구매 행동을 확인할 수는 없습니다.",
+    ),
+]
+
+
+@pytest.mark.parametrize(("case", "field", "text"), REAL_ROC218)
+def test_real_roc218_outputs_pass(case, field, text) -> None:
+    inp = near_tie_input() if case == "A" else flat_overlap_input()
+    assert reasons_for(field, text, inp) == []
