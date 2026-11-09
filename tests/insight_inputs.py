@@ -19,6 +19,12 @@ FLAT_OVERLAP_INPUT_PATH = FIXTURES / "flat-overlap-input.json"
 # ROC-239 대표 입력. near-tie를 바탕으로 backend(ROC-212) 규칙대로 keyTargetGap·1·2위 차이(%p)·전체 대비 배수를 더했다. 숫자는 가짜다.
 KEY_TARGET_CLOSE_INPUT_PATH = FIXTURES / "key-target-close-input.json"
 KEY_TARGET_DISTINCT_INPUT_PATH = FIXTURES / "key-target-distinct-input.json"
+# ROC-236 대표 입력. key-target-distinct에 같은 카테고리 다른 테스트 상품 평균 두 지표(공통 ADR-060 결정 3)만 더했다.
+# 평균의 고유 조회자가 30명 이상(640명)·미만(24명)이다. 숫자는 가짜다.
+TEST_PRODUCT_AVERAGE_INPUT_PATH = FIXTURES / "test-product-average-input.json"
+TEST_PRODUCT_AVERAGE_SMALL_INPUT_PATH = (
+    FIXTURES / "test-product-average-small-input.json"
+)
 
 REQUEST = {
     "productId": "3f2b8c1e-7d4a-4c9e-9b1a-2e6f5d8c0a17",
@@ -60,6 +66,16 @@ def key_target_close_input() -> dict:
 def key_target_distinct_input() -> dict:
     """후보 3개(20대·여 36%, 연령대 20대 34%, 20대·남 32%), 1·2위 차이 2%p라 distinct. 호출마다 새 사본이다."""
     return json.loads(KEY_TARGET_DISTINCT_INPUT_PATH.read_text(encoding="utf-8"))
+
+
+def peer_average_input() -> dict:
+    """key-target-distinct + 다른 테스트 상품 평균 전환율 21.4%·고유 조회자 640명. 호출마다 새 사본이다."""
+    return json.loads(TEST_PRODUCT_AVERAGE_INPUT_PATH.read_text(encoding="utf-8"))
+
+
+def peer_average_small_input() -> dict:
+    """key-target-distinct + 다른 테스트 상품 평균 전환율 25%·고유 조회자 24명(30명 미만). 호출마다 새 사본이다."""
+    return json.loads(TEST_PRODUCT_AVERAGE_SMALL_INPUT_PATH.read_text(encoding="utf-8"))
 
 
 def sample_request() -> dict:
