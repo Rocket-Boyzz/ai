@@ -19,7 +19,7 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command
 from langsmith import tracing_context
 
-from app import settings
+from app import budget, settings
 from app.log_context import job_logging
 from app.metrics import track_job
 from app.tracing import run_config, tracing_enabled
@@ -135,6 +135,7 @@ async def run_job(
         with (
             tracing_context(enabled=tracing_enabled()),
             job_logging(job["jobId"], job["traceId"]),
+            budget.tracking(job),
         ):
             output = await graph.ainvoke(graph_input, config)
         waiting = (
@@ -147,18 +148,19 @@ async def run_job(
                 seconds=settings.IDEA_WAIT_TTL_SECONDS
             )
             job["expiresAt"] = expires.isoformat(timespec="seconds")
-            logger.info("작업 대기 %s", job_ids(job))
+            logger.info("작업 대기 %s %s", job_ids(job), budget.usage_text(job))
             return
         job["result"] = output
         job["status"] = "COMPLETED"
-        logger.info("작업 완료 %s", job_ids(job))
+        logger.info("작업 완료 %s %s", job_ids(job), budget.usage_text(job))
     except JobFailed as exc:
         # details 전체는 남기지 않는다. failedAttempts 사유에 LLM 응답 조각이 섞인다(ai-agent-rules).
         logger.warning(
-            "작업 실패 %s code=%s attempts=%s",
+            "작업 실패 %s code=%s attempts=%s %s",
             job_ids(job),
             exc.code,
             exc.details.get("attempts"),
+            budget.usage_text(job),
         )
         job["error"] = {
             "code": exc.code,
@@ -167,7 +169,7 @@ async def run_job(
         }
         job["status"] = "FAILED"
     except Exception:
-        logger.exception("작업 실패 %s", job_ids(job))
+        logger.exception("작업 실패 %s %s", job_ids(job), budget.usage_text(job))
         job["error"] = {
             "code": "INTERNAL_ERROR",
             "message": "서버 내부 오류가 발생했습니다.",

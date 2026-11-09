@@ -30,3 +30,9 @@ IDEA_WAIT_TTL_SECONDS = float(os.getenv("IDEA_WAIT_TTL_SECONDS") or 1800)
 # 백엔드가 AI 서버를 부를 때 `Authorization: Bearer {값}`으로 보내는 서비스 토큰(ROC-193).
 # 백엔드와 같은 값을 쓴다. 비우면 /ai/v1/ 검증을 하지 않는다. 로그·응답에 값을 남기지 않는다.
 AI_SERVICE_TOKEN = (os.getenv("AI_SERVICE_TOKEN") or "").strip()
+# 월 예산 상한(USD, ROC-77, 2026-11-09 사용자 결정 $20). 한국 시간 기준 이번 달 누적 LLM 비용이 이 값 이상이면
+# 새 생성 요청(1차 분석·트렌드 이어 가기·설명 초안·인사이트)을 503 AI_BUDGET_EXCEEDED로 거절한다. 0이면 거절하지 않는다.
+AI_MONTHLY_BUDGET_USD = float(os.getenv("AI_MONTHLY_BUDGET_USD") or 20)
+# 달별 누적 비용을 적는 파일(ROC-77, 2026-11-09 사용자 결정: 파일). 서버를 다시 켜도 이어 센다.
+# 컨테이너에서는 볼륨에 두어야 유지된다.
+AI_BUDGET_FILE = os.getenv("AI_BUDGET_FILE") or "var/ai_budget.json"

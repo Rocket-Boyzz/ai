@@ -10,7 +10,7 @@ import time
 import litellm
 from langsmith import trace
 
-from app import settings
+from app import budget, settings
 
 logger = logging.getLogger(__name__)
 
@@ -97,6 +97,7 @@ async def complete_json(
         content = response.choices[0].message.content
         usage = usage_of(response)
         run.set(usage_metadata=usage)
+        budget.record(usage)  # 작업 합계와 이번 달 누적에 더한다(ROC-77)
         # 채팅 응답 모양으로 남겨 LangSmith 화면에서 응답 메시지로 보이게 한다.
         run.add_outputs(
             {"choices": [{"message": {"role": "assistant", "content": content}}]}

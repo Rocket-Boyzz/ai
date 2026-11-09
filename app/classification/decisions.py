@@ -21,7 +21,7 @@ import httpx
 import litellm
 from langsmith import trace
 
-from app import settings
+from app import budget, settings
 
 logger = logging.getLogger(__name__)
 
@@ -172,7 +172,7 @@ def ask_choice(
             }
         ],
     }
-    # LangSmith LLM 실행으로 남긴다(ROC-188: 모델·토큰·비용·입력·답).
+    # LangSmith LLM 실행으로 남기고(ROC-77·ROC-188: 모델·토큰·비용·입력·답), 비용을 작업 합계·월 누적에 더한다.
     # 추적이 꺼져 있으면 보내지 않는다. 로그에는 원문 없이 모델·토큰·비용만 남긴다.
     with trace(
         name=f"Decision {request['model']}",
@@ -185,6 +185,7 @@ def ask_choice(
         run.set(usage_metadata=usage)
         answers = response.get("answers") if isinstance(response, dict) else None
         run.add_outputs({"answers": answers})
+        budget.record(usage)
         logger.info(
             "결정 호출 model=%s inputTokens=%s outputTokens=%s costUsd=%s",
             request["model"],
@@ -196,9 +197,9 @@ def ask_choice(
 
 
 def decision_usage(model: str, response: dict) -> dict:
-    """Decisions 응답의 usage로 LangSmith usage_metadata 모양을 만든다. 비용은 LiteLLM 가격표(USD)로 계산한다(ROC-188).
+    """Decisions 응답의 usage로 LangSmith usage_metadata 모양을 만든다. 비용은 LiteLLM 가격표(USD)로 계산한다.
 
-    usage가 없거나 가격표에 없는 모델이면 아는 값만 넣는다.
+    usage가 없거나 가격표에 없는 모델이면 아는 값만 넣는다(예산은 토큰만 세고 비용 0으로 본다).
     """
     raw = response.get("usage") if isinstance(response, dict) else None
     raw = raw if isinstance(raw, dict) else {}
