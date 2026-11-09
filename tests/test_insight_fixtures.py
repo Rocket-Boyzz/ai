@@ -6,6 +6,7 @@ expected.json(기대 결과)에 그대로 들어 있는지만 본다. LLM은 호
 
 import csv
 import json
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -192,3 +193,32 @@ def test_roc91_outcome_matches_collected_reactions(case: str) -> None:
     else:
         assert expected["outcome"] == "COMPLETED"
         assert expected["error"] is None
+
+
+# ROC-239 대표 입력이 backend(ROC-212 KeyTargetComparison·JudgementLabels) 규칙과 맞는지 본다.
+CLOSE_SENTENCE = " 상위 두 후보의 전환율 차이가 기준 1%p 미만이라 근소합니다."
+DISTINCT_SENTENCE = " 상위 두 후보의 전환율 차이가 기준 1%p 이상이라 차이가 있습니다."
+
+
+@pytest.mark.parametrize(
+    ("name", "code", "sentence"),
+    [
+        ("key-target-close-input.json", "close", CLOSE_SENTENCE),
+        ("key-target-distinct-input.json", "distinct", DISTINCT_SENTENCE),
+    ],
+)
+def test_key_target_fixture_follows_backend_rule(name, code, sentence) -> None:
+    data = json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+    metrics = data["metrics"]
+    rates = [
+        Decimal(str(metrics[f"{group} 가상 구매 전환율(%)"]))
+        for group in data["keyTargetGroups"]
+    ]
+    gap = rates[0] - rates[1]
+    target = next(card for card in data["judgements"] if card["key"] == "target")
+
+    assert rates == sorted(rates, reverse=True)  # 전환율 높은 순(1위가 맨 앞)
+    assert Decimal(str(metrics["핵심 타깃 1·2위 전환율 차이(%p)"])) == gap
+    assert data["keyTargetGap"] == {"code": "close" if gap < 1 else "distinct"}
+    assert data["keyTargetGap"]["code"] == code
+    assert target["basis"].endswith(sentence)
