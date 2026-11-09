@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from app.tools.validate_insight import split_sentences, validate_insight
-from tests.insight_inputs import five_card_input, sample_input
+from tests.insight_inputs import five_card_input, near_tie_input, sample_input
 
 REAL_INSIGHTS = json.loads(
     (
@@ -291,3 +291,25 @@ def test_falling_words_are_not_checked_when_trend_is_judged(
     # 상승일 때 하락 말은 판정과 반대지만 다른 카드처럼 반대 문장은 아직 검사하지 않는다(ADR 2026-11-06 결정 1-3).
     found = reasons_for(field, text, with_trend(code))
     assert [r for r in found if r.startswith("judgement")] == []
+
+
+# ROC-218: 후보가 여럿이면 함께 쓴다. 연령대를 하나씩 붙여 써야 target 검사(후보 밖 고객군)를 통과한다.
+# '20대 여성·남성'은 find_groups가 '남성'을 연령대 없는 '성별 남'으로 읽어 후보 밖으로 실패시킨다(프롬프트가 이 꼴을 막는다).
+@pytest.mark.parametrize(
+    "text",
+    [
+        "핵심 타깃 후보는 20대 여성과 20대 남성입니다.",
+        "핵심 타깃 후보는 20대 전체입니다.",
+    ],
+)
+def test_candidates_with_age_on_each_group_pass_target(text) -> None:
+    assert reasons_for("target", text, near_tie_input()) == []
+
+
+def test_candidates_sharing_one_age_fail_target() -> None:
+    found = reasons_for(
+        "target", "핵심 타깃 후보는 20대 여성·남성입니다.", near_tie_input()
+    )
+    assert found == ["judgement: target에 핵심 타깃 후보가 아닌 고객군 '성별 남'"], (
+        found
+    )
