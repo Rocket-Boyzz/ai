@@ -4,6 +4,10 @@ import os
 import uuid
 
 from langchain_core.runnables import RunnableConfig
+from langsmith import Client
+from langsmith.run_trees import configure
+
+from app.redaction import langsmith_anonymizer
 
 
 def tracing_enabled() -> bool:
@@ -27,3 +31,12 @@ def run_config(job: dict, trace_id: uuid.UUID) -> RunnableConfig:
         if job.get(key):
             metadata[key] = job[key]
     return {"run_id": trace_id, "metadata": metadata}
+
+
+def install_redacting_client() -> None:
+    """LangSmith로 보내는 모든 실행(그래프·노드·LLM·분류)의 입력·출력·메타데이터·오류에서
+    비밀값·이메일·휴대전화를 가리는 클라이언트를 전역으로 쓴다(ROC-84, app/redaction.py).
+
+    LangGraph 추적기와 langsmith trace 모두 전역 클라이언트를 쓴다. 추적이 꺼져 있으면 아무것도 보내지 않는다.
+    """
+    configure(client=Client(anonymizer=langsmith_anonymizer()))

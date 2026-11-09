@@ -56,6 +56,7 @@
 - 보는 곳: LangSmith 웹(smith.langchain.com)의 해당 프로젝트. 작업 조회 응답의 `traceId`가 실행 ID이고, 메타데이터 `jobId`·`jobType`·`requestId`(백엔드 `X-Request-Id`)로도 찾는다.
 - 그 안에 노드 실행과, 노드 아래 LLM 호출이 LLM 실행으로 남는다(모델·입출력 토큰·비용(USD)·프롬프트·응답 원문, `app/llm.py`). 카테고리 분류(Decisions API) 호출도 `Decision …` LLM 실행으로 남는다(`app/classification/decisions.py`).
 - 로그로 찾기: 작업 접수·시작·완료·실패 로그에 `jobId·traceId·requestId`가 있고, 작업 실행 중의 노드·LLM 호출 로그 끝에는 `jobId·traceId`가 붙는다(`app/log_context.py`). LLM 호출 로그에는 모델·토큰·비용·시간만 있고 원문은 없다.
+- 가리기: LangSmith로 보내는 값과 모든 로그에서 비밀값·이메일·휴대전화를 `[가림]`으로 바꾼다(`app/redaction.py`, 서버 시작 때 `install_redacting_client`). 실제 LLM 입력은 그대로다.
 - 테스트는 `tests/conftest.py`가 추적 환경변수를 비우므로 셸에 키가 있어도 전송하지 않는다.
 
 ## 메트릭 (Prometheus)
