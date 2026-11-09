@@ -40,6 +40,10 @@ UNAUTHORIZED = ("UNAUTHORIZED", "서비스 인증에 실패했습니다.")
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     if not settings.AI_SERVICE_TOKEN:
         logger.warning("AI_SERVICE_TOKEN이 비어 있어 서비스 토큰 검증을 하지 않습니다")
+    if settings.LLM_MOCK:
+        logger.warning(
+            "LLM_MODE=mock: LLM을 부르지 않고 고정 모양 응답을 씁니다(테스트 환경 전용)"
+        )
     yield
 
 
