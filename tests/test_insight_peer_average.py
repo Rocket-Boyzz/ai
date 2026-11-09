@@ -95,6 +95,32 @@ def test_peer_small_sample_note_is_not_whole_sample_shortage(limit) -> None:
     assert result.passed, result.reasons
 
 
+# 리뷰 지적(ROC-236): 다른 테스트 상품을 말해도 이 상품·전체 표본이 적다고 쓴 문장은 표본 판정과 어긋난다. 키가 없으면 넘기지 않는다.
+@pytest.mark.parametrize(
+    "make_input", [peer_average_small_input, key_target_distinct_input]
+)
+@pytest.mark.parametrize(
+    "limit",
+    [
+        "다른 테스트 상품과 달리 이 상품은 표본이 부족합니다.",
+        "다른 기업 상품과 비교하기에는 이 상품 표본이 적습니다.",
+    ],
+)
+def test_own_sample_shortage_beside_peer_words_fails(make_input, limit) -> None:
+    result = check(make_input(), limit=limit)
+    assert any("표본 판정(판정 가능)과 어긋남" in r for r in result.reasons), (
+        result.reasons
+    )
+
+
+def test_peer_sample_note_fails_without_peer_average() -> None:
+    result = check(
+        key_target_distinct_input(),
+        limit="다른 테스트 상품 평균은 표본이 적어 참고로만 봅니다.",
+    )
+    assert result.checks["judgement"] == "fail"
+
+
 def test_whole_sample_shortage_still_fails_when_judgeable() -> None:
     result = check(
         peer_average_small_input(), limit="표본이 적어 해석에 한계가 있습니다."

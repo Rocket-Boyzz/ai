@@ -108,11 +108,12 @@ PRELIMINARY_CLAIM = re.compile(r"(?:예비|잠정)(?!\s*(?:구매자|고객))")
 SAMPLE_SHORTAGE = re.compile(r"표본[^.,]{0,6}?(?:부족(?!하지)|적[어은다고습]|모자라)")
 # 다른 기업 테스트 상품(같은 카테고리 다른 테스트 상품 평균, 공통 ADR-060)을 가리키는 말. 지표 이름에서도 찾는다.
 PEER_WORDS = re.compile(r"다른\s*(?:기업|테스트\s*상품)")
-# 같은 문장에 있으면 표본 검사에서 넘기는 말: 부정, 하위 집단·주별 언급(고객군 이름도 넘긴다),
-# 다른 테스트 상품 평균의 표본이 적다는 말(ADR-060 결정 4가 요구한다. 이 상품 전체 표본 얘기가 아니다, ROC-236)
+# 같은 문장에 있으면 표본 검사에서 넘기는 말: 부정, 하위 집단·주별 언급(고객군 이름도 넘긴다)
 SAMPLE_SKIP_WORDS = re.compile(
-    rf"아니|않|군|집단|세부|세그먼트|그룹|일부|별|교차|하위|나누|나눠|{PEER_WORDS.pattern}"
+    r"아니|않|군|집단|세부|세그먼트|그룹|일부|별|교차|하위|나누|나눠"
 )
+# 표본 부족 말과 같은 구에 있으면 이 상품 표본 얘기다. 다른 테스트 상품 평균의 표본 얘기로 넘기지 않는다(ROC-236).
+OWN_SAMPLE_WORDS = re.compile(r"이\s*(?:테스트\s*)?상품|전체")
 # 이 코드인 category·price 카드는 판정하지 않은 것이라 카드 없음과 같게 본다(ROC-207). price no_signal은 가격 점검을 요구하지 않는다.
 CATEGORY_UNJUDGED = (None, "insufficient")
 PRICE_NO_CHECK = (None, "insufficient", "no_signal")
@@ -277,7 +278,8 @@ def check_numbers(insight: Insight, agent_input: dict) -> list[str]:
 def check_peer_evidence(insight: Insight, metrics: dict) -> list[str]:
     """다른 테스트 상품 평균 지표의 값을 그 평균을 말하는 문장에 인용했으면 그 지표가 evidence에도 있어야 한다(ROC-236 완료 기준).
 
-    ponytail: 같은 문장에 PEER_WORDS가 있고 값·단위가 같은 수치만 본다. 다른 문장에서 값만 따로 쓰면 놓친다.
+    ponytail: 항목(필드) 단위로 본다. PEER_WORDS가 있는 항목에 값·단위가 같은 수치가 있으면 인용으로 본다.
+    PEER_WORDS가 없는 다른 항목에서 값만 인용하면 놓친다.
     """
     peers = {name: v for name, v in metrics.items() if PEER_WORDS.search(name)}
     cited = {item.metric for item in insight.evidence}
@@ -435,10 +437,10 @@ def check_judgement(insight: Insight, agent_input: dict) -> list[str]:
         if agent_input.get("smallSample") is True
         else codes.get("sample")
     )
-    reasons += sample_reasons(insight, sample, groups)
     has_peer = any(
         PEER_WORDS.search(metric) for metric in agent_input.get(METRICS_KEY, {})
     )
+    reasons += sample_reasons(insight, sample, groups, has_peer)
     for name, sentence in sentences(insight):
         field_name = name.split("[")[0]
         parts = split_sentences(sentence)
@@ -487,9 +489,12 @@ def check_judgement(insight: Insight, agent_input: dict) -> list[str]:
 
 
 def sample_reasons(
-    insight: Insight, sample: str | None, groups: list[str]
+    insight: Insight, sample: str | None, groups: list[str], has_peer: bool = False
 ) -> list[str]:
-    """sample 코드와 conclusion·limit·risk가 맞는지 본다. sample 카드가 없으면 보지 않는다."""
+    """sample 코드와 conclusion·limit·risk가 맞는지 본다. sample 카드가 없으면 보지 않는다.
+
+    has_peer(다른 테스트 상품 평균 지표가 있음)면 그 평균의 표본이 적다는 문장(ADR-060 결정 4가 요구)은 넘긴다(peer_sample_note).
+    """
     mismatch = (
         f"judgement: {{}}이(가) 표본 판정({SAMPLE_LABELS.get(sample)})과 어긋남: {{}}"
     )
@@ -513,6 +518,7 @@ def sample_reasons(
                 shortage
                 and not SAMPLE_SKIP_WORDS.search(part)
                 and not find_groups(part, groups)
+                and not (has_peer and peer_sample_note(part, shortage))
             ):
                 reasons.append(
                     mismatch.format(
@@ -521,6 +527,18 @@ def sample_reasons(
                     )
                 )
     return reasons
+
+
+def peer_sample_note(sentence: str, shortage: re.Match) -> bool:
+    """다른 테스트 상품 평균의 표본이 적다는 문장인지. 문장에 PEER_WORDS가 있고, 표본 부족 말의 구에 이 상품·전체가 없으면 그렇다.
+
+    ponytail: 구는 CLAUSE_END(쉼표·마침표 등)로만 나눈다. '다른 테스트 상품과 달리, 표본이 부족합니다'처럼 쉼표로 떨어진 이 상품 얘기는 놓친다.
+    """
+    if not PEER_WORDS.search(sentence):
+        return False
+    before = clause(sentence[: shortage.start()], first=False)
+    after = clause(sentence[shortage.end() :], first=True)
+    return not OWN_SAMPLE_WORDS.search(before + shortage.group() + after)
 
 
 def card_codes(agent_input: dict) -> dict[str, str | None]:
