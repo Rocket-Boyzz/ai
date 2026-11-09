@@ -141,6 +141,7 @@ def test_no_unique_viewers_ends_with_no_data_without_llm(llm, viewers) -> None:
 
     assert job["status"] == "FAILED"
     assert job["error"]["code"] == "NO_DATA"
+    assert job["error"]["details"] == {}
     assert "result" not in job
     assert llm.calls == []
 
