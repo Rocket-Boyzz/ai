@@ -21,7 +21,9 @@ def run_config(job: dict, trace_id: uuid.UUID) -> RunnableConfig:
 
     메타데이터에는 작업 식별 값만 넣는다. 개인정보·API 키는 넣지 않는다(ADR-018).
     """
-    return {
-        "run_id": trace_id,
-        "metadata": {"jobId": job["jobId"], "jobType": job["type"]},
-    }
+    metadata = {"jobId": job["jobId"], "jobType": job["type"]}
+    # 백엔드가 넘긴 요청 ID(ROC-83). 백엔드 로그의 requestId로 이 실행을 찾는다.
+    for key in ("requestId", "resumeRequestId"):
+        if job.get(key):
+            metadata[key] = job[key]
+    return {"run_id": trace_id, "metadata": metadata}
