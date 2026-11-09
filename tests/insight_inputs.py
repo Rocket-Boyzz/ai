@@ -13,6 +13,9 @@ SAMPLE_INPUT_PATH = FIXTURES / "sample-input.json"
 # sample-input에 더하는 category(lower)·price(check_price) 카드와 카테고리·가격 지표 7개(ROC-207). 숫자는 가짜다.
 # 카드 문구·지표 이름은 backend develop(ROC-199)의 JudgementLabels·InsightMetricNames와 같다.
 FIVE_CARD_INPUT_PATH = FIXTURES / "five-card-input.json"
+# ROC-218 대표 입력(전체 input). 핵심 타깃 후보 근소 차이, 추이 변화 판정 없음인데 주별 전환율이 내려가 보임. 숫자는 가짜다.
+NEAR_TIE_INPUT_PATH = FIXTURES / "near-tie-input.json"
+FLAT_OVERLAP_INPUT_PATH = FIXTURES / "flat-overlap-input.json"
 
 REQUEST = {
     "productId": "3f2b8c1e-7d4a-4c9e-9b1a-2e6f5d8c0a17",
@@ -34,6 +37,16 @@ def five_card_input() -> dict:
     data["metrics"] |= extra["metrics"]
     data["judgements"] += extra["judgements"]
     return data
+
+
+def near_tie_input() -> dict:
+    """핵심 타깃 후보 3개(20대·여 34%, 연령대 20대 33%, 20대·남 32%), 추이 flat. 호출마다 새 사본이다."""
+    return json.loads(NEAR_TIE_INPUT_PATH.read_text(encoding="utf-8"))
+
+
+def flat_overlap_input() -> dict:
+    """주별 전환율 22→17.8→13.8%이지만 구간이 겹쳐 추이 flat, 후보 없음. 호출마다 새 사본이다."""
+    return json.loads(FLAT_OVERLAP_INPUT_PATH.read_text(encoding="utf-8"))
 
 
 def sample_request() -> dict:

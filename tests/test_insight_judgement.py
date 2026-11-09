@@ -10,7 +10,12 @@ from pathlib import Path
 import pytest
 
 from app.tools.validate_insight import split_sentences, validate_insight
-from tests.insight_inputs import five_card_input, sample_input
+from tests.insight_inputs import (
+    five_card_input,
+    flat_overlap_input,
+    near_tie_input,
+    sample_input,
+)
 
 REAL_INSIGHTS = json.loads(
     (
@@ -185,3 +190,202 @@ def test_reason_names_matched_word_in_korean() -> None:
         if r.startswith("judgement")
     ]
     assert "'가격을 10% 낮추'" in price
+
+
+# ROC-218: 추이가 하락으로 판정되지 않았으면(변화 판정 없음 등) 내려간 것으로 읽히는 말을 쓰지 않는다.
+# TC 시나리오 없음: ROC-218 — 추이 변화 판정 없음일 때 하락 표현이 있으면 judgement 실패
+FALLING_SENTENCES = [
+    ("summary", "마지막 주 전환율은 첫 주보다 떨어졌습니다.", "떨어졌"),
+    ("conclusion", "최근 전환율이 하락하고 있어 주의가 필요합니다.", "하락"),
+    ("risk", "주별 전환율이 감소 추세라 반응이 약해질 수 있습니다.", "감소"),
+    (
+        "risk",
+        "마지막 주 반응이 낮아졌지만 구간이 겹쳐 변화를 판정하지 않았습니다.",
+        "낮아졌",
+    ),
+    ("limit", "변화 판정 없음이지만 가상 구매 반응은 줄어드는 흐름입니다.", "줄어드"),
+    # -ㅂ니다 활용형
+    ("summary", "전환율이 떨어집니다.", "떨어집"),
+    ("summary", "전환율이 낮아집니다.", "낮아집"),
+    ("summary", "전환율이 줄어듭니다.", "줄어듭"),
+    ("summary", "전환율이 첫 주 12.5%에서 마지막 주 16%로 떨어집니다.", "떨어집"),
+    ("risk", "전환율이 마지막 주에 내려왔습니다.", "내려왔"),
+    ("risk", "전환율 추이가 하향하고 있습니다.", "하향"),
+    ("risk", "가상 구매 반응이 꺾였습니다.", "꺾"),
+    # 과거형 연결어미(했고·었으며) 뒤의 부정은 다른 서술어에 붙은 것이다.
+    ("summary", "전환율이 하락했고 원인은 확인되지 않았습니다.", "하락"),
+    ("summary", "반응이 줄었으며 다른 고객군과 차이가 없습니다.", "줄었"),
+    ("summary", "전환율이 내려갔고 원인은 확인되지 않았습니다.", "내려갔"),
+    # 현재 진행형도 부정이 없으면 단정이다.
+    ("risk", "전환율이 떨어지고 있습니다.", "떨어지"),
+    # 앞 구는 다른 지표여도 하락 말이 붙은 구에 전환·반응이 있으면 본다.
+    ("summary", "조회 수는 그대로이고 전환율은 떨어졌습니다.", "떨어졌"),
+    # 재검토 지적(미탐): '…였고·…이며'로 끊긴 구에 % 수치가 있거나, 바로 앞 구에 주어가 있으면 본다.
+    ("summary", "첫 주 전환율은 22%였고 마지막 주는 13.8%로 떨어졌습니다.", "떨어졌"),
+    ("summary", "첫 주 전환율은 22%이며 마지막 주는 13.8%로 낮아졌습니다.", "낮아졌"),
+    ("summary", "전환율은 첫 주 22%이고 마지막 주 13.8%로 하락했습니다.", "하락"),
+    ("summary", "반응은 첫 주에 가장 높았으며 이후 감소했습니다.", "감소"),
+    ("summary", "전환율은 광고 없이도 마지막 주에 떨어졌습니다.", "떨어졌"),
+    (
+        "summary",
+        "첫 주 전환율은 22%, 마지막 주는 13.8%로 낮아졌으며 두 구간이 겹쳐 변화를 판정하지 않았습니다.",
+        "낮아졌",
+    ),
+]
+# 판정을 부정하거나, 확인할 일로 묻거나, 전환·반응이 아닌 지표를 말한 문장은 넘긴다.
+NOT_FALLING_SENTENCES = [
+    ("conclusion", "첫 주와 마지막 주 구간이 겹쳐 하락으로 판정하지 않았습니다."),
+    ("summary", "주별 전환율의 하락 여부는 판정되지 않았습니다."),
+    ("risk", "전환율 감소 추세는 확인되지 않았습니다."),
+    ("next", "주별 전환율이 낮아지는지 계속 확인하세요."),
+    ("summary", "마지막 주 조회 수는 첫 주보다 줄었습니다."),
+    ("improve", "같은 카테고리 대비 반응이 낮아 우선 가격을 점검해 볼 수 있습니다."),
+    # 판단을 미루는 말(이릅·모릅)
+    ("conclusion", "전환율이 하락했다고 보기는 이릅니다."),
+    ("conclusion", "전환율 하락으로 판단하기 이릅니다."),
+    ("conclusion", "전환율이 하락했다고 말하기는 아직 이릅니다."),
+    ("risk", "전환율이 하락할지는 아직 모릅니다."),
+    # 가능성 표현(~ㄹ 수 있습니다)은 하락 판정 단정이 아니다.
+    ("risk", "앞으로 반응이 줄어들 수 있습니다."),
+    ("risk", "가상 구매 반응이 감소할 수 있습니다."),
+    ("limit", "가상 구매라 실제 구매에서는 전환율이 낮아질 수 있습니다."),
+    # 가격·부담에 붙은 하락 말, 전환·반응이 아닌 구매 지표
+    ("next", "가격 하락 시 가상 구매 반응이 달라지는지 확인합니다."),
+    ("next", "가격 하락이 구매 전환에 주는 영향을 가상 쇼핑몰에서 확인합니다."),
+    ("next", "재구매 의향 감소 요인을 상세 페이지 문구 비교로 확인합니다."),
+    ("next", "가격 부담 감소로 구매 전환이 오를지 확인합니다."),
+    ("summary", "마지막 주 조회 수와 가상 구매 수는 첫 주보다 줄었습니다."),
+    # 하락 말에서 떨어진 자리의 부정·유보
+    ("risk", "반응이 감소할 가능성은 아직 확인되지 않았습니다."),
+    ("limit", "구간이 겹쳐 전환율 하락으로 판정할 근거는 아직 없습니다."),
+    ("summary", "전환율 추이는 하락, 상승 어느 쪽으로도 판정하지 않았습니다."),
+    # reviewer 지적(오탐): 하락 말이 붙은 구에 전환·반응이 없으면 다른 지표 이야기다.
+    (
+        "summary",
+        "마지막 주 조회 수는 첫 주보다 줄었지만 전환율 추이는 판정하지 않았습니다.",
+    ),
+    ("summary", "조회 수는 줄었고 전환율은 두 구간이 겹쳐 변화를 판정하지 않았습니다."),
+    # 현재형 '-지고 있'·'-들고 있'은 끊지 않는다(과거형 연결어미에서만 끊음).
+    ("next", "주별 전환율이 낮아지고 있는지 계속 확인하세요."),
+    ("next", "가상 구매 반응이 줄어들고 있는지 확인합니다."),
+    ("conclusion", "전환율이 떨어지고 있다고 단정하기 어렵습니다."),
+    # 가능성 표현(가능성·여지·우려)
+    ("limit", "실제 구매에서는 전환율이 낮아질 가능성이 있습니다."),
+    ("limit", "실제 전환율은 이보다 떨어질 여지가 있습니다."),
+    # 조사가 붙은 가격
+    ("next", "가격이 내려갈 때 가상 구매 전환율 변화를 확인합니다."),
+]
+
+
+def with_trend(code: str | None) -> dict:
+    data = sample_input()
+    data["judgements"] = [c for c in data["judgements"] if c["key"] != "trend"]
+    if code:
+        data["judgements"].append(
+            {"key": "trend", "label": "기간 추이", "judgement": {"code": code}}
+        )
+    return data
+
+
+@pytest.mark.parametrize("code", ["flat", "insufficient", "not_comparable", None])
+@pytest.mark.parametrize(("field", "text", "word"), FALLING_SENTENCES)
+def test_falling_words_fail_when_trend_is_not_falling(code, field, text, word) -> None:
+    found = reasons_for(field, text, with_trend(code))
+    assert any(r.startswith("judgement") and f"'{word}" in r for r in found), found
+
+
+@pytest.mark.parametrize(("field", "text"), NOT_FALLING_SENTENCES)
+def test_not_falling_sentences_pass_when_trend_is_flat(field, text) -> None:
+    assert reasons_for(field, text, with_trend("flat")) == []
+
+
+# 뒤쪽 구를 소수점(13.8%)의 마침표에서 끊지 않는다. 수치가 있는 flat-overlap 입력(추이 flat)으로 본다.
+@pytest.mark.parametrize(
+    ("field", "text"),
+    [
+        (
+            "conclusion",
+            "전환율이 떨어졌다고 보기에는 13.8%와 22%의 구간이 겹쳐 이릅니다.",
+        ),
+        (
+            "summary",
+            "전환율이 낮아진 것처럼 보이는 13.8%도 구간이 겹쳐 하락으로 판정하지 않았습니다.",
+        ),
+    ],
+)
+def test_negation_after_decimal_is_in_same_clause(field, text) -> None:
+    assert reasons_for(field, text, flat_overlap_input()) == []
+
+
+@pytest.mark.parametrize("code", ["falling", "rising"])
+@pytest.mark.parametrize(("field", "text", "word"), FALLING_SENTENCES)
+def test_falling_words_are_not_checked_when_trend_is_judged(
+    code, field, text, word
+) -> None:
+    # 상승일 때 하락 말은 판정과 반대지만 다른 카드처럼 반대 문장은 아직 검사하지 않는다(ADR 2026-11-06 결정 1-3).
+    found = reasons_for(field, text, with_trend(code))
+    assert [r for r in found if r.startswith("judgement")] == []
+
+
+# ROC-218: 후보가 여럿이면 함께 쓴다. 연령대를 하나씩 붙여 써야 target 검사(후보 밖 고객군)를 통과한다.
+# '20대 여성·남성'은 find_groups가 '남성'을 연령대 없는 '성별 남'으로 읽어 후보 밖으로 실패시킨다(프롬프트가 이 꼴을 막는다).
+@pytest.mark.parametrize(
+    "text",
+    [
+        "핵심 타깃 후보는 20대 여성과 20대 남성입니다.",
+        "핵심 타깃 후보는 20대 전체입니다.",
+    ],
+)
+def test_candidates_with_age_on_each_group_pass_target(text) -> None:
+    assert reasons_for("target", text, near_tie_input()) == []
+
+
+def test_candidates_sharing_one_age_fail_target() -> None:
+    found = reasons_for(
+        "target", "핵심 타깃 후보는 20대 여성·남성입니다.", near_tie_input()
+    )
+    assert found == ["judgement: target에 핵심 타깃 후보가 아닌 고객군 '성별 남'"], (
+        found
+    )
+
+
+# 2026-11-09 바뀐 프롬프트로 받은 실제 gpt-6-luna 출력(대표 입력 A: near-tie, B: flat-overlap). (입력, 항목, 문장)
+# 변화 판정 없음인데 주별 수치를 판정과 함께 인용한 문장, 부정한 '하락', 후보 묶음, 보수적 해석을 고정한다.
+REAL_ROC218 = [
+    (
+        "A",
+        "conclusion",
+        "표본은 판정 가능하며, 가상 쇼핑몰에서 관찰한 전환율은 같은 카테고리 기존 상품과 비슷하다는 판정입니다. 기간 추이는 변화 판정 없음으로, 상승이나 하락을 판단하지 않았습니다.",
+    ),
+    (
+        "A",
+        "target",
+        "핵심 타깃 후보는 20대 전체입니다. 기간 추이는 변화 판정 없음이므로 이 후보의 반응이 앞으로도 이어지는지는 아직 확인되지 않았습니다.",
+    ),
+    (
+        "A",
+        "limit",
+        "고유 조회자 300명으로 표본은 판정 가능하지만, 가상 구매는 실제 구매보다 전환율이 높게 나올 수 있어 실제 구매 반응과는 구분해 해석해야 합니다.",
+    ),
+    (
+        "B",
+        "summary",
+        "가상 쇼핑몰에서 조회 345회와 가상 구매 58건이 관찰됐고, 가상 구매 전환율은 19.6%였습니다. 첫 주 전환율은 22%, 마지막 주는 13.8%이며 두 구간이 겹쳐 변화를 판정하지 않았습니다.",
+    ),
+    (
+        "B",
+        "limit",
+        "고유 조회자 240명으로 판정 가능한 표본입니다. 가상 구매는 돈을 내지 않는 방식이므로 실제 구매보다 전환율이 높게 나올 수 있습니다.",
+    ),
+    (
+        "B",
+        "risk",
+        "기간 추이는 변화 판정 없음으로, 지속적인 변화가 있는지는 확인되지 않았습니다. 가상 쇼핑몰에서 관찰한 반응만으로 실제 구매 행동을 확인할 수는 없습니다.",
+    ),
+]
+
+
+@pytest.mark.parametrize(("case", "field", "text"), REAL_ROC218)
+def test_real_roc218_outputs_pass(case, field, text) -> None:
+    inp = near_tie_input() if case == "A" else flat_overlap_input()
+    assert reasons_for(field, text, inp) == []
