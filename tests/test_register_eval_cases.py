@@ -135,3 +135,28 @@ def test_synthetic_naver_body_is_valid_and_fixed() -> None:
     parsed = NaverResults.model_validate(body)
     assert len(parsed.groups[0].items) == 2
     assert all(len(i.weekly) == 8 for i in parsed.groups[0].items)
+
+
+def test_cost_limit_is_checked_inside_the_semaphore(monkeypatch) -> None:
+    """모든 사례를 한꺼번에 시작해도 상한은 실행 직전(세마포어 안)에 확인해, 상한을 넘으면 남은 사례를 시작하지 않는다."""
+    import asyncio
+
+    from evals.register import run
+
+    async def fake_run(case):
+        run.spent[0] += 0.006
+        await asyncio.sleep(0)
+        return {"status": "COMPLETED", "draft": GOOD}
+
+    monkeypatch.setattr(run, "run_direct", fake_run)
+    monkeypatch.setattr(run, "COST_LIMIT_USD", 0.01)
+    monkeypatch.setattr(run, "spent", [0.0])
+    direct = [c for c in CASES if c.path == DIRECT][:5]
+    limit = asyncio.Semaphore(1)
+
+    async def go():
+        return await asyncio.gather(*(run.run_once(c, limit) for c in direct))
+
+    records = asyncio.run(go())
+
+    assert [r["status"] for r in records] == ["COMPLETED"] * 2 + ["SKIPPED"] * 3
