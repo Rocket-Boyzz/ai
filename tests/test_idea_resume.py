@@ -170,6 +170,18 @@ def test_resume_of_unknown_or_other_job_is_not_found() -> None:
     assert response.json()["error"]["code"] == "JOB_NOT_FOUND"
 
 
+def test_resume_is_rejected_when_monthly_budget_is_used_up(monkeypatch) -> None:
+    # ROC-77: 이어 가기도 새 생성(트렌드 해석 LLM)이라 월 예산 상한이면 503으로 거절하고, 작업은 WAITING으로 둔다.
+    job_id = start()
+    monkeypatch.setattr("app.budget.is_exceeded", lambda: True)
+
+    response = submit(job_id)
+
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "AI_BUDGET_EXCEEDED"
+    assert job_of(job_id)["status"] == "WAITING"
+
+
 def test_failed_phase_one_cannot_be_resumed(monkeypatch) -> None:
     class Unmapped(PhaseOneDecisions):
         def create(self, **request) -> dict:

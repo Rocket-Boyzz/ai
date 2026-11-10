@@ -27,6 +27,14 @@ def clean_langsmith_env(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def budget_file(monkeypatch, tmp_path):
+    """테스트의 LLM 사용량은 임시 파일에 센다(ROC-77). 저장소의 var/에 쓰지 않는다."""
+    from app import settings
+
+    monkeypatch.setattr(settings, "AI_BUDGET_FILE", str(tmp_path / "ai_budget.json"))
+
+
+@pytest.fixture(autouse=True)
 def empty_service_token(monkeypatch):
     """개발자 셸에 AI_SERVICE_TOKEN이 있어도 기존 테스트는 검증 없이 돈다(ROC-193).
 
