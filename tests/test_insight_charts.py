@@ -134,6 +134,12 @@ def test_emphasis_in_next_item_passes() -> None:
     assert result.passed, result.reasons
 
 
+def test_emphasis_inside_next_banned_phrase_still_fails() -> None:
+    reply = BASE_REPLY | {"next": ["**적정** 가격인지 가상 쇼핑몰에서 확인합니다."]}
+    result = run(reply)
+    assert result.checks["bannedPhrases"] == "fail"
+
+
 @pytest.mark.parametrize("text", ["****", "**  **"])
 def test_item_with_only_emphasis_marks_fails_schema(text) -> None:
     for reply in (BASE_REPLY | {"summary": text}, BASE_REPLY | {"next": [text]}):
