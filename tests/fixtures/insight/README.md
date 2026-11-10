@@ -77,6 +77,7 @@ expected = json.loads((case / "expected.json").read_text(encoding="utf-8"))
 
 - `near-tie-input.json`(핵심 타깃 후보 20대·여 34%·연령대 20대 33%·20대·남 32% 근소 차이), `flat-overlap-input.json`(주별 전환율 22→17.8→13.8%로 내려가 보이지만 첫 주·마지막 주 구간이 겹쳐 변화 판정 없음): ROC-218 프롬프트 전후 비교의 대표 입력이다. 명세 3절 `input` 모양 그대로이고 숫자는 가짜, 구간은 윌슨 95% 구간이다.
 - `key-target-close-input.json`(후보 20대·여 33.3%·연령대 20대 33%·20대·남 32.7%, 1·2위 차이 0.3%p라 `keyTargetGap` close), `key-target-distinct-input.json`(36%·34%·32%, 차이 2%p라 distinct): ROC-239 대표 입력이다. near-tie를 바탕으로 backend ROC-212 규칙대로 `keyTargetGap`·`핵심 타깃 1·2위 전환율 차이(%p)`·고객군 `전체 대비 배수(배)`·target basis 끝 문장을 더했다. 지표 순서와 `기존 상품 대비 상대 반응(배)` 같은 카테고리·가격 값은 near-tie에서 물려받은 값이라 backend 순서·값과 다를 수 있다(검사에는 영향 없음).
+- `test-product-average-input.json`(같은 카테고리 다른 테스트 상품 평균 전환율 21.4%·고유 조회자 640명), `test-product-average-small-input.json`(25%·24명, 소표본 기준 30명 미만): ROC-236 대표 입력이다. key-target-distinct에 공통 ADR-060 결정 3의 두 지표만 기존 상품 평균 바로 뒤에 더했다. 키가 없는 경우의 대표 입력은 key-target-distinct 그대로다.
 
 ## 따른 문서와 고른 쪽
 
