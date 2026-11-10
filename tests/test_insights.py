@@ -175,7 +175,8 @@ def test_invalid_key_target_gap_is_rejected(llm, gap, field) -> None:
 
 
 @pytest.mark.parametrize("viewers", [0, None], ids=["zero", "missing"])
-def test_no_unique_viewers_ends_with_no_data_without_llm(llm, viewers) -> None:
+def test_no_data_error_has_empty_details(llm, viewers) -> None:
+    # FAILED·NO_DATA·LLM 0번·본문 없음은 TC-AI-015가 본다. 여기서는 시도 수·실패 사유 없이 details가 비는지만 본다.
     body = sample_request()
     if viewers is None:
         del body["input"]["metrics"]["고유 조회자 수"]
@@ -185,11 +186,7 @@ def test_no_unique_viewers_ends_with_no_data_without_llm(llm, viewers) -> None:
     job_id = client.post("/ai/v1/insights", json=body).json()["jobId"]
     job = client.get(f"/ai/v1/jobs/{job_id}").json()
 
-    assert job["status"] == "FAILED"
-    assert job["error"]["code"] == "NO_DATA"
     assert job["error"]["details"] == {}
-    assert "result" not in job
-    assert llm.calls == []
 
 
 def test_one_unique_viewer_is_not_no_data(llm) -> None:
