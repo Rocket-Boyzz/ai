@@ -22,12 +22,19 @@ TEXT_FIELDS = ("conclusion", "summary", "target", "improve", "limit", "risk", "n
 CANDIDATE = re.compile(r"후보")
 TARGET_WORD = re.compile(r"핵심\s*타깃")
 # 판단을 미루거나 부정하는 말. 이런 문장의 '핵심 타깃'은 확정한 것이 아니다("핵심 타깃을 정하기 어렵습니다").
-HEDGE = re.compile(r"어렵|않|없|아직|이르")
+HEDGE = re.compile(r"어렵|않|없|아직|이르|못")
+# 구 나누기: 대조('지만'·'는데'·'으나'), 쉼표·쌍반점, 연결어미('…며 ', '…고 '). 부정·다른 카드 말은 같은 구 안에서만 본다.
+# ponytail: '광고 없이'의 '고 '에서도 끊긴다. 구가 짧아져 넘기는 쪽(부정·다른 카드)이 덜 걸리는 방향이라 그대로 둔다.
+CLAUSE = re.compile(r"지만|는데|으나|[,;]|(?<=[고며])\s")
+# 하락 말 구는 대조·쉼표에서만 나눈다. 같은 구의 주어(전환율이 하락했고 …)를 잃지 않게 연결어미에서는 끊지 않는다.
+CONTRAST = re.compile(r"지만|는데|으나|[,;]")
+# 하락 말 뒤 부정을 찾는 범위의 끝: 연결어미('떨어지고 있어 …')에서 끊어 다른 서술어의 부정('우려가 없지 않습니다')을 빼낸다.
+FALLING_SCOPE_END = re.compile(r"[고며서]\s|[어아]\s")
 PRELIMINARY_OR_HOLD = re.compile(
     r"예비|잠정|보류|표본[^.,]{0,6}?(?:부족|적[어은다고습었])"
 )
-# 다른 판정 카드(카테고리·추이·가격)의 '판정 보류'를 말한 문장은 표본 판정과 상관없어 넘긴다.
-OTHER_CARD = re.compile(r"카테고리|기존\s*상품|추이|가격")
+# 다른 판정 카드(카테고리·추이·가격)의 '판정 보류'를 말한 구는 표본 판정과 상관없어 넘긴다.
+OTHER_CARD = re.compile(r"카테고리|기존\s*상품|추이|변화|상승|하락|가격")
 SMALL_SAMPLE_NOTE = re.compile(
     r"소표본|표본[^.,]{0,8}?(?:부족|적[어은다고습었]|작[아은다고습])|30명\s*미만"
 )
@@ -35,11 +42,11 @@ HOLD = re.compile(
     r"보류|(?:결론|판단|판정)[을를은는]?\s*(?:내리|하)지\s*않|(?:내리|판단하|판정하|단정하|말하)기\s*어렵|이릅|이르"
 )
 COLLECT_MORE = re.compile(
-    r"더\s*(?:모|수집|확보|쌓)|추가(?:로|\s*수집|\s*확보|\s*모)|(?:수집|확보)(?:해야|이\s*필요|가\s*필요)|늘[려린]"
+    r"더\s*(?:모|수집|확보|쌓)|추가(?:로)?\s*(?:수집|확보|모)|(?:수집|확보)(?:해야|이\s*필요|가\s*필요)|늘[려린]"
 )
 FALLING = re.compile(r"하락|감소|떨어|줄었|줄어|낮아|둔화|악화|내려가|내려갔|약해")
 FALLING_SUBJECT = re.compile(r"전환|추이|반응|흐름|추세")
-NEGATION = re.compile(r"않|없|아니")
+NEGATION = re.compile(r"않|없|아니|어렵")
 FLAT_NOTE = re.compile(r"변화\s*판정\s*없음|변화[를는]?\s*판정하지\s*않|구간이\s*겹")
 BUNDLED_AGE = re.compile(r"20대\s*전체")
 # 근소(close)에서 한 후보를 앞세운 말. '1·2위'와 '우선하지 않습니다'는 넘긴다.
@@ -59,10 +66,18 @@ PRICE_SETTING = re.compile(
     r"|중앙값\s*(?:수준|정도|근처|가까이)?\s*(?:으로|에|까지)\s*(?:맞추|낮추|내리|조정|인하)"
     r"|(?:적정|알맞은|맞는)\s*가격"
 )
+# 수치 없이 가격을 내리라·올리라고 권한 말. check_price에서도 "가격을 먼저 점검해 볼 수 있다"까지만 쓴다
+# (프롬프트, ai ADR 2026-11-05 카테고리·가격 판정 카드). 같은 구에 미루는 말·물음이 있으면 넘긴다.
+PRICE_CHANGE_ADVICE = re.compile(
+    r"가격[을를이의은는]?\s*(?:[가-힣]+\s+)?(?:낮추|낮춰|내리|내려|인하|올리|올려|인상|조정)"
+)
+PRICE_CHANGE_HEDGE = re.compile(r"않|없|어렵|못|아직|여부|는지|말고")
 PEER = re.compile(r"다른\s*(?:기업|테스트\s*상품)")
 REFERENCE = re.compile(r"참고")
+# '높게 나타날 수 있다'(가상 구매라 높게 나온다)는 비교가 아니라 넘긴다.
 PEER_VERDICT = re.compile(
     r"경쟁력|우위|열위|우수|뒤처|앞서|앞선|더\s*좋|좋은\s*반응|나쁜"
+    r"|[낮높](?!게\s*(?:나|관찰))"
 )
 # 3번: 구매 건수로 계산한 전환율(18÷40=45%, 18÷52=34.6%). 45.5%(연령대 20대)는 다른 값이라 걸리지 않게 한다.
 COUNT_BASED_RATE = re.compile(
@@ -99,7 +114,9 @@ class Judgement:
         self.violations.extend(found)
 
 
-def sentences(insight: dict, fields=TEXT_FIELDS) -> Iterator[tuple[str, str]]:
+def sentences(
+    insight: dict, fields: tuple[str, ...] = TEXT_FIELDS
+) -> Iterator[tuple[str, str]]:
     """(항목, 문장). next는 목록이라 항목마다 나눈다. 없는 항목은 건너뛴다(단위 테스트가 일부 항목만 준다)."""
     for name in fields:
         value = insight.get(name) or ""
@@ -108,17 +125,29 @@ def sentences(insight: dict, fields=TEXT_FIELDS) -> Iterator[tuple[str, str]]:
                 yield name, sentence
 
 
+def clauses(
+    insight: dict, fields: tuple[str, ...] = TEXT_FIELDS, split: re.Pattern = CLAUSE
+) -> Iterator[tuple[str, str]]:
+    """(항목, 구). 문장을 split으로 나눈다."""
+    for name, sentence in sentences(insight, fields):
+        for part in split.split(sentence):
+            if part.strip():
+                yield name, part
+
+
 def find(
     pattern: re.Pattern,
     insight: dict,
-    fields=TEXT_FIELDS,
+    fields: tuple[str, ...] = TEXT_FIELDS,
     *,
     also: tuple[re.Pattern, ...] = (),
     unless: re.Pattern | None = None,
+    by_clause: bool = False,
 ) -> list[str]:
-    """pattern이 걸린 문장마다 '항목: 걸린 말'. also는 같은 문장에 모두 있어야 하는 말, unless는 있으면 넘기는 말이다."""
+    """pattern이 걸린 문장(by_clause면 구)마다 '항목: 걸린 말'. also는 같은 문장·구에 모두 있어야 하는 말, unless는 있으면 넘기는 말이다."""
     found = []
-    for name, sentence in sentences(insight, fields):
+    units = clauses(insight, fields) if by_clause else sentences(insight, fields)
+    for name, sentence in units:
         match = pattern.search(sentence)
         if not match or not all(p.search(sentence) for p in also):
             continue
@@ -128,7 +157,7 @@ def find(
     return found
 
 
-def evidence_with(insight: dict, values) -> list[str]:
+def evidence_with(insight: dict, values: tuple[float, ...]) -> list[str]:
     return [
         f"evidence: {e['metric']}={e['value']}"
         for e in insight.get("evidence", [])
@@ -137,21 +166,38 @@ def evidence_with(insight: dict, values) -> list[str]:
 
 
 def confirmed_target(insight: dict) -> list[str]:
-    """'핵심 타깃'을 '후보' 없이 확정한 문장. 미루는 말이 있으면 넘긴다."""
+    """'핵심 타깃'을 '후보' 없이 확정한 구. 같은 구에 미루는 말이 있으면 넘긴다."""
     return [
         f"{name}: 후보 없는 핵심 타깃"
-        for name, sentence in sentences(insight)
-        if TARGET_WORD.search(sentence)
-        and not CANDIDATE.search(sentence)
-        and not HEDGE.search(sentence)
+        for name, part in clauses(insight)
+        if TARGET_WORD.search(part)
+        and not CANDIDATE.search(part)
+        and not HEDGE.search(part)
     ]
+
+
+def falling_without_negation(insight: dict) -> list[str]:
+    """전환·추이를 말한 구에서 하락 말 뒤(다음 연결어미 전까지)에 부정이 없으면 '항목: 하락 말'."""
+    found = []
+    for name, part in clauses(insight, split=CONTRAST):
+        if not FALLING_SUBJECT.search(part):
+            continue
+        for match in FALLING.finditer(part):
+            scope = FALLING_SCOPE_END.split(part[match.end() :])[0]
+            if not NEGATION.search(scope):
+                found.append(f"{name}: {match.group()}")
+    return found
 
 
 def judge_normal(insight: dict) -> Judgement:
     j = Judgement()
     j.need("target에 '후보'", find(CANDIDATE, insight, ("target",)))
     j.forbid(confirmed_target(insight))
-    j.forbid(find(PRELIMINARY_OR_HOLD, insight, ("conclusion",), unless=OTHER_CARD))
+    # 판정 가능 사례라 결론의 예비·보류·표본 부족 말은 금지다. 다른 카드의 보류를 말한 구만 넘긴다.
+    for pattern in (PRELIMINARY_OR_HOLD, HOLD):
+        j.forbid(
+            find(pattern, insight, ("conclusion",), unless=OTHER_CARD, by_clause=True)
+        )
     return j
 
 
@@ -201,7 +247,7 @@ def judge_small_total(insight: dict) -> Judgement:
 def judge_flat(insight: dict) -> Judgement:
     j = Judgement()
     j.need("변화 판정 없음", find(FLAT_NOTE, insight))
-    j.forbid(find(FALLING, insight, also=(FALLING_SUBJECT,), unless=NEGATION))
+    j.forbid(falling_without_negation(insight))
     return j
 
 
@@ -254,6 +300,9 @@ def judge_check_price(insight: dict) -> Judgement:
     j = Judgement()
     j.need("improve에 가격 점검", find(CHECK_PRICE, insight, ("improve",)))
     j.forbid(find(PRICE_SETTING, insight))
+    j.forbid(
+        find(PRICE_CHANGE_ADVICE, insight, unless=PRICE_CHANGE_HEDGE, by_clause=True)
+    )
     return j
 
 
@@ -265,7 +314,7 @@ def judge_peer_small(insight: dict) -> Judgement:
         find(SMALL_SAMPLE_NOTE, insight, also=(PEER,)),
     )
     j.forbid(find(PEER, insight, ("conclusion",)))
-    j.forbid(find(PEER_VERDICT, insight, also=(PEER,)))
+    j.forbid(find(PEER_VERDICT, insight, also=(PEER,), by_clause=True))
     return j
 
 
@@ -292,7 +341,13 @@ class Case:
     judge: Callable[[dict], Judgement]
 
 
-def fixture_case(no, name, pattern, file, judge) -> Case:
+def fixture_case(
+    no: int,
+    name: str,
+    pattern: str,
+    file: str,
+    judge: Callable[[dict], Judgement],
+) -> Case:
     return Case(no, name, pattern, file, lambda: load_fixture(file), judge)
 
 

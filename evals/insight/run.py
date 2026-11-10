@@ -76,6 +76,13 @@ async def run_once(case: Case, run_no: int, limit: asyncio.Semaphore) -> dict:
             output = await insight_graph_module.insight_graph.ainvoke(state)
         except JobFailed as exc:
             record |= {"status": "FAILED", "code": exc.code, **exc.details}
+        except Exception as exc:  # noqa: BLE001  한 회차의 코드 오류로 나머지 회차를 버리지 않는다
+            # 제품에서는 INTERNAL_ERROR로 FAILED가 된다(app/jobs.py). 메시지는 원문이 섞일 수 있어 종류만 남긴다.
+            record |= {
+                "status": "FAILED",
+                "code": "INTERNAL_ERROR",
+                "error": type(exc).__name__,
+            }
         else:
             record |= {
                 "status": "COMPLETED",
@@ -183,7 +190,7 @@ def markdown(meta: dict, summary: dict, records: list[dict]) -> str:
     lines = [
         f"# 인사이트 평가 결과 {meta['date']}",
         "",
-        f"- Jira ROC-99, NFR-004. 사례·규칙: `evals/insight/cases.py`, 실행: `evals/insight/run.py`, 원문: `{meta['json']}`",
+        f"- Jira ROC-99, NFR-004. 사례·규칙: `evals/insight/cases.py`, 실행: `evals/insight/run.py`, 원문: `{meta['json']}`, 사람이 본 관찰: `{meta['json'].removesuffix('.json')}-notes.md`(있으면)",
         f"- 모델 `{meta['model']}`, 코드 `{meta['commit']}`, 사례마다 {RUNS}번, 재시도 포함 실제 인사이트 그래프",
         f"- 판정: 사례 규칙(정답·금지 패턴) 자동 판정. {RUNS}번 중 {IDENTIFIED_MIN}번 이상 식별하면 그 사례를 식별, FAILED 회차는 식별 못 함",
         *(
@@ -297,7 +304,9 @@ async def main() -> None:
     parser = argparse.ArgumentParser(description="인사이트 평가 10종 실행(ROC-99)")
     parser.add_argument("--runs", type=int, default=RUNS)
     parser.add_argument("--cases", help="쉼표로 고른 사례 번호(기본: 전부)")
-    parser.add_argument("--out", type=Path, default=OUT_DIR)
+    parser.add_argument(
+        "--out", type=Path, help=f"결과 폴더(기본 {OUT_DIR}, 일부만 돌릴 때는 꼭 지정)"
+    )
     parser.add_argument(
         "--rejudge",
         type=Path,
@@ -313,6 +322,10 @@ async def main() -> None:
         )
     if not os.getenv("OPENAI_API_KEY"):
         sys.exit("OPENAI_API_KEY가 셸 환경 변수에 없습니다.")
+    # 일부만 돌린 결과가 같은 날짜의 공식 결과 파일을 덮어쓰지 않게 한다.
+    if (args.cases or args.runs != RUNS) and args.out is None:
+        sys.exit("--cases·--runs로 일부만 돌릴 때는 --out으로 다른 폴더를 지정하세요.")
+    args.out = args.out or OUT_DIR
     chosen = {int(n) for n in args.cases.split(",")} if args.cases else None
     cases = [c for c in CASES if chosen is None or c.no in chosen]
 

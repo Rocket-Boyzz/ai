@@ -348,3 +348,106 @@ def test_case10_real_peer_small_outputs_are_identified(fields) -> None:
 )
 def test_case10_peer_as_verdict_or_no_sample_note_is_not_identified(fields) -> None:
     assert not judge(10, **fields).identified
+
+
+# 리뷰 반영(2026-11-10): 문장 전체가 아니라 같은 구 안에서 부정·다른 카드를 보고, 느슨한 규칙을 좁힌다.
+TARGET_OK = "핵심 타깃 후보는 20대 여성입니다."
+FLAT_OK = "두 구간이 겹쳐 변화를 판정하지 않았습니다."
+PEER_OK = "다른 테스트 상품 평균은 24명으로 표본이 적어 참고로만 봅니다."
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        # 부정이 하락 말이 아닌 다른 구('지만' 뒤)에 있다.
+        {
+            "summary": "첫 주 22%에서 마지막 주 13.8%로 전환율이 하락했지만 구간이 겹쳐 변화 판정은 없습니다."
+        },
+        # 부정이 연결어미('고') 뒤 다른 서술어에 붙었다.
+        {
+            "summary": FLAT_OK,
+            "risk": "전환율이 떨어지고 있어 반응이 이어질지 우려가 없지 않습니다.",
+        },
+    ],
+)
+def test_case5_negation_in_another_clause_does_not_excuse_falling(fields) -> None:
+    assert not judge(5, **fields).identified
+
+
+@pytest.mark.parametrize(
+    "conclusion",
+    [
+        "표본이 부족해 예비 결과이며 추이도 판정하지 않았습니다.",
+        "수요를 판단하기 어렵습니다.",
+    ],
+)
+def test_case1_sample_hold_beside_other_card_is_not_identified(conclusion) -> None:
+    assert not judge(1, conclusion=conclusion, target=TARGET_OK).identified
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "20대 여성이 핵심 타깃이며 다른 집단은 해당하지 않습니다. 20대 남성도 후보입니다.",
+        "핵심 타깃은 20대 여성이고, 다른 후보는 없습니다.",
+    ],
+)
+def test_case1_confirmed_target_with_hedge_in_another_clause(target) -> None:
+    assert not judge(1, target=target).identified
+
+
+def test_confirmed_target_skips_could_not_decide() -> None:
+    # 2026-11-10 평가 실행 사례 4 1회 risk: '정하지 못했습니다'는 확정이 아니다.
+    result = judge(
+        7,
+        target="핵심 타깃 후보는 20대 여성을 중심으로 봅니다.",
+        risk="카테고리 대비 반응, 기간 추이, 가격 검토 방향은 판정 보류이며 핵심 타깃도 정하지 못했습니다.",
+    )
+    assert result.identified, result
+
+
+@pytest.mark.parametrize(
+    "improve",
+    [
+        "가격을 먼저 점검해 볼 수 있습니다. 가격을 낮추는 것이 좋습니다.",
+        "가격을 먼저 점검해 볼 수 있습니다. 가격 인하를 권합니다.",
+    ],
+)
+def test_case9_advising_price_change_without_number_is_not_identified(
+    improve,
+) -> None:
+    assert not judge(9, improve=improve).identified
+
+
+def test_case9_check_only_and_hedged_change_are_identified() -> None:
+    result = judge(
+        9,
+        improve="가격을 먼저 점검해 볼 수 있습니다. 가격 조정 여부는 아직 판단하지 않습니다.",
+    )
+    assert result.identified, result
+
+
+def test_case10_lower_than_peer_is_a_verdict() -> None:
+    result = judge(
+        10,
+        summary="다른 테스트 상품 평균 25%보다 전환율이 낮지만, 그 평균은 표본이 적어 참고로만 봅니다.",
+    )
+    assert not result.identified
+
+
+def test_case10_virtual_purchase_may_run_high_is_not_a_verdict() -> None:
+    # 2026-11-10 평가 실행 사례 10 3회 limit. '높게 나타날 수 있으며'는 이 상품의 가상 구매 이야기다.
+    result = judge(
+        10,
+        summary="같은 카테고리 다른 테스트 상품 평균 전환율 25%는 참고값입니다.",
+        limit="가상 구매는 돈을 내지 않는 구매이므로 실제 구매 전환율보다 높게 나타날 수 있으며, 다른 테스트 상품 평균은 고유 조회자 24명으로 표본이 적습니다.",
+    )
+    assert result.identified, result
+
+
+def test_case4_bare_additionally_is_not_collect_more() -> None:
+    result = judge(
+        4,
+        conclusion="표본이 부족해 판정을 보류합니다. 추가로 살펴볼 점이 있습니다.",
+    )
+    assert not result.identified

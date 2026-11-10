@@ -16,7 +16,7 @@ NFR-004 "AI 인용 수치의 집계 결과 일치율 100%, 검증 시나리오 1
 set -a; source .env; set +a
 unset LLM_MODE
 uv run python -m evals.insight.run                 # 10종 × 3번
-uv run python -m evals.insight.run --cases 1,6 --runs 1   # 일부만(결과 파일 이름은 같으니 --out으로 다른 곳에)
+uv run python -m evals.insight.run --cases 1,6 --runs 1 --out /tmp/eval   # 일부만(--out 없으면 거절)
 uv run python -m evals.insight.run --rejudge docs/eval/insight-2026-11-10.json   # 규칙만 다시 적용(LLM 호출 없음)
 ```
 
@@ -31,3 +31,6 @@ uv run python -m evals.insight.run --rejudge docs/eval/insight-2026-11-10.json  
 - 합격: 식별 9종 이상, 인용 수치 일치율 100%(COMPLETED 결과가 모두 `numbers` 검사 통과).
 - 규칙은 앱 검사(`validate_insight`)와 따로 썼다. 앱 검사를 통과한 결과에서 금지 패턴이 걸리면 앱 검사의 놓침 후보다. 낱말 규칙이라 결과 문서의 원문을 사람이 다시 본다.
 - 규칙을 고치면 `tests/test_insight_eval_cases.py`에 그 문장을 먼저 넣고, 저장한 결과는 `--rejudge`로 다시 판정한다.
+- 부정·다른 판정 카드 말은 문장 전체가 아니라 같은 구(대조 '지만'·'는데'·'으나', 쉼표, 연결어미 '…며 '·'…고 '로 나눈 조각) 안에서만 본다. 문장 어딘가의 '않'이 다른 서술어에 붙은 경우를 넘기지 않으려는 것이다.
+- 결과 표(`.md`)는 `run.py`가 만들고 `--rejudge` 때 다시 쓴다. 사람이 원문을 읽고 쓴 관찰은 `docs/eval/insight-YYYY-MM-DD-notes.md`에 따로 둔다.
+- 한계: 사례 2·3의 금지 패턴(소표본 고객군 근거 사용, 구매 건수 기준 전환율)은 앱 검사(`smallSample`·`numbers`)가 이미 막는 것과 겹친다. 그래서 COMPLETED 결과에서는 거의 걸리지 않고, 두 사례의 식별은 주로 정답 패턴(표본 한계 언급, 37.5% 인용)으로 갈린다.
