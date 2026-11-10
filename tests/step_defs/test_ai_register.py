@@ -540,8 +540,43 @@ CHECKS = {"금지 표현": "banned", "형식": "schema", "수치": "numbers"}
 RESULTS = {"통과": False, "실패": True}  # 실패면 그 검사가 failed_checks에 있다
 # 사실 목록에 없는 수치. realistic.json 기준으로 numbers 검사만 실패하는 문장이다.
 UNKNOWN_NUMBER_VERDICT = "트러플은 최근 4주 클릭 지수가 77.7% 올랐습니다."
-# 결과 어디에도 있으면 안 되는 '요소를 합친 점수' 칸 이름 조각
-SCORE_KEY = re.compile(r"score|demand|점수", re.IGNORECASE)
+# 트렌드 결과와 카드의 칸(app/graphs/trend.py assemble·card_result 출력). 요소를 합친 점수 칸이 없다.
+TREND_KEYS = {
+    "cards",
+    "facts",
+    "interpretation",
+    "combinations",
+    "textSource",
+    "limits",
+    "source",
+    "period",
+    "attempts",
+}
+CARD_KEYS = {
+    "elements": {
+        "groupScope",
+        "categoryName",
+        "term",
+        "queriedTerm",
+        "type",
+        "status",
+        "weekly",
+        "facts",
+        "trend",
+    },
+    "compound": {
+        "groupScope",
+        "categoryName",
+        "productTerm",
+        "term",
+        "queriedTerm",
+        "tried",
+        "status",
+        "weekly",
+        "facts",
+        "trend",
+    },
+}
 
 
 @pytest.fixture
@@ -561,26 +596,39 @@ def reply_changes() -> dict:
 
 
 def element_item(body: dict, term: str) -> dict:
-    """elements 그룹의 항목. 없으면 값 있는 재료 항목으로 더한다."""
-    items = body["groups"][0]["items"]
-    found = next((i for i in items if i["term"] == term), None)
-    if found is None:
-        found = element(term, FULL)
-        items.append(found)
+    """elements 그룹의 항목. 사례에 없는 이름이면 실패한다(새 요소는 요소 목록을 정하는 Given에서만 만든다)."""
+    (found,) = [i for i in body["groups"][0]["items"] if i["term"] == term]
     return found
 
 
-def set_status(body: dict, term: str, status: str) -> None:
-    """ok가 아니면 값을 비우고 그 요소의 합성어 항목도 뺀다(partial-failure.json과 같은 모양)."""
-    item = element_item(body, term)
-    item["status"] = status
-    if status == "ok":
-        item["weekly"] = item["weekly"] or weekly(FULL)
-        return
-    item.update(weekly=[], gender=[], age=[])
+def use_elements(body: dict, terms: list[str]) -> None:
+    """elements 그룹을 이 이름들로 맞춘다. 사례에 있는 요소는 그대로 쓰고, 없는 이름은 값 있는 재료 항목으로 더한다.
+
+    빠진 요소의 합성어 항목·검색 수도 뺀다.
+    """
+    group = body["groups"][0]
+    existing = {i["term"]: i for i in group["items"]}
+    group["items"] = [existing.get(t) or element(t, FULL) for t in terms]
+    drop_compounds(body, set(existing) - set(terms))
+    body["searchVolume"] = [
+        v for v in body["searchVolume"] if v["kind"] != "element" or v["term"] in terms
+    ]
+
+
+def drop_compounds(body: dict, terms: set[str]) -> None:
     for group in body["groups"][1:]:
-        group["items"] = [i for i in group["items"] if i["term"] != term]
+        group["items"] = [i for i in group["items"] if i["term"] not in terms]
     body["groups"] = [g for g in body["groups"] if g["items"]]
+
+
+def set_status(body: dict, term: str, status: str) -> None:
+    """상태만 바꾼다. ok가 아니어도 사례의 주별·성별·연령 값은 남겨, 서버가 그 값을 쓰지 않는지 시나리오가 본다.
+
+    ok가 아니면 그 요소의 합성어 항목은 뺀다(partial-failure.json과 같은 모양).
+    """
+    element_item(body, term)["status"] = status
+    if status != "ok":
+        drop_compounds(body, {term})
 
 
 def card(outcome: SimpleNamespace, term: str) -> dict:
@@ -638,12 +686,23 @@ def share_table(
 
 
 @given(
+    parsers.re(r'네이버 조회 결과에서 "(?P<term>[^"]+)"의 상태가 (?P<status>\w+)이고'),
+    target_fixture="naver_body",
+)
+def item_status(naver_body: dict, term: str, status: str) -> dict:
+    set_status(naver_body, term, status)
+    return naver_body
+
+
+@given(
     parsers.re(
-        r'네이버 조회 결과에서 (?P<terms>"[^의]+")의 상태가 (?:모두 )?(?P<status>\w+)이고'
+        r'네이버 조회 결과에서 (?P<terms>(?:"[^"]+"·)+"[^"]+")의 상태가 모두 (?P<status>\w+)이고'
     ),
     target_fixture="naver_body",
 )
-def item_status(naver_body: dict, terms: str, status: str) -> dict:
+def elements_status(naver_body: dict, terms: str, status: str) -> dict:
+    # 조회한 요소가 이 이름들뿐이다. 사례 요소를 이 이름들로 맞춘다.
+    use_elements(naver_body, quoted(terms))
     for term in quoted(terms):
         set_status(naver_body, term, status)
     return naver_body
@@ -859,20 +918,16 @@ def trend_verdict(outcome: SimpleNamespace, text: str) -> None:
 
 @then(parsers.parse("트렌드 결과에 {terms} 카드가 하나씩 있다"))
 def one_card_each(outcome: SimpleNamespace, terms: str) -> None:
-    for term in quoted(terms):
-        card(outcome, term)  # 요소 카드가 정확히 하나가 아니면 풀기에서 실패한다.
+    cards = trend_of(outcome)["cards"]
+    assert [c["term"] for c in cards if c["groupScope"] == "elements"] == quoted(terms)
 
 
 @then("트렌드 결과에 요소를 합친 수요 점수가 없다")
 def no_combined_score(outcome: SimpleNamespace) -> None:
-    def keys(node) -> list[str]:
-        if isinstance(node, dict):
-            return [k for key, value in node.items() for k in (key, *keys(value))]
-        if isinstance(node, list):
-            return [k for value in node for k in keys(value)]
-        return []
-
-    assert [k for k in keys(trend_of(outcome)) if SCORE_KEY.search(k)] == []
+    trend = trend_of(outcome)
+    assert set(trend) == TREND_KEYS
+    for c in trend["cards"]:
+        assert set(c) == CARD_KEYS[c["groupScope"]]
 
 
 @then(

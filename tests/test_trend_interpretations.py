@@ -212,6 +212,23 @@ def test_cards_hold_item_facts_and_server_trend_sentence(llm) -> None:
     assert "genderShare" not in compound["facts"]
 
 
+def test_compound_card_weekly_keeps_empty_weeks_as_null(llm) -> None:
+    # 요소 카드는 TC-AIREG-005가 본다. 합성어 카드도 기간 8주를 모두 내고, 값 없는 주(9/28, 10/26)는 null이다.
+    compound = run(REALISTIC)["result"]["cards"][3]
+
+    assert compound["groupScope"] == "compound"
+    assert [p["ratio"] for p in compound["weekly"]] == [
+        1.2,
+        1.2,
+        1.2,
+        None,
+        1.2,
+        1.2,
+        1.2,
+        None,
+    ]
+
+
 def test_result_facts_and_interpretation_keep_the_frame(llm) -> None:
     result = run(REALISTIC)["result"]
 
