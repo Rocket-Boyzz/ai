@@ -174,11 +174,6 @@ def request_draft(
 # ---------- Then: 접수·오류 ----------
 
 
-@then(parsers.parse("응답 상태 코드는 {status:d}이다"))
-def status_code(outcome: SimpleNamespace, status: int) -> None:
-    assert outcome.response.status_code == status
-
-
 @then(parsers.parse("작업 종류는 {kind}다"))
 def job_type(outcome: SimpleNamespace, kind: str) -> None:
     assert outcome.response.json()["type"] == kind
