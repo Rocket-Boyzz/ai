@@ -12,17 +12,6 @@ import pytest
 from evals.judge import cases, core, report, run, summary
 
 
-def arun(factory):
-    """asyncio.run. 이 PC는 이벤트 루프를 만드는 소켓 생성이 간헐적으로 실패(WinError 10014)해 그 오류만 다시 시도한다."""
-    for _ in range(30):
-        try:
-            return asyncio.run(factory())
-        except OSError as exc:
-            if getattr(exc, "winerror", None) != 10014:
-                raise
-    raise RuntimeError("이벤트 루프를 만들지 못함")
-
-
 # ── 문장 나누기 ──
 def test_split_keeps_decimals_and_comma_numbers() -> None:
     text = "가상 구매 전환율은 19.5%입니다. 가격은 4,500원이고 중앙값은 2,000원입니다."
@@ -627,7 +616,7 @@ def scenario_runner(monkeypatch, gate_max=3.0, spent=0.0):
 
 def test_judge_call_retries_then_succeeds_and_records_attempts(monkeypatch) -> None:
     _, go = scenario_runner(monkeypatch)
-    record, n = arun(lambda: go([(None, {}), ("깨진 응답", {}), (GOOD, {})]))
+    record, n = asyncio.run(go([(None, {}), ("깨진 응답", {}), (GOOD, {})]))
     assert record["status"] == "OK" and n == 3 == run.ATTEMPTS
     assert [a["error"] for a in record["attempts"]] == [
         "응답 본문 없음",
@@ -643,7 +632,7 @@ def test_judge_call_gives_up_after_attempts_and_errors_hide_raw_text(
 ) -> None:
     _, go = scenario_runner(monkeypatch)
     boom = RuntimeError("SECRET-프롬프트-원문")
-    record, n = arun(lambda: go([(boom, {})] * 3))
+    record, n = asyncio.run(go([(boom, {})] * 3))
     assert record["status"] == "ERROR" and n == run.ATTEMPTS
     assert {a["error"] for a in record["attempts"]} == {"RuntimeError"}
     assert "SECRET" not in json.dumps(record, ensure_ascii=False)
@@ -652,30 +641,28 @@ def test_judge_call_gives_up_after_attempts_and_errors_hide_raw_text(
 def test_judge_call_does_not_retry_config_errors(monkeypatch) -> None:
     monkeypatch.setattr(run.llm, "is_config_error", lambda exc: True)
     _, go = scenario_runner(monkeypatch)
-    record, n = arun(lambda: go([(RuntimeError("x"), {})] * 3))
+    record, n = asyncio.run(go([(RuntimeError("x"), {})] * 3))
     assert record["status"] == "ERROR" and n == 1
 
 
 def test_judge_call_skips_when_budget_already_exceeded(monkeypatch) -> None:
     _, go = scenario_runner(monkeypatch, gate_max=3.0, spent=10.0)
-    record, n = arun(lambda: go([]))
+    record, n = asyncio.run(go([]))
     assert record["status"] == "SKIPPED" and n == 0 and record["attempts"] == []
 
 
 def test_judge_call_retry_goes_through_budget_gate(monkeypatch) -> None:
     # 첫 시도가 상한을 넘기면 다시 부르지 않는다.
     _, go = scenario_runner(monkeypatch, gate_max=1.0)
-    record, n = arun(lambda: go([(None, {"total_cost": 5.0}), (GOOD, {})]))
+    record, n = asyncio.run(go([(None, {"total_cost": 5.0}), (GOOD, {})]))
     assert record["status"] == "ERROR" and n == 1
     assert "비용 상한" in record["error"]
 
 
 def test_unknown_cost_raises_gate_with_conservative_estimate(monkeypatch) -> None:
     gate, go = scenario_runner(monkeypatch, gate_max=100.0)
-    record, _ = arun(
-        lambda: go(
-            [(GOOD, {"input_tokens": 1000, "output_tokens": 100, "total_cost": None})]
-        )
+    record, _ = asyncio.run(
+        go([(GOOD, {"input_tokens": 1000, "output_tokens": 100, "total_cost": None})])
     )
     # usage_of_call이 total_cost를 빼고 토큰만 남긴다(가격표에 없는 모델)
     expected = 1000 * run.EST_INPUT_USD_PER_TOKEN + 100 * run.EST_OUTPUT_USD_PER_TOKEN
@@ -694,7 +681,7 @@ def dry_run_dir(tmp_path_factory):
     original = run.llm.complete_json
     run.llm.complete_json = forbidden
     try:
-        arun(lambda: run.main(["--dry-run", "--out", str(out)]))
+        asyncio.run(run.main(["--dry-run", "--out", str(out)]))
     finally:
         run.llm.complete_json = original
     return out
@@ -717,12 +704,12 @@ def test_dry_run_writes_results_without_calling_llm(dry_run_dir) -> None:
 
 def test_dry_run_requires_out() -> None:
     with pytest.raises(SystemExit):
-        arun(lambda: run.main(["--dry-run"]))
+        asyncio.run(run.main(["--dry-run"]))
 
 
 def test_refuses_to_overwrite_same_day_results(dry_run_dir) -> None:
     with pytest.raises(SystemExit):
-        arun(lambda: run.main(["--dry-run", "--out", str(dry_run_dir)]))
+        asyncio.run(run.main(["--dry-run", "--out", str(dry_run_dir)]))
 
 
 def test_rejudge_rewrites_summary_with_labels(dry_run_dir, tmp_path) -> None:
