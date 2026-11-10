@@ -39,7 +39,7 @@ def failure_cause(record: dict) -> str | None:
     """최종 실패 원인(ROC-211 코드 기준). 성공이면 None.
 
     AI_UNAVAILABLE는 LLM 호출, INSIGHT_VALIDATION_FAILED는 검증, NO_DATA는 표본 부족이다.
-    검증 실패라도 마지막 시도가 smallSample 검사만 어겼다면 표본 부족으로 센다.
+    소표본 인용(smallSample 검사 실패)은 검증 실패이며 NO_DATA로 보지 않는다(ADR 2026-11-09 결정 1). 검사 항목 표로만 드러난다.
     """
     if record["status"] == "COMPLETED":
         return None
@@ -49,9 +49,6 @@ def failure_cause(record: dict) -> str | None:
     if code == "NO_DATA":
         return CAUSE_SMALL_SAMPLE
     if code == "INSIGHT_VALIDATION_FAILED":
-        last = record.get("failedAttempts") or [{"reasons": []}]
-        if check_names(last[-1]["reasons"]) == {"smallSample"}:
-            return CAUSE_SMALL_SAMPLE
         return CAUSE_VALIDATION
     return CAUSE_OTHER
 
@@ -104,6 +101,51 @@ def summarize_repeat(records: list[dict]) -> dict:
     }
 
 
+class OverBudget(Exception):
+    """누적 비용이 상한을 넘어 이 회차를 시작하지 않는다."""
+
+
+class BudgetGate:
+    """run_once가 얻는 세마포어. 실제 실행 직전에 누적 비용을 확인해 상한을 넘었으면 들어가지 못하게 한다."""
+
+    def __init__(self, concurrency: int, max_cost: float) -> None:
+        self.sem = asyncio.Semaphore(concurrency)
+        self.max_cost = max_cost
+        self.spent = 0.0
+
+    async def __aenter__(self) -> None:
+        await self.sem.acquire()
+        if self.spent > self.max_cost:
+            self.sem.release()
+            raise OverBudget
+
+    async def __aexit__(self, *exc) -> None:
+        self.sem.release()
+
+
+async def run_all(run_once, cases, runs: int, max_cost: float, concurrency: int):
+    """회차를 번호순으로 돌린다(입력별 회차 수가 고르게 쌓인다). (기록, 비용 상한으로 멈췄는지)를 돌려준다.
+
+    이미 시작한 동시 실행은 끝까지 가므로 상한을 동시 실행 수만큼은 넘을 수 있다.
+    """
+    gate = BudgetGate(concurrency, max_cost)
+    records: list[dict] = []
+    stopped = False
+
+    async def one(case, run_no: int) -> None:
+        nonlocal stopped
+        try:
+            record = await run_once(case, run_no, gate)
+        except OverBudget:
+            stopped = True
+            return
+        gate.spent += sum(u.get("total_cost", 0) for u in record["usage"])
+        records.append(record)
+
+    await asyncio.gather(*(one(c, n) for n in range(1, runs + 1) for c in cases))
+    return records, stopped
+
+
 def pct(part: int, whole: int) -> str:
     return f"{part}/{whole} ({part / whole:.1%})" if whole else "-"
 
@@ -140,7 +182,7 @@ def markdown(meta: dict, summary: dict, names: dict[int, str]) -> str:
     ] or ["| (실패 없음) | 0 | - |"]
     lines += [
         "",
-        "원인은 ROC-211 코드로 정했다: AI_UNAVAILABLE=LLM 호출, INSIGHT_VALIDATION_FAILED=검증(마지막 시도가 smallSample만 어겼으면 표본 부족), NO_DATA=표본 부족, 그 밖=기타.",
+        "원인은 ROC-211 코드로 정했다: AI_UNAVAILABLE=LLM 호출, INSIGHT_VALIDATION_FAILED=검증, NO_DATA=표본 부족, 그 밖=기타.",
         "",
         "## 검사 항목별 실패 시도 수",
         "",
@@ -194,30 +236,24 @@ async def main() -> None:
         sys.exit("--runs를 바꿔 돌릴 때는 --out으로 다른 폴더를 지정하세요.")
     out = args.out or OUT_DIR
     chosen = [int(n) for n in args.cases.split(",")]
+    unknown = set(chosen) - {c.no for c in CASES}
+    if unknown:
+        sys.exit(f"cases.py에 없는 사례 번호: {sorted(unknown)}")
     cases = [c for c in CASES if c.no in chosen]
 
-    run.record_calls()
-    limit = asyncio.Semaphore(run.CONCURRENCY)
-    records: list[dict] = []
-    spent = 0.0
-    stopped = False
-
-    async def one(case, run_no: int) -> None:
-        nonlocal spent, stopped
-        # 이미 시작한 회차는 끝까지 간다. 동시 실행 수만큼은 상한을 조금 넘을 수 있다.
-        if spent > args.max_cost:
-            stopped = True
-            return
-        record = await run.run_once(case, run_no, limit)
-        spent += sum(u.get("total_cost", 0) for u in record["usage"])
-        records.append(record)
-
-    started = time.perf_counter()
-    # 회차를 번호순으로 돌려 입력별 회차 수가 고르게 쌓이게 한다.
-    await asyncio.gather(*(one(c, n) for n in range(1, args.runs + 1) for c in cases))
     today = datetime.now(ZoneInfo("Asia/Seoul")).date().isoformat()
-    out.mkdir(parents=True, exist_ok=True)
     md_path, json_path = (out / f"insight-repeat-{today}{e}" for e in (".md", ".json"))
+    # 비용을 쓰기 전에 거부한다. 기존 결과는 덮어쓰지 않는다.
+    if md_path.exists() or json_path.exists():
+        sys.exit(
+            f"{md_path.name}·{json_path.name}가 이미 있습니다. --out으로 다른 폴더를 지정하세요."
+        )
+    run.record_calls()
+    started = time.perf_counter()
+    records, stopped = await run_all(
+        run.run_once, cases, args.runs, args.max_cost, run.CONCURRENCY
+    )
+    out.mkdir(parents=True, exist_ok=True)
     meta = {
         "date": today,
         "model": run.settings.INSIGHT_MODEL,
