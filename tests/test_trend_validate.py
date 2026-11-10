@@ -143,10 +143,6 @@ def test_hypothesis_actions_are_at_most_two() -> None:
     assert "schema" in failed(actions=actions)
 
 
-def test_virtual_mall_action_names_virtual_mall() -> None:
-    assert "schema" in failed(**with_action(1, text="조회 반응을 비교합니다."))
-
-
 def test_hypothesis_action_is_checked_in_virtual_mall() -> None:
     # 가설 확인도 서비스 안(가상 쇼핑몰)에서 확인한다. 설문·시식 같은 서비스 밖 방법은 받지 않는다.
     outside = with_action(

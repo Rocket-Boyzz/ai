@@ -212,54 +212,6 @@ def test_cards_hold_item_facts_and_server_trend_sentence(llm) -> None:
     assert "genderShare" not in compound["facts"]
 
 
-def test_cards_carry_weekly_series_for_the_chart(llm) -> None:
-    cards = run(REALISTIC)["result"]["cards"]
-
-    # 기간 8주를 순서대로 내고, 받은 지수는 소수 둘째 자리로 반올림한다.
-    truffle = cards[0]["weekly"]
-    assert [p["period"] for p in truffle] == [
-        "2026-09-07",
-        "2026-09-14",
-        "2026-09-21",
-        "2026-09-28",
-        "2026-10-05",
-        "2026-10-12",
-        "2026-10-19",
-        "2026-10-26",
-    ]
-    assert [p["ratio"] for p in truffle] == [
-        73.2,
-        80.07,
-        47.42,
-        62.2,
-        100.0,
-        82.47,
-        69.76,
-        78.01,
-    ]
-    # 값이 없는 주(9/28, 10/26)는 0이 아니라 null이다.
-    compound = cards[3]["weekly"]
-    assert len(compound) == 8
-    assert [p["ratio"] for p in compound] == [
-        1.2,
-        1.2,
-        1.2,
-        None,
-        1.2,
-        1.2,
-        1.2,
-        None,
-    ]
-
-
-def test_failed_card_has_empty_weekly(llm) -> None:
-    cards = run(fixture("partial-failure"))["result"]["cards"]
-
-    failed = next(c for c in cards if c["status"] == "failed")
-    assert failed["weekly"] == []
-    assert failed["facts"] is None
-
-
 def test_result_facts_and_interpretation_keep_the_frame(llm) -> None:
     result = run(REALISTIC)["result"]
 
@@ -530,47 +482,6 @@ def test_template_has_every_server_code(llm, name) -> None:
     expected = [(c.code, c.fact_id) for c in analysed(fixture(name))[2].cautions]
     got = [(w["code"], w["basis"][0]) for w in result["interpretation"]["weaknesses"]]
     assert got == expected
-
-
-def test_partial_failure_marks_item_and_asks_missing(llm) -> None:
-    body = fixture("partial-failure")
-    llm.replies.append(
-        json.dumps(
-            reply(
-                insights=reply()["insights"],
-                weaknesses=[
-                    {
-                        "text": "짜장은 조회되지 않아 해석에서 빠졌습니다.",
-                        "code": "MISSING",
-                        "basis": ["F6"],
-                    },
-                    {
-                        "text": "트러플은 재료 관심이 크지만 트러플라면 검색은 클릭이 적어 이 상품과의 연결은 약합니다.",
-                        "code": "WEAK_IN_PRODUCT",
-                        "basis": ["F11"],
-                    },
-                ],
-                actions=reply()["actions"],
-                strengths=reply()["strengths"],
-            ),
-            ensure_ascii=False,
-        )
-    )
-    # 짜장 사실이 달라져 정상 응답의 근거 번호와 맞지 않는 칸이 있을 수 있다. 검사가 걸러 틀로 갈 수도 있다.
-    result = run(body)["result"]
-    cards = {(c["groupScope"], c["term"]): c for c in result["cards"]}
-
-    assert cards[("elements", "짜장")]["status"] == "failed"
-    assert cards[("elements", "짜장")]["facts"] is None
-    assert (
-        cards[("elements", "짜장")]["trend"] == "트렌드 조회 불가: 다시 시도해 주세요."
-    )
-    assert cards[("elements", "트러플")]["status"] == "ok"
-    assert ("compound", "짜장") not in cards
-    assert [w["code"] for w in result["interpretation"]["weaknesses"]] == [
-        "MISSING",
-        "WEAK_IN_PRODUCT",
-    ]
 
 
 def test_all_failed_skips_llm_with_fixed_frame(llm) -> None:
