@@ -9,8 +9,9 @@
 | 파일 | 내용 |
 |---|---|
 | `cases.py` | 직접 만든 문장 45개(맥락·정답·group·기준·출처). 문장은 확정본이라 고치지 않는다 |
-| `judge_system.md`, `judge_user.md` | LLM 판정 프롬프트. 평가 전용이라 `app/prompts`에 두지 않는다. 직접 만든 문장과 겹치는 구체 표현을 넣지 않고 기준은 추상 정의로만 쓴다(측정 오염 방지). `cases.py`의 `LEAK_TERMS`와 공백 뺀 5자 공통 부분 문자열 금지를 테스트가 본다 |
-| `core.py` | 문장 나누기, 규칙 판정, 실제 출력 문장 모으기, 프롬프트 만들기, LLM 응답 검증(LLM·네트워크 없음) |
+| `app/prompts/banned_judge_system.md`, `banned_judge_user.md` | LLM 판정 프롬프트. 서비스가 같은 파일을 쓴다(측정과 서비스가 같은 프롬프트여야 측정 결과가 유효하다. 2026-11-10 ROC-253 범위 3에서 evals에서 옮김). 직접 만든 문장과 겹치는 구체 표현을 넣지 않고 기준은 추상 정의로만 쓴다(측정 오염 방지). `cases.py`의 `LEAK_TERMS`와 공백 뺀 5자 공통 부분 문자열 금지를 테스트가 본다. 프롬프트를 바꾸면 이 측정을 다시 돌려 확인한다 |
+| `app/tools/banned_judge.py` | 문장 나누기, 프롬프트 만들기, LLM 응답 검증, 응답 스키마. 서비스와 측정이 함께 쓴다 |
+| `core.py` | 규칙 판정, 실제 출력 문장 모으기(LLM·네트워크 없음). 문장 나누기는 `app/tools/banned_judge.py`를 쓴다 |
 | `summary.py` | 집계(단위 만들기·다수결·잡는 비율·오탐·흔들림·결론)와 labels 읽기 |
 | `report.py` | 결과 표(`.md`) 쓰기 |
 | `run.py` | 실행. LLM 호출·시간·usage 수집, 결과 파일 쓰기, `--rejudge` |

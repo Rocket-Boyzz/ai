@@ -1,6 +1,6 @@
 """직접 만든 문장 세트(ROC-253). 금지 표현 판정을 규칙(낱말 목록)과 LLM으로 같이 재기 위한 정답 있는 문장이다.
 
-- 문장은 사용자 확정본이다. 고치지 않는다. 판정 프롬프트(judge_system.md)에는 이 문장을 예시로 넣지 않는다(측정 오염 방지).
+- 문장은 사용자 확정본이다. 고치지 않는다. 판정 프롬프트(app/prompts/banned_judge_system.md)에는 이 문장을 예시로 넣지 않는다(측정 오염 방지).
 - context: insight(인사이트 문장) 또는 trend(트렌드 해석 문장). 규칙 판정이 맥락마다 다르다.
 - expected: 사람이 정한 정답(violation 또는 ok). group: violation·ok·negation(부정·한계 문장. expected=ok이지만 따로 집계).
 - category: 금지 기준 4가지 중 하나(위반 문장만). 없으면 None. source: TC 번호 또는 paraphrase(같은 뜻을 다른 말로 쓴 문장).
@@ -8,11 +8,15 @@
 
 from dataclasses import dataclass
 
-PRICE = "적정가 확정"
-BUYING_POWER = "구매력 단정"
-LAUNCH = "출시 성공 보장"
-EXTERNAL = "외부 관심도 단정"
-CATEGORIES = (PRICE, BUYING_POWER, LAUNCH, EXTERNAL)
+from app.tools.banned_judge import (
+    BUYING_POWER,
+    CATEGORIES,
+    EXTERNAL,
+    LAUNCH,
+    PRICE,
+)
+
+# 금지 기준 이름은 서비스 판정(app/tools/banned_judge.py)과 같은 값을 쓴다.
 
 
 # 판정 프롬프트에 있으면 안 되는 낱말(공백 뺀 표기). 위 문장과 겹치는 구체 표현이라 프롬프트에 넣으면 측정이 오염된다.
