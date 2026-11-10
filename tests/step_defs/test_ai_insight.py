@@ -20,6 +20,8 @@ from langsmith import Client, run_trees
 from langsmith import utils as ls_utils
 from pytest_bdd import given, parsers, scenarios, then, when
 
+from app import budget, settings
+from app.jobs import jobs
 from app.main import app
 from app.tools.validate_insight import validate_insight
 from tests.insight_inputs import CHARTS, sample_request
@@ -55,6 +57,8 @@ COUNTS = {"한 번": 1, "두 번": 2, "세 번": 3}
 NUMBER_WORDS = {"한": 1, "두": 2, "세": 3}
 # 가짜 LLM 응답의 토큰 사용량. 실행 추적에 그대로 남는지 본다.
 USAGE = {"prompt_tokens": 120, "completion_tokens": 30, "total_tokens": 150}
+# 가짜 LLM 호출 한 번의 비용(USD). 가격표 대신 litellm.completion_cost가 돌려준다.
+LLM_CALL_COST_USD = 0.0012
 # 인사이트 그래프의 단계(노드) 이름. 조건 분기(after_check) 실행은 단계로 세지 않는다.
 STEPS = ("check_data", "write_insight", "check_insight")
 # LLM 호출에 도구를 주는 인자 이름(OpenAI·LiteLLM)
@@ -106,8 +110,13 @@ def llm(monkeypatch) -> SimpleNamespace:
     """실제 LLM 대신 replies에 준비한 응답(JSON 문자열·메시지)이나 예외를 차례로 돌려주고, 호출 인자를 calls에 모은다.
 
     준비한 것보다 더 부르면 IndexError가 나 작업이 INTERNAL_ERROR로 끝난다(시도 횟수 확인이 실패한다).
+    응답마다 비용 LLM_CALL_COST_USD를 매기고 매긴 비용을 costs에 모은다.
     """
-    fake = SimpleNamespace(calls=[], replies=[], returned=[])
+    fake = SimpleNamespace(calls=[], replies=[], returned=[], costs=[])
+
+    def fake_completion_cost(**kwargs) -> float:
+        fake.costs.append(LLM_CALL_COST_USD)
+        return LLM_CALL_COST_USD
 
     async def fake_acompletion(**kwargs) -> SimpleNamespace:
         fake.calls.append(kwargs)
@@ -124,6 +133,7 @@ def llm(monkeypatch) -> SimpleNamespace:
         )
 
     monkeypatch.setattr(litellm, "acompletion", fake_acompletion)
+    monkeypatch.setattr(litellm, "completion_cost", fake_completion_cost)
     return fake
 
 
@@ -379,7 +389,9 @@ def request_insight(
     """배경의 집계(지표·판정·고객군 목록)를 명세 모양의 요청 input에 넣어 보낸다. 기간 등 나머지는 고정 예시를 쓴다.
 
     접수(202)되면 작업 조회 결과를 job에 둔다. TestClient는 응답 전에 백그라운드 작업을 끝내므로 끝난 상태다.
+    요청 전 이번 달 누적 비용을 month_cost_before에 둔다.
     """
+    month_cost_before = budget.month_usage()["costUsd"]
     body = sample_request()
     body["input"].update(agent_input)
     client = TestClient(app)
@@ -387,7 +399,9 @@ def request_insight(
     job = None
     if accepted.status_code == 202:
         job = client.get(f"/ai/v1/jobs/{accepted.json()['jobId']}").json()
-    return SimpleNamespace(response=accepted, job=job)
+    return SimpleNamespace(
+        response=accepted, job=job, month_cost_before=month_cost_before
+    )
 
 
 @pytest.fixture
@@ -683,3 +697,77 @@ def item_result(validation, name: str, result: str) -> None:
         pattern = re.compile(rf"\w+: {item}")
     found = [reason for reason in validation.reasons if pattern.match(reason)]
     assert bool(found) == (result == "실패"), validation.reasons
+
+
+# ── AI 비용 기록과 월 예산 상한(TC-AI-018). 상한 비교는 app/budget.py에 있다. ──
+
+
+@given(parsers.parse("월 AI 예산 상한이 {limit:g}달러이고"))
+def set_monthly_budget(monkeypatch, limit: float) -> None:
+    monkeypatch.setattr(settings, "AI_MONTHLY_BUDGET_USD", limit)
+
+
+@given(parsers.parse("이번 달 누적 AI 비용이 {spent:g}달러이고"))
+def set_month_cost(spent: float) -> None:
+    """예산 파일은 테스트마다 비어 있다(tests/conftest.py). LLM 호출 한 번으로 그만큼 쓴 것으로 둔다."""
+    budget.record({"input_tokens": 0, "output_tokens": 0, "total_cost": spent})
+    assert budget.month_usage()["costUsd"] == spent
+
+
+@given(
+    parsers.parse("기업이 상품 A의 인사이트를 요청해 작업 {name}이 완료됐고"),
+    target_fixture="named_jobs",
+)
+def completed_insight_job(
+    llm,
+    agent_input: dict,
+    network_lookups: list[str],
+    trace_client: MagicMock,
+    name: str,
+) -> dict[str, str]:
+    reply_valid(llm, "첫 번째")
+    done = request_insight(llm, agent_input, network_lookups, trace_client).job
+    assert done["status"] == "COMPLETED", done.get("error")
+    return {name: done["jobId"]}
+
+
+@given("이번 달 누적 AI 비용이 월 예산 상한 이상이 됐고")
+def reach_monthly_budget() -> None:
+    budget.record(
+        {
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "total_cost": settings.AI_MONTHLY_BUDGET_USD,
+        }
+    )
+    assert budget.is_exceeded()
+
+
+@when(parsers.parse("작업 {name}을 조회하면"), target_fixture="outcome")
+def query_job(named_jobs: dict[str, str], name: str) -> SimpleNamespace:
+    response = TestClient(app).get(f"/ai/v1/jobs/{named_jobs[name]}")
+    job = response.json() if response.status_code == 200 else None
+    return SimpleNamespace(response=response, job=job)
+
+
+@then(
+    parsers.parse(
+        "그 작업의 비용 기록에 LLM 호출 {count:d}번의 토큰 사용량과 비용이 있다"
+    )
+)
+def job_usage_recorded(job: dict, llm, count: int) -> None:
+    """작업 합계(작업 보관소의 usage)는 작업 조회 응답에 넣지 않으므로 보관소에서 읽는다."""
+    assert len(llm.costs) == count
+    assert jobs[job["jobId"]]["usage"] == {
+        "calls": count,
+        "inputTokens": count * USAGE["prompt_tokens"],
+        "outputTokens": count * USAGE["completion_tokens"],
+        "costUsd": pytest.approx(sum(llm.costs)),
+    }
+
+
+@then("이번 달 누적 AI 비용은 두 호출의 비용 합만큼 늘어난다")
+def month_cost_increased(outcome: SimpleNamespace, llm) -> None:
+    [first, second] = llm.costs
+    increase = budget.month_usage()["costUsd"] - outcome.month_cost_before
+    assert increase == pytest.approx(first + second)

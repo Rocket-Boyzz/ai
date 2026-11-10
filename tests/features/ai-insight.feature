@@ -675,7 +675,7 @@ Feature: AI 인사이트 검증
   #   (ai app/budget.py·main.py budget_exceeded, ai #100, ROC-77 결정 2026-11-09)
   # 메모: qa는 2026-11-09 15:39에 NFR-009를 범위에서 제외했지만, 같은 날 16:33 ROC-77이 상한 20달러로 결정했고 2026-11-10 병합·Jira 완료됐다.
   #   최신 결정을 따라 시나리오를 되살렸다(project-context 11-1). 생성 접수 네 곳은 같은 검사를 거치므로 인사이트 접수로 대표한다
-  @TC-AI-018 @P2 @NFR-009 @AI @todo
+  @TC-AI-018 @P2 @NFR-009 @AI
   Scenario: 인사이트 요청마다 다시 만든 호출까지 LLM 비용을 기록한다
     Given LLM이 첫 번째 응답에서 가상 구매 전환율을 20%로 인용하고
     And LLM이 두 번째 응답에서 가상 구매 전환율을 15%로 인용하고
@@ -685,7 +685,7 @@ Feature: AI 인사이트 검증
 
   # 설계 기법: 경계값 (상한 바로 아래 / 상한 / 상한 초과)
   # 기준: 누적이 상한과 같아도 거절한다(ai budget.is_exceeded, 누적 ≥ 상한)
-  @TC-AI-018 @P2 @NFR-009 @AI @todo
+  @TC-AI-018 @P2 @NFR-009 @AI
   Scenario Outline: 이번 달 누적 AI 비용이 월 예산 상한 이상이면 인사이트를 만들지 않고 AI_BUDGET_EXCEEDED를 돌려준다
     Given 월 AI 예산 상한이 20달러이고
     And 이번 달 누적 AI 비용이 <누적 비용>달러이고
@@ -699,7 +699,7 @@ Feature: AI 인사이트 검증
       | 20        |
       | 20.01     |
 
-  @TC-AI-018 @P2 @NFR-009 @AI @todo
+  @TC-AI-018 @P2 @NFR-009 @AI
   Scenario: 이번 달 누적 AI 비용이 월 예산 상한보다 적으면 인사이트 요청을 받는다
     Given 월 AI 예산 상한이 20달러이고
     And 이번 달 누적 AI 비용이 19.99달러이고
@@ -707,7 +707,7 @@ Feature: AI 인사이트 검증
     Then 응답 상태 코드는 202이다
 
   # 설계 기법: 동등 분할 (생성 접수 / 작업 조회)
-  @TC-AI-018 @P2 @NFR-009 @AI @todo
+  @TC-AI-018 @P2 @NFR-009 @AI
   Scenario: 월 예산 상한에 이르러도 이미 만든 인사이트 작업은 조회할 수 있다
     Given 기업이 상품 A의 인사이트를 요청해 작업 J1이 완료됐고
     And 이번 달 누적 AI 비용이 월 예산 상한 이상이 됐고
