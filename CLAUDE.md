@@ -63,8 +63,9 @@
 ## 금지 표현 LLM 판정 (ROC-253)
 - 금지 표현 검사는 규칙(낱말 목록, 바닥)과 LLM 판정 두 겹이다. 인사이트·트렌드 해석 그래프에서 규칙 검사를 통과해 나가는 최종 LLM 출력 한 번만 문장 뜻으로 판정한다(`judge_banned` 노드, `app/tools/banned_judge.py`). 재시도 시도·실패한 작업·서버 틀 문장(`textSource: template`)은 판정하지 않는다.
 - 경고(기록)만 한다(2026-11-10 결정, ai ADR `2026-11-10-banned-phrase-rule-and-llm-warn`). 결과·상태·재시도·API 응답은 바꾸지 않고, 로그 한 줄(`금지 표현 LLM 판정 …`, 문장·이유 원문 없음)·LangSmith 판정 실행(위반 문장 번호·칸·기준·이유)·메트릭에만 남긴다.
-- 판정은 결과가 나가기 전에 기다리므로 작업 시간에 더해진다(측정 중앙값 8.5초). 시간 초과·LLM 오류·형식 오류·예산 초과는 재시도 없이 건너뛰고 작업은 그대로 `COMPLETED`다.
-- 설정: `BANNED_JUDGE_MODE`(`warn` 기본·`off`, 그 밖의 값은 off로 보고 기동 때 경고 로그), `BANNED_JUDGE_MODEL`(기본 `DEFAULT_LLM_MODEL`), `BANNED_JUDGE_TIMEOUT_SECONDS`(기본 15). 프롬프트는 `app/prompts/banned_judge_*.md`이고 측정(`evals/judge/`)과 같은 파일이다. 바꾸면 측정을 다시 돌려 확인한다.
+- 판정은 결과가 나가기 전에 기다리므로 작업 시간에 더해진다(측정 중앙값: 인사이트 8.25초·트렌드 12.2초, 상한은 각각 15초·25초). 시간 초과·LLM 오류·형식 오류·예산 초과, 판정 단계의 내부 오류(기록·메트릭 등)는 재시도 없이 건너뛰고 작업은 그대로 `COMPLETED`다.
+- 비용은 월 예산 누적과 작업 사용량에 들어가지만, 시간 초과로 취소된 호출은 응답을 못 받아 잡히지 않을 수 있다.
+- 설정: `BANNED_JUDGE_MODE`(`warn` 기본·`off`, 그 밖의 값은 off로 보고 기동 때 경고 로그), `BANNED_JUDGE_MODEL`(기본 `DEFAULT_LLM_MODEL`), `BANNED_JUDGE_INSIGHT_TIMEOUT_SECONDS`(기본 15)·`BANNED_JUDGE_TREND_TIMEOUT_SECONDS`(기본 25). 프롬프트는 `app/prompts/banned_judge_*.md`이고 측정(`evals/judge/`)과 같은 파일이다. 바꾸면 측정을 다시 돌려 확인한다.
 
 ## 메트릭 (Prometheus)
 - 경로: `GET /metrics`(Prometheus 텍스트 형식). API와 같은 포트(8000)이고 인증은 없다. 내부망에서만 열려 있어야 한다(`app/metrics.py`).
