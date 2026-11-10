@@ -1,7 +1,8 @@
 """ROC-210(공통 ADR-061): result.insight의 charts·강조. schema 검사가 charts를 보고, 강조가 있어도 기존 검사가 그대로 동작한다.
 
 강조 규칙(항목당 2곳 이하, evidence 금지 등)과 차트 표시 기준은 프롬프트 규칙이라 검사하지 않는다. mock만 표시 기준을 코드로 적용한다.
-TC 시나리오 없음: ROC-210 — charts 스키마 검사와 강조가 있어도 기존 검사가 동작하는지(ai-insight.feature에 해당 시나리오 없음).
+charts 스키마는 TC-AI-032가, 강조(**) 사이에 낀 금지 표현은 TC-AI-033이 ai-insight.feature에서 확인한다.
+여기에는 시나리오에 없는 세밀한 경우(실패 사유 문자열, 다른 값·키 순서, 별표만 있는 항목, next 강조, 결과에 강조가 남는지, mock charts, 문장 수)만 둔다.
 """
 
 import json
@@ -30,12 +31,6 @@ def run(reply: dict, agent_input: dict | None = None):
 
 def with_charts(charts) -> dict:
     return BASE_REPLY | {"charts": charts}
-
-
-def test_base_reply_with_all_boolean_charts_passes() -> None:
-    result = run(BASE_REPLY)
-    assert result.passed, result.reasons
-    assert BASE_REPLY["charts"] == CHARTS
 
 
 @pytest.mark.parametrize(
@@ -107,12 +102,6 @@ def test_emphasized_unknown_number_fails_numbers() -> None:
     result = run(reply)
     assert result.checks["schema"] == "pass"
     assert result.checks["numbers"] == "fail"
-
-
-def test_emphasized_banned_phrase_fails_banned_phrases() -> None:
-    reply = BASE_REPLY | {"improve": "가격 점검 신호가 없고 **성공을 보장합니다**."}
-    result = run(reply)
-    assert result.checks["bannedPhrases"] == "fail"
 
 
 def test_emphasized_judgement_names_do_not_break_judgement_check() -> None:
@@ -214,19 +203,6 @@ def test_mock_insight_with_charts_passes_all_checks() -> None:
 
 
 # ── 강조가 검사를 빠져나가지 못한다(검사 전에 `**`를 벗긴다) ──
-
-
-@pytest.mark.parametrize(
-    "improve",
-    [
-        "가격 점검 신호가 없고 **적정** 가격입니다.",
-        "가격 점검 신호가 없고 반드**시 성공합니다.",
-        "가격 점검 신호가 없고 확실**히 팔립니다.",
-    ],
-    ids=["appropriate-price", "surely-success", "surely-sell"],
-)
-def test_emphasis_inside_banned_phrase_still_fails(improve) -> None:
-    assert run(BASE_REPLY | {"improve": improve}).checks["bannedPhrases"] == "fail"
 
 
 def test_emphasis_inside_judgement_pattern_still_fails_judgement() -> None:
