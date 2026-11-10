@@ -5,7 +5,7 @@
     "commit": "09b1897",
     "runsPerCase": 3,
     "json": "insight-2026-11-10.json",
-    "rejudgedCommit": "1464b83"
+    "rejudgedCommit": "c816a73"
   },
   "summary": {
     "cases": 10,
@@ -23,8 +23,15 @@
     ],
     "runs": 30,
     "completed": 30,
-    "numbersPassed": 30,
+    "numbersByAttempt": {
+      "attempts": 31,
+      "judged": 31,
+      "passed": 31,
+      "schemaFailed": 0,
+      "llmErrors": 0
+    },
     "numbersRate": 1.0,
+    "completedNumbersPassed": 30,
     "passed": true,
     "llmCalls": 31,
     "attempts": 31,
