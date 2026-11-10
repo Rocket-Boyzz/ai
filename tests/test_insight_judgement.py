@@ -476,3 +476,24 @@ def test_next_outside_virtual_mall_fails(text, word) -> None:
 )
 def test_real_purchase_mentions_outside_next_or_excluded_pass(field, text) -> None:
     assert reasons_for(field, text, with_sample("judgeable")) == []
+
+
+# 한자(CJK 통합 한자)가 섞인 글 항목·next는 bannedPhrases 실패다. 사례 9 2회 next 원문.
+@pytest.mark.parametrize(
+    ("field", "text", "found"),
+    [
+        (
+            "next",
+            "年령대 40대와 20대·30대·40대의 여성 및 남성 조합은 표본을 더 모아 반응을 확인합니다.",
+            "年",
+        ),
+        ("limit", "表본이 적은 고객군은 해석에 限계가 있습니다.", "表限"),
+        # 강조를 벗기고 본다
+        ("summary", "가상 구매 **反**응을 관찰했습니다.", "反"),
+    ],
+)
+def test_hanja_in_text_fails(field, text, found) -> None:
+    name = "next[0]" if field == "next" else field
+    assert reasons_for(field, text, with_sample("judgeable")) == [
+        f"bannedPhrases: {name}에 한자 '{found}'. 한글로 써야 함"
+    ]
