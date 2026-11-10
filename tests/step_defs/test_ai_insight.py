@@ -55,6 +55,15 @@ LLM_ERRORS = {
     "공급자 서버 오류(503)": TRANSIENT_ERRORS["unavailable"],
     "인증 오류(401)": CONFIG_ERRORS["auth"],
 }
+# 문장 속 charts 값 → 인사이트에 넣을 값. None은 charts 키를 빼는 것이다.
+CHARTS_VALUES = {
+    "없음": None,
+    "limit 키가 빠진 값": {k: v for k, v in CHARTS.items() if k != "limit"},
+    "다섯 키에 next 키를 더한 값": {**CHARTS, "next": True},
+    'summary가 문자열 "true"인 값': {**CHARTS, "summary": "true"},
+    "summary가 숫자 1인 값": {**CHARTS, "summary": 1},
+    "다섯 키 모두 boolean인 값": {**CHARTS, "target": False, "risk": False},
+}
 
 
 class ToolCall:
@@ -218,6 +227,15 @@ def empty_field(insight: dict, name: str) -> None:
 def all_fields_and_charts_filled(insight: dict) -> None:
     assert all(insight[name] for name in VALID_INSIGHT)
     assert set(insight["charts"]) == {"summary", "target", "improve", "risk", "limit"}
+
+
+@given(parsers.parse("생성된 인사이트의 charts가 {charts}이고"))
+def set_charts(insight: dict, charts: str) -> None:
+    value = CHARTS_VALUES[charts]
+    if value is None:
+        del insight["charts"]
+    else:
+        insight["charts"] = value
 
 
 @given(parsers.parse("근거 지표에 {metric} {value:d}%가 있고"))
