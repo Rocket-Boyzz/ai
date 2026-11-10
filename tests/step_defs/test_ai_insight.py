@@ -57,8 +57,9 @@ COUNTS = {"한 번": 1, "두 번": 2, "세 번": 3}
 NUMBER_WORDS = {"한": 1, "두": 2, "세": 3}
 # 가짜 LLM 응답의 토큰 사용량. 실행 추적에 그대로 남는지 본다.
 USAGE = {"prompt_tokens": 120, "completion_tokens": 30, "total_tokens": 150}
-# 가짜 LLM 호출 한 번의 비용(USD). 가격표 대신 litellm.completion_cost가 돌려준다.
-LLM_CALL_COST_USD = 0.0012
+# 가짜 LLM 호출의 비용(USD), 호출 순서대로. 가격표 대신 litellm.completion_cost가 돌려준다.
+# 호출마다 값이 달라야 다른 호출의 비용을 대신 더하는 회귀가 드러난다.
+LLM_CALL_COSTS_USD = (0.0012, 0.0034, 0.0056)
 # 인사이트 그래프의 단계(노드) 이름. 조건 분기(after_check) 실행은 단계로 세지 않는다.
 STEPS = ("check_data", "write_insight", "check_insight")
 # LLM 호출에 도구를 주는 인자 이름(OpenAI·LiteLLM)
@@ -110,13 +111,14 @@ def llm(monkeypatch) -> SimpleNamespace:
     """실제 LLM 대신 replies에 준비한 응답(JSON 문자열·메시지)이나 예외를 차례로 돌려주고, 호출 인자를 calls에 모은다.
 
     준비한 것보다 더 부르면 IndexError가 나 작업이 INTERNAL_ERROR로 끝난다(시도 횟수 확인이 실패한다).
-    응답마다 비용 LLM_CALL_COST_USD를 매기고 매긴 비용을 costs에 모은다.
+    응답마다 호출 순서대로 LLM_CALL_COSTS_USD의 비용을 매기고 매긴 비용을 costs에 모은다.
     """
     fake = SimpleNamespace(calls=[], replies=[], returned=[], costs=[])
 
     def fake_completion_cost(**kwargs) -> float:
-        fake.costs.append(LLM_CALL_COST_USD)
-        return LLM_CALL_COST_USD
+        cost = LLM_CALL_COSTS_USD[len(fake.costs)]
+        fake.costs.append(cost)
+        return cost
 
     async def fake_acompletion(**kwargs) -> SimpleNamespace:
         fake.calls.append(kwargs)
