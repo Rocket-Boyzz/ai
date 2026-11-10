@@ -46,6 +46,8 @@ FILLER_SENTENCE = "반응을 더 지켜봐야 합니다."
 # 문장 속 순서·횟수 → 숫자
 ORDINALS = {"첫 번째": 1, "두 번째": 2, "세 번째": 3}
 COUNTS = {"한 번": 1, "두 번": 2, "세 번": 3}
+# 문장 속 개수 → 숫자
+NUMBER_WORDS = {"한": 1, "두": 2, "세": 3}
 # LLM 호출에 도구를 주는 인자 이름(OpenAI·LiteLLM)
 TOOL_ARGS = {"tools", "functions", "tool_choice", "function_call"}
 # 문장 속 LLM 호출 오류 → 테스트용 예외
@@ -319,15 +321,58 @@ def llm_call_fails(llm, order: str | None, error: str) -> None:
     prepare_reply(llm, order or "첫 번째", LLM_ERRORS[error]())
 
 
-@when("기업이 상품 A의 인사이트를 요청하면", target_fixture="job")
-def request_insight(llm, agent_input: dict, network_lookups: list[str]) -> dict:
-    """배경의 집계(지표·판정·고객군 목록)를 명세 모양의 요청 input에 넣어 보낸다. 기간 등 나머지는 고정 예시를 쓴다."""
+@when("기업이 상품 A의 인사이트를 요청하면", target_fixture="outcome")
+def request_insight(
+    llm, agent_input: dict, network_lookups: list[str]
+) -> SimpleNamespace:
+    """배경의 집계(지표·판정·고객군 목록)를 명세 모양의 요청 input에 넣어 보낸다. 기간 등 나머지는 고정 예시를 쓴다.
+
+    접수(202)되면 작업 조회 결과를 job에 둔다. TestClient는 응답 전에 백그라운드 작업을 끝내므로 끝난 상태다.
+    """
     body = sample_request()
     body["input"].update(agent_input)
     client = TestClient(app)
     accepted = client.post("/ai/v1/insights", json=body)
-    assert accepted.status_code == 202, accepted.text
-    return client.get(f"/ai/v1/jobs/{accepted.json()['jobId']}").json()
+    job = None
+    if accepted.status_code == 202:
+        job = client.get(f"/ai/v1/jobs/{accepted.json()['jobId']}").json()
+    return SimpleNamespace(response=accepted, job=job)
+
+
+@pytest.fixture
+def job(outcome: SimpleNamespace) -> dict:
+    """작업 조회 응답. 접수가 거절됐으면 작업이 없으므로 실패시킨다."""
+    assert outcome.job is not None, outcome.response.text
+    return outcome.job
+
+
+@given(parsers.parse("인사이트 요청 input의 지표 {metric} 값이 {value}이고"))
+def set_raw_metric(agent_input: dict, metric: str, value: str) -> None:
+    """값을 JSON으로 읽어 그대로 넣는다("15"는 문자열, true·null은 참거짓·빈 값)."""
+    agent_input["metrics"][metric] = json.loads(value)
+
+
+@then(parsers.parse("오류 코드는 {code}다"))
+def response_error_code(outcome: SimpleNamespace, code: str) -> None:
+    assert outcome.response.json()["error"]["code"] == code
+
+
+@then(
+    parsers.re(
+        r"인사이트 LLM에 넘긴 지표는 (?P<metrics>.+) (?P<count>한|두|세) 개뿐이다"
+    )
+)
+def metrics_sent_unchanged(llm, metrics: str, count: str) -> None:
+    """문장의 "이름 값" 목록과 <집계> 칸 input의 metrics가 이름·값·숫자 모양(15와 15.0)까지 같다."""
+    expected = {
+        name: to_number(value)
+        for name, value in (item.rsplit(" ", 1) for item in metrics.split(", "))
+    }
+    assert len(expected) == NUMBER_WORDS[count]
+    prompt = user_prompt(sent_calls(llm)[0])
+    sent = json.loads(prompt.split("<집계>")[1].split("</집계>")[0])["metrics"]
+    assert sent == expected
+    assert all(type(sent[name]) is type(value) for name, value in expected.items())
 
 
 @then(parsers.parse("인사이트 작업 상태는 {status}다"))

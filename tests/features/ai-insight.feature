@@ -565,14 +565,14 @@ Feature: AI 인사이트 검증
     And 인사이트 작업 상태는 COMPLETED다
 
   # 기준: AI 서버는 input 값을 고치거나 계산하지 않고 에이전트에 그대로 넘긴다(ai app/insight_input.py)
-  @TC-AI-005 @P0 @AIR-005 @AI @todo
+  @TC-AI-005 @P0 @AIR-005 @AI
   Scenario: 인사이트 에이전트에는 받은 집계 값을 고치거나 더하지 않고 그대로 넘긴다
     When 기업이 상품 A의 인사이트를 요청하면
     Then 인사이트 LLM에 넘긴 지표는 고유 조회자 수 100, 고유 가상 구매자 수 15, 가상 구매 전환율(%) 15 세 개뿐이다
 
   # 설계 기법: 동등 분할 (숫자 아닌 값: 문자열 / 참거짓 / 빈 값)
   # 기준: 지표 값은 숫자만 받고 문자열 "15"를 15로 바꾸지 않는다(ai app/insight_input.py). 오류 코드는 ai 구현값이다
-  @TC-AI-005 @P0 @AIR-005 @AI @todo
+  @TC-AI-005 @P0 @AIR-005 @AI
   Scenario Outline: 집계 값이 숫자가 아니면 바꾸지 않고 인사이트 요청을 거절한다
     Given 인사이트 요청 input의 지표 가상 구매 전환율(%) 값이 <값>이고
     When 기업이 상품 A의 인사이트를 요청하면
