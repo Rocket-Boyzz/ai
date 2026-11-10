@@ -14,6 +14,8 @@ from app import budget, settings
 
 logger = logging.getLogger(__name__)
 
+logger = logging.getLogger(__name__)
+
 # response_format을 넘기지 않는 호출(인사이트 등)의 기본값: JSON 객체 모드
 JSON_OBJECT_FORMAT = {"type": "json_object"}
 
@@ -94,10 +96,21 @@ async def complete_json(
                 elapsed_ms(started),
             )
             raise
-        content = response.choices[0].message.content
+        message = response.choices[0].message
+        content = message.content
         usage = usage_of(response)
         run.set(usage_metadata=usage)
+        # 도구 호출로 막는 응답도 토큰은 이미 썼으므로 예산에 더한다.
         budget.record(usage)  # 작업 합계와 이번 달 누적에 더한다(ROC-77)
+        # 도구는 주지 않는다(ai-agent-rules). 그래도 모델이 도구 호출을 돌려주면 실행하지 않고 막고 기록한다(ROC-96).
+        # 본문 없음으로 돌려주므로 각 에이전트는 출력 형식 오류로 처리한다(재시도하는 에이전트는 다시 만들고,
+        # 설명 초안·초안 검사는 AI_UNAVAILABLE로 끝낸다). 도구 이름·인자는 모델이 만든 값이라 남기지 않는다.
+        tool_calls = getattr(message, "tool_calls", None) or []
+        if tool_calls or getattr(message, "function_call", None):
+            count = max(len(tool_calls), 1)
+            logger.warning("tool_call_blocked model=%s count=%d", model, count)
+            run.add_outputs({"tool_call_blocked": count})
+            return None
         # 채팅 응답 모양으로 남겨 LangSmith 화면에서 응답 메시지로 보이게 한다.
         run.add_outputs(
             {"choices": [{"message": {"role": "assistant", "content": content}}]}

@@ -58,8 +58,8 @@ AI 서버  → input으로 리포트 생성 → 검사 → 작업 결과
 | `keyTargetGap` | object | 선택 | 핵심 타깃 1·2위 전환율 차이 판정 `{ "code": "close" \| "distinct" }`. `close`는 차이가 기준 1%p 미만(동률 포함), `distinct`는 1%p 이상(공통 ADR-058). 차이 값은 `metrics`의 `핵심 타깃 1·2위 전환율 차이(%p)`다. **후보가 2개 미만이면 키를 넣지 않는다**(`null`이 아니다). AI 서버는 `code`가 두 값이 아니면 400 `INVALID_INPUT`, `null`은 키 없음과 같게 본다(ROC-239) | `proposed.keyTargetGap.code` |
 | `judgements` | object[] | 필수 | 서버 판정 카드. 대시보드 응답과 같은 모양 그대로. 6절 | `proposed.judgements` |
 
-- 개인 단위 데이터(소비자 ID, 개별 이벤트)는 넣지 않는다(AIR-010).
-- 상품명·기업 입력 문장은 넣지 않는다. 넣게 되면 입력 보호 태그(ROC-96)를 먼저 정한다.
+- 개인 단위 데이터(소비자 ID, 개별 이벤트)는 넣지 않는다(AIR-010). 모르는 필드는 AI가 버리고, 남은 문자열에 이메일·전화번호·UUID 형태가 있으면 AI가 400 `INVALID_INPUT`으로 거절한다(ROC-96).
+- 상품명·기업 입력 문장은 넣지 않는다. 문자열에 든 프롬프트 태그(`<집계>` 등)는 AI가 지운다(ROC-96).
 - 화면 전용 값(`tone`을 뺀 나머지 표시 문구, `trend[].days`, `previous`)은 넣지 않아도 된다. `previous`는 `trend`의 끝에서 두 번째 칸과 같은 값이라 뺀다.
 
 ### 예

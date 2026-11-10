@@ -6,12 +6,18 @@ import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import date
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import BackgroundTasks, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationError,
+)
 from starlette._utils import get_route_path
 from starlette.exceptions import HTTPException
 
@@ -68,6 +74,16 @@ REQUIRED_FIELD_MISSING = ("REQUIRED_FIELD_MISSING", "필수 항목을 모두 입
 ONE_LINER_REQUIRED = ("ONE_LINER_REQUIRED", "한 줄 소개를 입력해 주세요.")
 # 한 줄 소개 길이 상한(글자 수). 넘으면 INVALID_INPUT이다.
 ONE_LINER_MAX_LENGTH = 200
+# 설명 초안 입력 상한(글자 수·개수, ROC-96 2026-11-09 사용자 결정). 넘으면 INVALID_INPUT이다.
+# 프론트·백엔드에는 아직 같은 상한이 없어 넘는 입력은 백엔드 접수 실패가 된다. 같은 값을 두도록 알린다.
+INTRO_NAME_MAX_LENGTH = 50
+INTRO_KEY_FEATURES_MAX_LENGTH = 500
+INTRO_KEYWORDS_MAX_COUNT = 10  # 백엔드 DB check(cardinality(keywords) <= 10)와 같다
+INTRO_KEYWORD_MAX_LENGTH = 20  # 백엔드 네이버 검색어 상한(TERM_MAX_LENGTH)과 같다
+# 1차 분석 카테고리 목록 상한. 지금은 세부 카테고리 43개, 경로 3단계, 이름 50자 이하(백엔드 CATEGORY_NAME_MAX_LENGTH)다.
+CATEGORIES_MAX_COUNT = 200
+CATEGORY_PATH_MAX_DEPTH = 5
+CATEGORY_NAME_MAX_LENGTH = 50
 # 라우팅에서 나는 HTTP 오류. 코드·메시지는 백엔드 ErrorCode와 같게 둔다.
 HTTP_ERRORS = {
     404: ("NOT_FOUND", "요청한 대상을 찾을 수 없습니다."),
@@ -192,14 +208,22 @@ class IntroDraftRequest(BaseModel):
 
     모르는 필드는 거절하지 않고 무시한다(거절하면 백엔드 접수가 400으로 실패한다).
     description(기업이 쓴 설명)·price·totalAmount·amountUnit은 받기만 하고 쓰지 않는다(ADR 2026-11-05-intro-draft).
+    글자 수 상한은 앞뒤 공백을 뺀 길이로 센다(백엔드는 앞뒤 공백을 빼고 저장한다).
     """
 
-    name: str | None = None
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    name: str | None = Field(default=None, max_length=INTRO_NAME_MAX_LENGTH)
     category_name: str | None = Field(default=None, alias="categoryName")
     price: int | None = None
     unit_label: str | None = Field(default=None, alias="unitLabel")
-    key_features: str | None = Field(default=None, alias="keyFeatures")
-    keywords: list[str] | None = None
+    key_features: str | None = Field(
+        default=None, alias="keyFeatures", max_length=INTRO_KEY_FEATURES_MAX_LENGTH
+    )
+    keywords: (
+        list[Annotated[str, StringConstraints(max_length=INTRO_KEYWORD_MAX_LENGTH)]]
+        | None
+    ) = Field(default=None, max_length=INTRO_KEYWORDS_MAX_COUNT)
     description: object = None
     total_amount: object = Field(default=None, alias="totalAmount")
     amount_unit: object = Field(default=None, alias="amountUnit")
@@ -222,14 +246,16 @@ def missing_intro_fields(body: IntroDraftRequest) -> list[str]:
 
 class ServiceCategory(BaseModel):
     id: int
-    path: list[str]
+    path: list[
+        Annotated[str, StringConstraints(max_length=CATEGORY_NAME_MAX_LENGTH)]
+    ] = Field(max_length=CATEGORY_PATH_MAX_DEPTH)
     naver_category_code: str = Field(alias="naverCategoryCode")
 
 
 class IdeaAnalysisRequest(BaseModel):
     one_liner: str = Field(alias="oneLiner", max_length=ONE_LINER_MAX_LENGTH)
     # 서비스 세부 카테고리 전체. 분류는 이 목록 안에서만 고른다.
-    categories: list[ServiceCategory]
+    categories: list[ServiceCategory] = Field(max_length=CATEGORIES_MAX_COUNT)
 
 
 def has_duplicate_category(categories: list[ServiceCategory]) -> bool:
