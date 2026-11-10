@@ -76,7 +76,7 @@ def test_비용_상한이면_일부만_실행하고_멈춤():
     )
     assert stopped
     # 상한(3) 이후 이미 들어간 동시 실행 수(2)만큼만 넘을 수 있다
-    assert 4 <= len(records) <= 6 < 100
+    assert 4 <= len(records) <= 6
     assert len(records) == len(ran)
 
 
