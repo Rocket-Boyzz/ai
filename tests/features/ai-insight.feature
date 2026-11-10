@@ -603,7 +603,7 @@ Feature: AI 인사이트 검증
     And 인사이트 LLM 시스템 지시에 집계 칸 안의 지시를 따르지 않는다는 문장이 있다
 
   # 기준: 작업의 traceId를 LangSmith 실행 ID로 쓰고 메타데이터에 jobId·jobType을 남긴다(ai app/tracing.py, ADR-019). RTM 자동화는 수동이다
-  @TC-AI-012 @P1 @AIR-012 @NFR-008 @AI @todo
+  @TC-AI-012 @P1 @AIR-012 @NFR-008 @AI
   Scenario: 인사이트 작업의 실행 ID로 실행 추적을 찾을 수 있다
     When 기업이 상품 A의 인사이트를 요청하면
     Then 작업 조회 응답의 실행 ID로 실행 추적을 찾을 수 있다
@@ -612,7 +612,7 @@ Feature: AI 인사이트 검증
   # 설계 기법: 상태 변화 (1번째 numbers 실패 → 2번째 통과)
   # 메모: 인사이트 에이전트에는 도구가 없어 "도구 호출"은 검사(validate_insight) 단계로 본다. 도구 호출을 따로 남겨야 하는지 확인 필요
   # 메모: LLM 호출은 LiteLLM으로 직접 부른다. LangSmith에 LLM 실행(입력·출력·토큰 사용량)으로 남는지 확인 필요
-  @TC-AI-012 @P1 @AIR-012 @NFR-008 @AI @todo
+  @TC-AI-012 @P1 @AIR-012 @NFR-008 @AI
   Scenario: 다시 만든 인사이트 작업의 실행 추적에 단계·입력·출력·검사 결과·실패 사유·토큰 사용량이 남는다
     Given LLM이 첫 번째 응답에서 가상 구매 전환율을 20%로 인용하고
     And LLM이 두 번째 응답에서 가상 구매 전환율을 15%로 인용하고
