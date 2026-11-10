@@ -9,6 +9,9 @@
 - ok 요소가 하나도 없으면(모두 조회 실패 등) LLM을 부르지 않고 고정 문장과 틀로 끝낸다.
 - 해석이 검사(validate.py)에 실패하면 문제 목록을 붙여 LLM 칸만 다시 만든다(최초 포함 3번).
   3번 모두 실패하면 작업을 실패시키지 않고 서버 문장 틀로 같은 칸을 채운다(textSource: template).
+- 금지 표현 LLM 판정(ROC-253, ai ADR 2026-11-10-banned-phrase-rule-and-llm-warn): 검사를 통과한 LLM 문장(textSource: llm)을
+  한 번만 판정한다(judge_banned 노드). 서버 틀 문장(template)은 판정하지 않는다. 경고(기록)만 하고 결과는 바꾸지 않으며,
+  오류·시간 초과는 건너뛴다. 판정은 결과 조립 전에 끝까지 기다리므로(동기) 작업 시간에 더해진다.
 - LLM 호출 오류는 종류로 나눈다.
   - 키 오류(401·403)·잘못된 요청(400·404, 모델 이름 오류 등): 다시 해도 안 되는 설정 문제라 다시 시도하지 않고
     작업을 FAILED(AI_UNAVAILABLE)로 끝낸다. 틀 문장으로 숨기면 설정이 틀려도 아무도 알아차리지 못한다.
@@ -27,6 +30,7 @@ from langgraph.graph import END, START, StateGraph
 from app.agents.trend import request_interpretation
 from app.jobs import JobFailed
 from app.llm import is_config_error
+from app.tools import banned_judge
 from app.trends.factlist import CAUTION_LABELS, LLM_LABEL, Analysis, analyse
 from app.trends.facts import Card, build_cards, monthly_searches, searches_text
 from app.trends.schemas import TrendRequest
@@ -183,6 +187,13 @@ async def interpret(state: TrendState) -> dict:
     }
 
 
+async def judge_banned(state: TrendState) -> dict:
+    """검사를 통과한 LLM 문장을 한 번 판정해 기록한다. 서버 틀 문장(template)은 LLM이 쓰지 않았으므로 건너뛴다. 상태를 바꾸지 않는다."""
+    if state["textSource"] == "llm":
+        await banned_judge.judge("trend", state["texts"])
+    return {}
+
+
 def known_names(request: TrendRequest) -> frozenset[str]:
     """이번 요청의 요소·합성어·조합·분야 이름. 영문 이름을 문장에 써도 style 검사가 막지 않게 한다."""
     names = set(request.category.path)
@@ -265,13 +276,15 @@ def card_result(card: Card) -> dict:
 builder = StateGraph(TrendState, input_schema=TrendInput, output_schema=TrendResult)
 builder.add_node("compute_facts", logged("compute_facts", compute_facts))
 builder.add_node("interpret", logged("interpret", interpret))
+builder.add_node("judge_banned", logged("judge_banned", judge_banned))
 builder.add_node("skip_llm", logged("skip_llm", skip_llm))
 builder.add_node("assemble", logged("assemble", assemble))
 builder.add_edge(START, "compute_facts")
 builder.add_conditional_edges(
     "compute_facts", has_ok_element, {"interpret": "interpret", "skip": "skip_llm"}
 )
-builder.add_edge("interpret", "assemble")
+builder.add_edge("interpret", "judge_banned")
+builder.add_edge("judge_banned", "assemble")
 builder.add_edge("skip_llm", "assemble")
 builder.add_edge("assemble", END)
 trend_graph = builder.compile()

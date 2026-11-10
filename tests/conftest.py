@@ -43,3 +43,14 @@ def empty_service_token(monkeypatch):
     from app import settings
 
     monkeypatch.setattr(settings, "AI_SERVICE_TOKEN", "")
+
+
+@pytest.fixture(autouse=True)
+def banned_judge_off(monkeypatch):
+    """금지 표현 LLM 판정(ROC-253)은 기본적으로 끄고 돈다. 기존 테스트는 LLM 호출 횟수·인자를 세므로 판정 호출이 섞이면 안 된다.
+
+    판정을 확인하는 테스트(tests/test_banned_judge.py)는 이 값을 warn으로 바꾼다.
+    """
+    from app import settings
+
+    monkeypatch.setattr(settings, "BANNED_JUDGE_MODE", "off")

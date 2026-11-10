@@ -5,13 +5,24 @@
 측정(evals/judge)과 서비스가 같은 프롬프트(app/prompts/banned_judge_*.md)·문장 나누기·응답 검증을 써야 측정 결과가 서비스에 유효하다.
 """
 
+import asyncio
 import json
+import logging
+import time
+from dataclasses import dataclass, field
 from pathlib import Path
 from string import Template
 
-from app import llm
+import openai
+from langsmith import trace
+
+from app import budget, llm, metrics, settings
+from app.agents.insight import Insight
 from app.prompt_tags import strip_prompt_tags
-from app.tools.validate_insight import SENTENCE_END
+from app.tools.validate_insight import SENTENCE_END, sentences, strip_emphasis
+from app.trends.validate import Reply, slots
+
+logger = logging.getLogger(__name__)
 
 PROMPTS = Path(__file__).resolve().parents[1] / "prompts"
 SYSTEM_PROMPT = (PROMPTS / "banned_judge_system.md").read_text(encoding="utf-8")
@@ -118,3 +129,191 @@ def parse_judgement(content: str | None, count: int) -> list[dict]:
             }
         )
     return parsed
+
+
+# ── 서비스: 규칙을 통과한 최종 출력 한 번을 판정하고 기록한다 ──
+FLAGGED, CLEAN, SKIPPED = "flagged", "clean", "skipped"
+# 건너뛴 이유(로그·실행 추적에만 남는다. 메트릭 라벨은 result까지만)
+SKIP_MOCK = "mock"  # LLM_MODE=mock
+SKIP_BUDGET = "budget"  # 월 예산 상한 도달
+SKIP_TIMEOUT = "timeout"  # BANNED_JUDGE_TIMEOUT_SECONDS 초과 또는 LLM 시간 초과
+SKIP_ERROR = "llm_error"  # 그 밖의 LLM 호출 오류
+SKIP_FORMAT = "format"  # 응답이 정해진 모양이 아님
+SKIP_INPUT = "input"  # 판정할 문장을 읽지 못함(코드 오류 방지용 방어)
+SKIP_EMPTY = "no_sentences"  # 판정할 문장이 없음
+# 위반인데 기준(category)이 비어 온 경우의 이름
+UNSPECIFIED = "unspecified"
+
+
+@dataclass
+class JudgeOutcome:
+    """판정 한 번의 결과. 문장 원문은 담지 않는다(로그에 쓰기 때문)."""
+
+    kind: str
+    result: str
+    skip_reason: str | None = None
+    sentences: int = 0
+    # 위반 문장: {no(출력 안 문장 번호), item(칸 이름), category, reason}
+    violations: list[dict] = field(default_factory=list)
+    elapsed_ms: float = 0.0
+    usage: dict = field(default_factory=dict)
+    # 호출 오류로 건너뛴 경우 예외 클래스 이름(메시지에 요청 원문·키가 섞일 수 있어 종류만 남긴다)
+    error_type: str | None = None
+
+    def counts(self, key: str) -> dict[str, int]:
+        """위반 문장 수를 key(item·category)별로 센다."""
+        counts: dict[str, int] = {}
+        for v in self.violations:
+            name = v[key] or UNSPECIFIED
+            counts[name] = counts.get(name, 0) + 1
+        return counts
+
+    def summary(self) -> dict:
+        """LangSmith 판정 실행의 출력. 위반 문장 번호·칸·기준·이유(LLM이 쓴 이유)를 남긴다."""
+        return {
+            "result": self.result,
+            "skipReason": self.skip_reason,
+            "errorType": self.error_type,
+            "sentences": self.sentences,
+            "violations": self.violations,
+            "elapsedMs": round(self.elapsed_ms),
+            "usage": self.usage,
+        }
+
+
+def insight_items(insight: dict) -> list[tuple[str, str]]:
+    """인사이트 판정 대상 (칸 이름, 글). 측정과 같게 validate_insight.sentences()의 칸(evidence 제외)이고 강조 `**`는 지운다."""
+    return sentences(strip_emphasis(Insight.model_validate(insight)))
+
+
+def trend_items(texts: dict) -> list[tuple[str, str]]:
+    """트렌드 해석 판정 대상 (칸 이름, 글). 측정과 같게 validate.slots()의 LLM 칸이다."""
+    return [(name, text) for name, text, _, _ in slots(Reply.model_validate(texts))]
+
+
+ITEM_BUILDERS = {"insight": insight_items, "trend": trend_items}
+
+
+def usage_since(before: dict | None) -> dict:
+    """이 판정 동안 작업 사용량(budget.job_usage)에 더해진 값. 작업 밖(사용량 합계 없음)이면 빈 값."""
+    now = budget.job_usage.get()
+    if now is None or before is None:
+        return {}
+    return {
+        key: round(now[key] - before[key], 8)
+        for key in ("inputTokens", "outputTokens", "costUsd")
+    }
+
+
+async def run_judge(kind: str, output: dict) -> JudgeOutcome:
+    """판정을 하고 결과를 돌려준다. 오류·시간 초과·형식 오류는 건너뜀 결과로 돌려주고 예외를 내지 않는다(재시도 없음)."""
+    started = time.perf_counter()
+    before = budget.job_usage.get()
+    before = dict(before) if before is not None else None
+
+    def done(result: str, skip: str | None = None, **extra) -> JudgeOutcome:
+        return JudgeOutcome(
+            kind,
+            result,
+            skip,
+            elapsed_ms=(time.perf_counter() - started) * 1000,
+            usage=usage_since(before),
+            **extra,
+        )
+
+    if settings.LLM_MOCK:
+        return done(SKIPPED, SKIP_MOCK)
+    try:
+        items = ITEM_BUILDERS[kind](output)
+    except Exception:  # noqa: BLE001  이미 검증을 통과한 출력이라 나올 수 없지만, 판정이 작업을 막으면 안 된다
+        return done(SKIPPED, SKIP_INPUT)
+    pieces = [(item, one) for item, text in items for one in split_sentences(text)]
+    if not pieces:
+        return done(SKIPPED, SKIP_EMPTY)
+    if budget.is_exceeded():
+        return done(SKIPPED, SKIP_BUDGET, sentences=len(pieces))
+    count = len(pieces)
+    try:
+        content = await asyncio.wait_for(
+            llm.complete_json(
+                settings.BANNED_JUDGE_MODEL,
+                SYSTEM_PROMPT,
+                user_prompt(kind, [one for _, one in pieces]),
+                RESPONSE_FORMAT,
+            ),
+            settings.BANNED_JUDGE_TIMEOUT_SECONDS,
+        )
+        parsed = parse_judgement(content, count)
+    except JudgeFormatError:
+        return done(SKIPPED, SKIP_FORMAT, sentences=count)
+    except (TimeoutError, openai.APITimeoutError):
+        return done(SKIPPED, SKIP_TIMEOUT, sentences=count)
+    except Exception as exc:  # noqa: BLE001  LLM 오류의 종류와 관계없이 판정만 건너뛴다. 메시지에 요청 원문이 섞일 수 있어 종류만 남긴다
+        return done(SKIPPED, SKIP_ERROR, sentences=count, error_type=type(exc).__name__)
+    violations = [
+        {
+            "no": row["no"],
+            "item": pieces[row["no"] - 1][0],
+            "category": row["category"],
+            "reason": row["reason"],
+        }
+        for row in parsed
+        if row["verdict"] == "violation"
+    ]
+    return done(
+        FLAGGED if violations else CLEAN, sentences=count, violations=violations
+    )
+
+
+def log_outcome(outcome: JudgeOutcome) -> None:
+    """한 줄 로그. 위반 수·문장 수·기준별·칸별 수·결과·시간·토큰·비용만 남기고 문장·LLM 이유 원문은 넣지 않는다."""
+
+    def joined(counts: dict[str, int]) -> str:
+        return ",".join(f"{k}={v}" for k, v in counts.items()) or "-"
+
+    usage = outcome.usage
+    level = (
+        logging.INFO
+        if outcome.result == CLEAN or outcome.skip_reason == SKIP_MOCK
+        else logging.WARNING
+    )
+    logger.log(
+        level,
+        "금지 표현 LLM 판정 type=%s result=%s skipReason=%s errorType=%s violations=%d sentences=%d categories=%s items=%s elapsedMs=%.0f inputTokens=%s outputTokens=%s costUsd=%s",
+        outcome.kind,
+        outcome.result,
+        outcome.skip_reason or "-",
+        outcome.error_type or "-",
+        len(outcome.violations),
+        outcome.sentences,
+        joined(outcome.counts("category")),
+        joined(outcome.counts("item")),
+        outcome.elapsed_ms,
+        usage.get("inputTokens", "-"),
+        usage.get("outputTokens", "-"),
+        usage.get("costUsd", "-"),
+    )
+
+
+async def judge(kind: str, output: dict) -> None:
+    """규칙 검사를 통과해 나가는 최종 LLM 출력 하나를 판정하고 기록한다(경고만, 출력·상태·재시도는 바꾸지 않는다).
+
+    kind는 insight(인사이트 dict) 또는 trend(트렌드 해석 칸 dict). 예외를 밖으로 내지 않는다.
+    기록: 로그 한 줄, 메트릭 ai_banned_judge_total, LangSmith 판정 실행(위반 문장 번호·칸·기준·이유). 호출한 LLM의 입출력 원문은
+    LLM 실행(app/llm.py)으로 따로 남는다.
+    """
+    if settings.BANNED_JUDGE_MODE != "warn":
+        return
+    async with trace(
+        name="금지 표현 LLM 판정",
+        run_type="chain",
+        inputs={"type": kind},
+        metadata={
+            "model": settings.BANNED_JUDGE_MODEL,
+            "mode": settings.BANNED_JUDGE_MODE,
+        },
+    ) as run:
+        outcome = await run_judge(kind, output)
+        run.add_outputs(outcome.summary())
+    log_outcome(outcome)
+    metrics.BANNED_JUDGE.labels(kind, outcome.result).inc()

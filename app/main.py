@@ -50,6 +50,10 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         logger.warning(
             "LLM_MODE=mock: LLM을 부르지 않고 고정 모양 응답을 씁니다(테스트 환경 전용)"
         )
+    if settings.BANNED_JUDGE_MODE_INVALID:
+        logger.warning(
+            "BANNED_JUDGE_MODE 값이 warn·off가 아니어서 off로 봅니다(금지 표현 LLM 판정을 하지 않음)"
+        )
     yield
 
 
