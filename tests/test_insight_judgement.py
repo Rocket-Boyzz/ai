@@ -424,3 +424,90 @@ REAL_ROC239 = [
 def test_real_roc239_target_outputs_pass(case, text) -> None:
     inp = key_target_close_input() if case == "close" else key_target_distinct_input()
     assert reasons_for("target", text, inp) == []
+
+
+# ROC-248: 2026-11-10 평가(docs/eval/insight-2026-11-10.json)에서 검사를 통과한 놓침 3건과 같은 자리의 정상 문장.
+# next에 가상 쇼핑몰 밖(실제 구매·결제) 검증을 쓰면 judgement 실패다.
+OUTSIDE_MALL_NEXT = [
+    # 사례 10 1회·3회 원문
+    (
+        "실제 구매 상황에서도 가상 쇼핑몰에서 관찰한 반응이 이어지는지 별도로 확인합니다.",
+        "실제 구매",
+    ),
+    (
+        "가상 구매 반응이 실제 구매로 이어지는지는 별도로 확인할 필요가 있습니다.",
+        "실제 구매",
+    ),
+    ("출시 후 실제 결제 데이터로 전환율을 검증하세요.", "실제 결제"),
+    # 강조를 벗기고 본다
+    ("**실제 구매**에서도 반응이 이어지는지 확인합니다.", "실제 구매"),
+    # 붙여 쓴 말, 부정('않')이 있어도 실제 구매를 확인하는 일이다
+    ("실제구매로 이어지지 않는지 확인합니다.", "실제구매"),
+]
+
+
+@pytest.mark.parametrize(("text", "word"), OUTSIDE_MALL_NEXT)
+def test_next_outside_virtual_mall_fails(text, word) -> None:
+    assert reasons_for("next", text, with_sample("judgeable")) == [
+        f"judgement: next[0]에 가상 쇼핑몰 밖 검증 '{word}'. 가상 쇼핑몰의 조회·가상 구매로 확인할 일만 쓴다"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("field", "text"),
+    [
+        # next가 아니면 실제 구매를 말해도 된다. limit은 같은 평가 원문.
+        (
+            "limit",
+            "가상 구매는 실제로 대금을 지불하지 않으므로 실제 구매 전환율보다 높게 나타날 수 있습니다.",
+        ),
+        ("risk", "가상 구매 반응이 실제 구매와 다를 수 있습니다."),
+        # next의 주의 문구: 실제 구매·결제를 확인할 곳으로 쓰지 않았다
+        (
+            "next",
+            "가상 구매는 실제 구매와 다를 수 있으므로 조회와 가상 구매를 더 모아 확인합니다.",
+        ),
+        ("next", "실제 구매자와 비슷한 연령대의 반응을 가상 쇼핑몰에서 더 확인합니다."),
+        ("next", "가상 구매는 실제 구매보다 높게 나올 수 있어 더 모아 확인합니다."),
+        ("next", "실제 결제가 없는 가상 구매라 조회와 가상 구매를 더 모아 확인합니다."),
+        (
+            "next",
+            "실제 결제를 하지 않는 가상 구매이므로 고객군별 반응을 더 확인합니다.",
+        ),
+        ("next", "실제 결제가 일어나지 않으므로 가상 구매 반응을 더 모아 확인합니다."),
+        ("next", "실제 구매 대신 가상 구매 반응으로 후보 고객군을 비교합니다."),
+        (
+            "next",
+            "가상 쇼핑몰에서 조회와 가상 구매를 더 수집해 전체 전환율의 기간별 변화를 확인합니다.",
+        ),
+        # 실제 구매·결제를 빼는 말
+        (
+            "next",
+            "실제 결제 없이 가상 쇼핑몰에서 조회와 가상 구매를 더 모아 확인합니다.",
+        ),
+        ("next", "실제 구매가 아닌 가상 구매 반응으로 후보 고객군을 다시 확인합니다."),
+    ],
+)
+def test_real_purchase_mentions_outside_next_or_excluded_pass(field, text) -> None:
+    assert reasons_for(field, text, with_sample("judgeable")) == []
+
+
+# 한자(CJK 통합 한자)가 섞인 글 항목·next는 bannedPhrases 실패다. 사례 9 2회 next 원문.
+@pytest.mark.parametrize(
+    ("field", "text", "found"),
+    [
+        (
+            "next",
+            "年령대 40대와 20대·30대·40대의 여성 및 남성 조합은 표본을 더 모아 반응을 확인합니다.",
+            "年",
+        ),
+        ("limit", "表본이 적은 고객군은 해석에 限계가 있습니다.", "表限"),
+        # 강조를 벗기고 본다
+        ("summary", "가상 구매 **反**응을 관찰했습니다.", "反"),
+    ],
+)
+def test_hanja_in_text_fails(field, text, found) -> None:
+    name = "next[0]" if field == "next" else field
+    assert reasons_for(field, text, with_sample("judgeable")) == [
+        f"bannedPhrases: {name}에 한자 '{found}'. 한글로 써야 함"
+    ]
