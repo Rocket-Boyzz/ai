@@ -34,3 +34,16 @@ uv run python -m evals.insight.run --rejudge docs/eval/insight-2026-11-10.json  
 - 부정·다른 판정 카드 말은 문장 전체가 아니라 같은 구(대조 '지만'·'는데'·'으나', 쉼표, 연결어미 '…며 '·'…고 '로 나눈 조각) 안에서만 본다. 문장 어딘가의 '않'이 다른 서술어에 붙은 경우를 넘기지 않으려는 것이다.
 - 결과 표(`.md`)는 `run.py`가 만들고 `--rejudge` 때 다시 쓴다. 사람이 원문을 읽고 쓴 관찰은 `docs/eval/insight-YYYY-MM-DD-notes.md`에 따로 둔다.
 - 한계: 사례 2·3의 금지 패턴(소표본 고객군 근거 사용, 구매 건수 기준 전환율)은 앱 검사(`smallSample`·`numbers`)가 이미 막는 것과 겹친다. 그래서 COMPLETED 결과에서는 거의 걸리지 않고, 두 사례의 식별은 주로 정답 패턴(표본 한계 언급, 37.5% 인용)으로 갈린다.
+
+## 반복 실행 (ROC-225)
+
+대표 입력 4종을 각각 25번(총 100회) 돌려 최종 실패율·원인 분포·검사 항목별 실패·비용을 `docs/eval/insight-repeat-YYYY-MM-DD.md`·`.json`에 쓴다. 공식 결과(`insight-YYYY-MM-DD.*`)는 덮어쓰지 않는다.
+
+```bash
+uv run python -m evals.insight.repeat --runs 1 --out /tmp/repeat-trial   # 시범(--runs를 바꾸면 --out 필수)
+uv run python -m evals.insight.repeat                                    # 4종 × 25회, 비용 상한 $2(--max-cost)
+```
+
+- 입력은 cases.py 1(정상 400명), 2(29명 고객군 소표본: 30명 기준 바로 아래 경계), 6(핵심 타깃 근소), 5(추이 구간 겹침)이다. 요청한 네 유형을 이미 쓰는 사례에서 골랐다.
+- 최종 실패 원인은 ROC-211 코드로 가른다: AI_UNAVAILABLE=LLM 호출, INSIGHT_VALIDATION_FAILED=검증(마지막 시도가 smallSample만 어겼으면 표본 부족), NO_DATA=표본 부족.
+- 누적 비용이 상한을 넘으면 새 회차를 시작하지 않고 그때까지 결과를 쓴다(이미 시작한 동시 5건은 끝까지 가므로 조금 넘을 수 있다).
