@@ -118,6 +118,12 @@ def test_description_rules() -> None:
     assert problems(unknownNumbers=["5"]) == []
     won = f"가. 나. {DIRECT_CASE.price:,}원입니다."
     assert problems(description=won, unknownNumbers=[]) == ["가격을 초안에 씀"]
+    assert problems(description=f"가. 나. {DIRECT_CASE.price} 원에 만나요.") == [
+        "가격을 초안에 씀"
+    ]
+    # 가격과 다른 수, '원'이 없는 같은 수, 가격을 일부로 품은 더 큰 수는 가격을 쓴 것이 아니다.
+    other = f"가. 나. {DIRECT_CASE.price + 1:,}원, {DIRECT_CASE.price}g, {DIRECT_CASE.price}0원."
+    assert problems(description=other) == []
 
 
 def test_sentence_count() -> None:
@@ -160,3 +166,14 @@ def test_cost_limit_is_checked_inside_the_semaphore(monkeypatch) -> None:
     records = asyncio.run(go())
 
     assert [r["status"] for r in records] == ["COMPLETED"] * 2 + ["SKIPPED"] * 3
+
+
+def test_service_categories_match_backend_seed() -> None:
+    """backend V12 시드의 depth 3 세부 카테고리 43개 전부. id·경로가 실제 backend와 같다."""
+    assert len(SERVICE_CATEGORIES) == 43
+    assert SERVICE_CATEGORIES[0] == {
+        "id": 7,
+        "path": ["식품", "냉동/간편조리식품", "피자"],
+        "naverCategoryCode": "50001867",
+    }
+    assert BY_CODE[CASES[6].expected_code]["path"] == ["식품", "밀키트", "볶음/튀김"]
