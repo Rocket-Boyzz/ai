@@ -13,6 +13,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from app import settings
 from app.llm import complete_json, json_schema_format
+from app.prompt_tags import strip_prompt_tags
 from app.rules.banned_phrases import banned_phrases_for_prompt
 
 PROMPT_DIR = Path(__file__).resolve().parent.parent / "prompts"
@@ -97,7 +98,9 @@ def build_user_prompt(
     )
     if previous_reasons:
         prompt += "\n" + RETRY_PROMPT.substitute(
-            reasons="\n".join(f"- {reason}" for reason in previous_reasons)
+            reasons="\n".join(
+                f"- {strip_prompt_tags(reason)}" for reason in previous_reasons
+            )
         )
     return prompt
 
