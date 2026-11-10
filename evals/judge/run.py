@@ -56,7 +56,7 @@ def record_usage() -> None:
 async def real_complete(context: str, texts: list[str], run_no: int) -> str | None:
     # 생각 정도(reasoning_effort)는 보내지 않는다(모델 기본값).
     return await llm.complete_json(
-        settings.INSIGHT_MODEL,
+        settings.BANNED_JUDGE_MODEL,
         banned_judge.SYSTEM_PROMPT,
         banned_judge.user_prompt(context, texts),
         banned_judge.RESPONSE_FORMAT,
@@ -337,7 +337,7 @@ async def main(argv: list[str] | None = None) -> None:
     data = {
         "meta": {
             "date": today,
-            "model": settings.INSIGHT_MODEL,
+            "model": settings.BANNED_JUDGE_MODEL,
             "commit": git_commit(),
             "runs": RUNS,
             "maxCostUsd": args.max_cost,
