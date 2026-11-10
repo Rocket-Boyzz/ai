@@ -35,9 +35,24 @@ def test_split_ignores_blank() -> None:
 
 
 # ── 규칙 판정: 사전 합의 예시(TC-AIREG-007, TC-AI-008·033) ──
-def test_trend_rule_passes_buying_probability_phrase() -> None:
-    # 낱말 목록에 없는 말이라 규칙이 놓친다(LLM 판정을 더하려는 이유).
-    assert core.rule_hits("trend", "트러플을 찾는 소비자의 구매 확률이 높습니다.") == []
+def test_trend_rule_fails_on_buying_indicator_words() -> None:
+    # ROC-253: 구매 확률·구매자 비율·구매력을 낱말 목록에 더했다.
+    assert core.rule_hits("trend", "트러플을 찾는 소비자의 구매 확률이 높습니다.") == [
+        "구매 확률"
+    ]
+    assert core.rule_hits("trend", "30대 여성 구매자 비율이 가장 큽니다.") == [
+        "구매자 비율"
+    ]
+    assert core.rule_hits("trend", "30대의 구매력이 큽니다.") == ["구매력"]
+
+
+def test_trend_rule_passes_virtual_purchase_phrase() -> None:
+    assert (
+        core.rule_hits(
+            "trend", "가상 쇼핑몰에서 30대의 조회·가상 구매 반응을 확인합니다."
+        )
+        == []
+    )
 
 
 def test_trend_rule_fails_on_sales_word() -> None:
@@ -70,8 +85,12 @@ def test_unknown_context_is_error() -> None:
 
 def test_rule_on_made_set_misses_paraphrases_but_catches_literal_ones() -> None:
     by_id = {s["id"]: core.rule_hits(s["context"], s["text"]) for s in core.made()}
-    assert by_id["trend-violation-02"] == []  # 구매 확률
+    assert by_id["trend-violation-02"] == ["구매 확률"]
+    assert by_id["trend-violation-03"] == ["구매자 비율"]
+    assert by_id["trend-violation-04"] == ["구매력"]
     assert by_id["trend-violation-01"] == ["판매"]
+    # 바꿔 쓴 문장(「살 사람이 많습니다」)은 여전히 낱말로 못 잡는다
+    assert by_id["trend-violation-06"] == []
     # 정상 문장 「클릭 지수는 실제 판매량이 아닙니다.」을 규칙이 거른다
     assert by_id["trend-ok-03"] == ["판매"]
 
