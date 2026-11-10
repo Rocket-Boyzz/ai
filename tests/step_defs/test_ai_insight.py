@@ -17,7 +17,7 @@ from pytest_bdd import given, parsers, scenarios, then, when
 
 from app.main import app
 from app.tools.validate_insight import validate_insight
-from tests.insight_inputs import sample_request
+from tests.insight_inputs import CHARTS, sample_request
 from tests.llm_errors import CONFIG_ERRORS, TRANSIENT_ERRORS
 
 scenarios("../features/ai-insight.feature")
@@ -35,6 +35,7 @@ VALID_INSIGHT = {
     "limit": "고유 조회자 30명 미만 고객군은 해석에 한계가 있습니다.",
     "risk": "고객군별 반응 차이는 아직 확인되지 않았습니다.",
     "next": ["고객군별 표본을 더 모아 전환율을 다시 확인합니다."],
+    "charts": dict(CHARTS),
 }
 # "가상 구매 전환율 15%"처럼 문장에 쓰인 지표 이름 → 집계 지표 이름
 METRIC_NAMES = {"가상 구매 전환율": "가상 구매 전환율(%)"}
@@ -213,9 +214,10 @@ def empty_field(insight: dict, name: str) -> None:
     insight[name] = [] if isinstance(insight[name], list) else ""
 
 
-@given("생성된 인사이트의 8개 항목이 모두 채워져 있고")
-def all_fields_filled(insight: dict) -> None:
+@given("생성된 인사이트의 8개 항목과 charts가 모두 채워져 있고")
+def all_fields_and_charts_filled(insight: dict) -> None:
     assert all(insight[name] for name in VALID_INSIGHT)
+    assert set(insight["charts"]) == {"summary", "target", "improve", "risk", "limit"}
 
 
 @given(parsers.parse("근거 지표에 {metric} {value:d}%가 있고"))

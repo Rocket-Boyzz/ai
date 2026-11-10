@@ -2,6 +2,8 @@
 
 규칙은 ai ADR 2026-11-02「인사이트 수치 대조 허용 범위와 금지 표현 목록」결정 1~4를 따른다.
 - schema에 실패하면 나머지는 하지 않는다. 통과하면 나머지 검사를 모두 실행하고 실패 사유를 모두 모은다(재시도 때 LLM에 알리는 용도, ROC-97).
+- schema는 charts(summary·target·improve·risk·limit 다섯 키, 모두 boolean, 다른 키 금지)도 본다(공통 ADR-061).
+- 강조 `**`는 검사 전에 벗겨서 본다(ADR-061 결정 3). result.insight는 강조가 남은 원본이다.
 - 근거 존재는 별도 코드 없이 schema(evidence 1개 이상)와 numbers(evidence 지표가 집계에 있고 값이 같음)로 이미 검사된다.
 - judgement는 항목마다 서버 판정과 어긋나지 않는지와 문장 수를 본다(ROC-206, TC-AI-021~027).
   target은 핵심 타깃 후보 밖의 고객군(ROC-95), 나머지는 sample 코드·카드가 없는 category·price와 맞는지 본다.
@@ -214,16 +216,26 @@ def validate_insight(reply: str, agent_input: dict) -> InsightValidation:
         return result
     result.checks["schema"] = PASS
 
+    plain = strip_emphasis(result.insight)
     for name, check in (
         ("numbers", check_numbers),
         ("bannedPhrases", check_banned_phrases),
         ("smallSample", check_small_sample),
         ("judgement", check_judgement),
     ):
-        reasons = check(result.insight, agent_input)
+        reasons = check(plain, agent_input)
         result.checks[name] = FAIL if reasons else PASS
         result.reasons.extend(reasons)
     return result
+
+
+def strip_emphasis(insight: Insight) -> Insight:
+    """글 항목 6개와 next 각 항목에서 강조 `**`만 지운 사본. 별표 하나(`*`)와 evidence는 그대로 둔다."""
+    update = {
+        name: getattr(insight, name).replace("**", "") for name in SENTENCE_FIELDS
+    }
+    update["next"] = [text.replace("**", "") for text in insight.next]
+    return insight.model_copy(update=update)
 
 
 def schema_reasons(exc: ValidationError) -> list[str]:

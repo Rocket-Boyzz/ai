@@ -77,7 +77,7 @@ def test_mock_insight_follows_sample_card(sample) -> None:
     assert result.passed, result.reasons
 
 
-def test_mock_insight_job_completes_with_eight_items() -> None:
+def test_mock_insight_job_completes_with_nine_fields() -> None:
     job_id = client.post("/ai/v1/insights", json=sample_request()).json()["jobId"]
 
     job = job_of(job_id)
@@ -85,7 +85,7 @@ def test_mock_insight_job_completes_with_eight_items() -> None:
     assert job["status"] == "COMPLETED"
     assert job["result"]["attempts"] == 1
     assert set(job["result"]["insight"]) == {
-        "conclusion", "summary", "evidence", "target", "improve", "limit", "risk", "next",
+        "conclusion", "summary", "evidence", "target", "improve", "limit", "risk", "next", "charts",
     }  # fmt: skip
     assert all(job["result"]["insight"].values())
 

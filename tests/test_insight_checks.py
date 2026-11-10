@@ -9,6 +9,7 @@ import pytest
 from app.agents.insight import SYSTEM_PROMPT
 from app.rules.banned_phrases import all_banned_phrases, load_banned_phrases
 from app.tools.validate_insight import validate_insight
+from tests.insight_inputs import CHARTS
 
 FIXTURES = Path(__file__).parent / "fixtures" / "insight"
 
@@ -21,6 +22,7 @@ BASE = {
     "limit": "고유 조회자 30명 미만 고객군은 해석에 한계가 있습니다.",
     "risk": "고객군별 반응 차이는 아직 확인되지 않았습니다.",
     "next": ["고객군별 표본을 더 모아 전환율을 다시 확인합니다."],
+    "charts": dict(CHARTS),
 }
 
 

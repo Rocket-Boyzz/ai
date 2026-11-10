@@ -1,10 +1,10 @@
 Feature: AI 인사이트 검증
-  인사이트는 서버 집계 결과만 근거로 8개 항목을 만들고, 네 가지 검사(schema·numbers·bannedPhrases·smallSample)를
+  인사이트는 서버 집계 결과만 근거로 8개 항목과 차트 표시 여부(charts)를 만들고, 네 가지 검사(schema·numbers·bannedPhrases·smallSample)를
   모두 통과해야 기업에게 보인다. 실패하면 최초 포함 3번까지 다시 만들고, 모두 실패하면 보여주지 않는다.
   다시 만들 때는 직전 검증의 실패 사유를 함께 넘긴다. 8개 항목은 항목마다 서버 판정과 어긋나지 않는지도 검사한다(TC-AI-021~027·030·031, 제안).
   근거: ADR-014, ADR-016, ADR-017, ADR-029(서버 판정), ADR-030(한 줄 결론 추가), ADR-037(판정 검사, 제안),
   AI 서버 API 명세(POST /insights), ai 저장소 ADR 2026-11-02 인사이트 수치 대조 허용 범위와 금지 표현 목록(ROC-158),
-  ai 저장소 ADR 2026-11-05 인사이트 카테고리·가격 판정 카드 해석과 검사(ROC-207)
+  ai 저장소 ADR 2026-11-05 인사이트 카테고리·가격 판정 카드 해석과 검사(ROC-207), ADR-061(charts·강조 표시)
 
   Background:
     Given 상품 A의 집계 결과가 다음과 같고
@@ -33,11 +33,45 @@ Feature: AI 인사이트 검증
       | next       |
 
   @TC-AI-003 @P0 @FR-042 @AIR-006 @AC-11 @AI @API
-  Scenario: 8개 항목이 모두 채워지고 근거 지표가 있으면 스키마 검사를 통과한다
-    Given 생성된 인사이트의 8개 항목이 모두 채워져 있고
+  Scenario: 8개 항목과 charts가 모두 채워지고 근거 지표가 있으면 스키마 검사를 통과한다
+    Given 생성된 인사이트의 8개 항목과 charts가 모두 채워져 있고
     And 근거 지표에 가상 구매 전환율 15%가 있고
     When 인사이트 검증을 실행하면
     Then schema 검사 결과는 통과다
+
+  # 설계 기법: 동등 분할 (charts 없음 / 키 빠짐 / 다른 키 더함 / 문자열 / 숫자 / 다섯 키 모두 boolean)
+  # 기준: charts는 summary·target·improve·risk·limit 다섯 키를 모두 boolean(true·false)으로 채우고 다른 키를 두지 않는다(ADR-061, ai validate_insight schema)
+  # 메모: 차트 표시 기준(판정 보류·없음이면 false)은 프롬프트 규칙이라 검사하지 않는다(ADR-061 결정 4). 시나리오 대상이 아니다
+  @TC-AI-032 @P1 @FR-042 @AIR-006 @AC-11 @AI @todo
+  Scenario Outline: 차트 표시 여부(charts)는 다섯 키가 모두 boolean이어야 스키마 검사를 통과한다
+    Given 생성된 인사이트의 charts가 <charts>이고
+    When 인사이트 검증을 실행하면
+    Then schema 검사 결과는 <결과>다
+
+    Examples:
+      | charts                        | 결과 |
+      | 없음                          | 실패 |
+      | limit 키가 빠진 값            | 실패 |
+      | 다섯 키에 next 키를 더한 값   | 실패 |
+      | summary가 문자열 "true"인 값  | 실패 |
+      | summary가 숫자 1인 값         | 실패 |
+      | 다섯 키 모두 boolean인 값     | 통과 |
+
+  # 설계 기법: 동등 분할 (강조로 감싼 금지 표현 / 금지 표현 가운데에 낀 강조)
+  # 기준: 강조 표시 **는 검사 전에 지우고 본다(ADR-061 결정 3, ai validate_insight strip_emphasis). 별표 하나(*)는 지우지 않는다
+  # 메모: 두 예시 모두 **를 지우지 않으면 금지 표현(적정 가격·적정가)과 글자가 어긋나 통과한다. 공백을 뺀 검사(TC-AI-008)만으로는 걸리지 않는 경우다
+  # 메모: 강조 개수(항목당 2곳 이하)는 프롬프트 규칙이라 검사하지 않는다(ADR-061 결정 3). 별표 하나는 화면에 그대로 보여 우회가 아니다.
+  #   frontend(ROC-219)가 별표 하나를 기울임으로 그리게 되면 이 시나리오에 별표 하나 예시를 더할지 다시 본다
+  @TC-AI-033 @P0 @AIR-008 @AC-11 @AI @todo
+  Scenario Outline: 강조 표시(**) 사이에 낀 금지 표현도 금지 표현 검사에 실패한다
+    Given 생성된 인사이트의 improve 항목에 "<문장>"이 있고
+    When 인사이트 검증을 실행하면
+    Then bannedPhrases 검사 결과는 실패다
+
+    Examples:
+      | 문장                       |
+      | 적정** 가격을 확인합니다.  |
+      | **적정**가는 4,500원입니다 |
 
   # 설계 기법: 동등 분할 (일치 / 값 불일치 / 집계에 없는 지표)
   @TC-AI-006 @P0 @AIR-007 @AC-11 @NFR-004 @AI

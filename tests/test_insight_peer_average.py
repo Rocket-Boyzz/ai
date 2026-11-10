@@ -10,6 +10,7 @@ import pytest
 
 from app.tools.validate_insight import validate_insight
 from tests.insight_inputs import (
+    CHARTS,
     key_target_distinct_input,
     peer_average_input,
     peer_average_small_input,
@@ -28,6 +29,7 @@ BASE_REPLY = {
     "limit": "가상 구매는 실제 구매보다 전환율이 높게 나올 수 있습니다.",
     "risk": "기간 추이는 변화 판정 없음으로, 반응이 이어지는지는 아직 확인되지 않았습니다.",
     "next": ["가상 쇼핑몰에서 20대 여성 후보의 반응이 이어지는지 더 확인합니다."],
+    "charts": dict(CHARTS),
 }
 
 

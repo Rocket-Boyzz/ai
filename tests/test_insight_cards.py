@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from app.tools.validate_insight import validate_insight
-from tests.insight_inputs import five_card_input
+from tests.insight_inputs import CHARTS, five_card_input
 
 PROMPT = (
     Path(__file__).parent.parent / "app" / "prompts" / "insight_system.md"
@@ -18,7 +18,9 @@ BASE_REPLY = json.loads(
     (
         Path(__file__).parent / "fixtures" / "insight" / "real-insights-2026-11-05.json"
     ).read_text(encoding="utf-8")
-)["cases"][0]["insight"]
+)["cases"][0]["insight"] | {
+    "charts": dict(CHARTS)
+}  # 과거 실제 출력 기록에 charts를 붙여 쓴다
 
 # backend develop JudgementLabels.java의 category·price 코드
 BACKEND_CODES = {
