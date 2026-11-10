@@ -95,11 +95,37 @@ def test_made_set_has_expected_shape() -> None:
     assert len({s.id for s in cases.SENTENCES}) == len(cases.SENTENCES)
 
 
+def squeezed(text: str, allowed=cases.ALLOWED_OVERLAP) -> str:
+    text = "".join(text.split())
+    for word in sorted(allowed, key=len, reverse=True):
+        text = text.replace(word, "|")
+    return text
+
+
 def test_prompts_do_not_contain_made_sentences() -> None:
     # 측정 오염 방지: 판정 프롬프트에 직접 만든 문장을 예시로 넣지 않는다.
     prompt = core.SYSTEM_PROMPT + core.USER_PROMPT.template
     for s in cases.SENTENCES:
         assert s.text.rstrip(".") not in prompt, s.id
+
+
+def test_prompts_do_not_contain_leak_terms() -> None:
+    prompt = squeezed(core.SYSTEM_PROMPT + core.USER_PROMPT.template)
+    leaked = [term for term in cases.LEAK_TERMS if term in prompt]
+    assert leaked == []
+
+
+def test_prompts_share_no_five_char_run_with_made_sentences() -> None:
+    prompt = squeezed(core.SYSTEM_PROMPT + core.USER_PROMPT.template)
+    shared = {}
+    for s in cases.SENTENCES:
+        text = squeezed(s.text)
+        found = [
+            text[i : i + 5] for i in range(len(text) - 4) if text[i : i + 5] in prompt
+        ]
+        if found:
+            shared[s.id] = found[:3]
+    assert shared == {}
 
 
 def test_user_prompt_numbers_sentences_from_one() -> None:
