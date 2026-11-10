@@ -107,11 +107,12 @@ def llm(monkeypatch) -> SimpleNamespace:
 
     준비한 것보다 더 부르면 IndexError가 나 작업이 INTERNAL_ERROR로 끝난다(시도 횟수 확인이 실패한다).
     """
-    fake = SimpleNamespace(calls=[], replies=[])
+    fake = SimpleNamespace(calls=[], replies=[], returned=[])
 
     async def fake_acompletion(**kwargs) -> SimpleNamespace:
         fake.calls.append(kwargs)
         reply = fake.replies.pop(0)
+        fake.returned.append(reply)
         if isinstance(reply, Exception):
             raise reply
         message = reply if isinstance(reply, SimpleNamespace) else None
@@ -458,18 +459,25 @@ def llm_runs(runs: list[dict]) -> list[dict]:
     return [run for run in runs if run["run_type"] == "llm"]
 
 
-def trace_llm_io(runs: list[dict], content: str) -> None:
-    """예: 2번 모두. LLM 실행마다 보낸 메시지(시스템·사용자)와 받은 응답 본문이 있다."""
+def trace_llm_io(runs: list[dict], content: str, llm: SimpleNamespace) -> None:
+    """예: 2번 모두. LLM 실행마다 그 호출에 보낸 메시지(시스템·사용자)와 그 호출이 받은 응답이 순서대로 남는다."""
     [count] = re.fullmatch(r"(\d+)번 모두", content).groups()
     calls = llm_runs(runs)
-    assert len(calls) == int(count)
-    for call in calls:
+    assert len(calls) == int(count) == len(llm.calls)
+    for call, sent, reply in zip(calls, llm.calls, llm.returned, strict=True):
         assert [m["role"] for m in call["inputs"]["messages"]] == ["system", "user"]
-        assert call["outputs"]["choices"][0]["message"]["content"]
+        assert (
+            call["inputs"]["messages"][1]["content"] == sent["messages"][1]["content"]
+        )
+        assert call["outputs"]["choices"][0]["message"]["content"] == reply
 
 
 def check_runs(runs: list[dict]) -> list[dict]:
     return runs_named(runs, "check_insight")
+
+
+# 인사이트 검사 5종(ADR-061 결정 6). 통과한 시도에는 다섯 검사 결과가 모두 남아야 한다.
+INSIGHT_CHECKS = {"schema", "numbers", "bannedPhrases", "smallSample", "judgement"}
 
 
 def trace_check_results(runs: list[dict], content: str) -> None:
@@ -479,7 +487,8 @@ def trace_check_results(runs: list[dict], content: str) -> None:
         order, result = re.fullmatch(r"(첫 번째|두 번째|세 번째) (.+)", part).groups()
         output = checks[ORDINALS[order] - 1]["outputs"]
         if result == "모두 통과":
-            assert output["checks"] and set(output["checks"].values()) == {"pass"}
+            assert set(output["checks"]) == INSIGHT_CHECKS
+            assert set(output["checks"].values()) == {"pass"}
             continue
         [check] = re.fullmatch(r"(\w+) 실패", result).groups()
         [failed] = [
@@ -513,13 +522,15 @@ def trace_token_usage(runs: list[dict], content: str) -> None:
 
 
 @then("그 작업의 실행 추적에 다음이 남는다")
-def trace_records(job: dict, trace_client: MagicMock, datatable) -> None:
+def trace_records(
+    job: dict, trace_client: MagicMock, llm: SimpleNamespace, datatable
+) -> None:
     header, *rows = datatable
     assert header == ["기록", "내용"]
     runs = traced_runs(trace_client, job["traceId"])
     checks = {
         "단계": trace_steps,
-        "LLM 입력·출력": trace_llm_io,
+        "LLM 입력·출력": lambda runs, content: trace_llm_io(runs, content, llm),
         "검사 결과": trace_check_results,
         "실패 사유": lambda runs, content: trace_failure_reasons(runs, content, job),
         "토큰 사용량": trace_token_usage,
