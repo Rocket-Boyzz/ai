@@ -134,6 +134,13 @@ def test_emphasis_in_next_item_passes() -> None:
     assert result.passed, result.reasons
 
 
+@pytest.mark.parametrize("text", ["****", "**  **"])
+def test_item_with_only_emphasis_marks_fails_schema(text) -> None:
+    for reply in (BASE_REPLY | {"summary": text}, BASE_REPLY | {"next": [text]}):
+        result = run(reply)
+        assert result.checks["schema"] == "fail"
+
+
 # ── mock의 charts 표시 기준 ──
 
 

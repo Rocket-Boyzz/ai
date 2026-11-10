@@ -27,7 +27,8 @@ SCHEMA_NAME = "insight"
 
 
 def not_blank(text: str) -> str:
-    if not text.strip():
+    # 강조 별표만 있는 항목("****")도 화면에서는 빈 칸이다(ADR-061 결정 3).
+    if not text.replace("**", "").strip():
         raise ValueError("비어 있음")
     return text
 
