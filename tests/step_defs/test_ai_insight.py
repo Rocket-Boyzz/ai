@@ -162,9 +162,10 @@ def empty_field(insight: dict, name: str) -> None:
     insight[name] = [] if isinstance(insight[name], list) else ""
 
 
-@given("생성된 인사이트의 8개 항목이 모두 채워져 있고")
-def all_fields_filled(insight: dict) -> None:
+@given("생성된 인사이트의 8개 항목과 charts가 모두 채워져 있고")
+def all_fields_and_charts_filled(insight: dict) -> None:
     assert all(insight[name] for name in VALID_INSIGHT)
+    assert set(insight["charts"]) == {"summary", "target", "improve", "risk", "limit"}
 
 
 @given(parsers.parse("근거 지표에 {metric} {value:d}%가 있고"))
