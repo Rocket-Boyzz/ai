@@ -8,6 +8,9 @@ import copy
 import json
 from pathlib import Path
 
+# 공통 ADR-061 charts. 판정이 모두 있는 정상 응답의 값(다섯 키 모두 true)이다.
+CHARTS = {"summary": True, "target": True, "improve": True, "risk": True, "limit": True}
+
 FIXTURES = Path(__file__).parent / "fixtures" / "insight"
 SAMPLE_INPUT_PATH = FIXTURES / "sample-input.json"
 # sample-input에 더하는 category(lower)·price(check_price) 카드와 카테고리·가격 지표 7개(ROC-207). 숫자는 가짜다.

@@ -15,13 +15,14 @@ from app.agents.insight import (
     RESPONSE_SCHEMA,
     SCHEMA_NAME,
     SYSTEM_PROMPT,
+    Charts,
     Evidence,
     Insight,
 )
 from app.graphs.insight import MAX_ATTEMPTS
 from app.llm import json_schema_format
 from app.main import app
-from tests.insight_inputs import sample_input, sample_request
+from tests.insight_inputs import CHARTS, sample_input, sample_request
 from tests.llm_errors import CONFIG_ERRORS, TRANSIENT_ERRORS
 
 client = TestClient(app)
@@ -42,6 +43,7 @@ INSIGHT = {
         "고객군별 표본을 더 모아 전환율을 다시 확인합니다.",
         "기간을 늘려 주별 추이를 다시 봅니다.",
     ],
+    "charts": dict(CHARTS),
 }
 
 
@@ -481,7 +483,13 @@ def test_response_schema_matches_insight_model_and_strict_rules() -> None:
     assert props["evidence"]["items"]["properties"]["value"] == {"type": "number"}
     assert props["evidence"]["items"]["properties"]["metric"] == {"type": "string"}
     assert props["next"]["items"] == {"type": "string"}
+    charts = props["charts"]
+    assert charts["type"] == "object"
+    assert list(charts["properties"]) == list(Charts.model_fields)
+    assert all(p == {"type": "boolean"} for p in charts["properties"].values())
     for name, field in Insight.model_fields.items():
+        if name == "charts":
+            continue
         expected = "array" if get_origin(field.annotation) is list else "string"
         assert props[name]["type"] == expected, name
     for obj in strict_objects(RESPONSE_SCHEMA):
@@ -605,7 +613,7 @@ def test_invalid_input_error_does_not_echo_values(llm) -> None:
 
 
 def test_insight_fields_start_with_conclusion() -> None:
-    # ROC-92: 대시보드 시안 순서대로 한 줄 결론(conclusion)이 맨 앞인 8개 항목이다.
+    # ROC-92: 대시보드 시안 순서대로 한 줄 결론(conclusion)이 맨 앞인 8개 항목 뒤에 charts(ADR-061)가 붙는다.
     assert list(Insight.model_fields) == [
         "conclusion",
         "summary",
@@ -615,10 +623,11 @@ def test_insight_fields_start_with_conclusion() -> None:
         "limit",
         "risk",
         "next",
+        "charts",
     ]
 
 
-def test_insight_schema_accepts_eight_fields_with_next_list() -> None:
+def test_insight_schema_accepts_nine_fields_with_next_list_and_charts() -> None:
     insight = Insight.model_validate_json(json.dumps(INSIGHT))
 
     assert insight.model_dump() == INSIGHT

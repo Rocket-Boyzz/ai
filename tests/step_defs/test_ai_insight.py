@@ -16,7 +16,7 @@ from pytest_bdd import given, parsers, scenarios, then, when
 
 from app.main import app
 from app.tools.validate_insight import validate_insight
-from tests.insight_inputs import sample_request
+from tests.insight_inputs import CHARTS, sample_request
 from tests.llm_errors import CONFIG_ERRORS, TRANSIENT_ERRORS
 
 scenarios("../features/ai-insight.feature")
@@ -34,6 +34,7 @@ VALID_INSIGHT = {
     "limit": "고유 조회자 30명 미만 고객군은 해석에 한계가 있습니다.",
     "risk": "고객군별 반응 차이는 아직 확인되지 않았습니다.",
     "next": ["고객군별 표본을 더 모아 전환율을 다시 확인합니다."],
+    "charts": dict(CHARTS),
 }
 # "가상 구매 전환율 15%"처럼 문장에 쓰인 지표 이름 → 집계 지표 이름
 METRIC_NAMES = {"가상 구매 전환율": "가상 구매 전환율(%)"}

@@ -90,8 +90,25 @@ $banned_phrases
 
 글에 수치를 쓸 때도 위의 세 곳(`metrics`, `judgements[].basis`, `smallSampleRule`)에 있는 값만 쓴다. `conclusion`과 `next`의 각 항목을 뺀 문자열 항목은 한국어로 1~3문장씩 쓴다.
 
+## 강조
+- 본문에서 꼭 눈에 띄어야 하는 짧은 구절(수치·판정 이름)은 `**…**`로 감쌀 수 있다. 강조는 선택이라 안 써도 된다.
+- `conclusion`·`summary`·`target`·`improve`·`limit`·`risk`와 `next` 안에서만 쓴다. `evidence`(`metric` 포함)에는 쓰지 않는다.
+- 수치·판정 이름처럼 짧은 구절에만 쓴다. 문장 전체나 긴 구절을 감싸지 않는다.
+- 항목마다 2곳 이하로 쓴다. `next`는 목록 전체를 한 항목으로 보고 2곳 이하로 쓴다.
+- 강조끼리 겹치거나 중첩하지 않는다.
+- 강조 안의 수치도 입력 값 그대로 쓰고, 금지 표현과 위의 모든 규칙을 똑같이 지킨다. 예: `**17.7%**`, `**판정 보류**`.
+
+## 차트 표시(`charts`)
+`charts`는 `summary`·`target`·`improve`·`risk`·`limit` 다섯 키를 모두 `true` 또는 `false`(boolean)로 채운다. 다른 키를 더하지 않고, 문자열("true")이나 숫자(1)로 쓰지 않는다. 차트 데이터(숫자)와 제목·차트 종류는 쓰지 않는다. 화면 제목·순서·차트 종류는 화면이 정한다.
+- 기준: 그 항목의 판정이 보류이거나 없어 차트가 판단 근거가 되지 않으면 `false`, 그 밖에는 `true`다.
+- `target`: `target` 카드가 없거나 코드가 `insufficient`(판정 보류)·`none`(후보 없음)이면 `false`.
+- `improve`: `price` 카드가 없거나 코드가 `insufficient`면 `false`. `no_signal`·`check_price`면 `true`.
+- `risk`: `trend` 카드가 없거나 코드가 `insufficient`·`not_comparable`이면 `false`. `flat`·`rising`·`falling`이면 `true`.
+- `summary`·`limit`: 늘 `true`. 표본이 적은 리포트도 마찬가지다.
+- 예: 판정이 모두 있는 정상 입력은 다섯 키 모두 `true`. 표본이 24명이라 `sample`·`trend`·`target`이 판정 보류이고 `price` 카드가 없으면 `{"summary": true, "target": false, "improve": false, "risk": false, "limit": true}`.
+
 ## 출력 형식
-JSON 객체 하나만 출력한다. 앞뒤에 다른 글이나 코드 블록 표시를 붙이지 않는다. 8개 항목을 모두 채운다.
+JSON 객체 하나만 출력한다. 앞뒤에 다른 글이나 코드 블록 표시를 붙이지 않는다. 8개 항목과 `charts`를 모두 채운다.
 
 {
   "conclusion": "문자열",
@@ -101,5 +118,6 @@ JSON 객체 하나만 출력한다. 앞뒤에 다른 글이나 코드 블록 표
   "improve": "문자열",
   "limit": "문자열",
   "risk": "문자열",
-  "next": ["문자열"]
+  "next": ["문자열"],
+  "charts": {"summary": true, "target": true, "improve": true, "risk": true, "limit": true}
 }

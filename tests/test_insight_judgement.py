@@ -11,6 +11,7 @@ import pytest
 
 from app.tools.validate_insight import split_sentences, validate_insight
 from tests.insight_inputs import (
+    CHARTS,
     five_card_input,
     flat_overlap_input,
     key_target_close_input,
@@ -24,6 +25,10 @@ REAL_INSIGHTS = json.loads(
         Path(__file__).parent / "fixtures" / "insight" / "real-insights-2026-11-05.json"
     ).read_text(encoding="utf-8")
 )["cases"]
+# 과거 실제 출력 기록(charts 이전)에는 charts가 없어 테스트에서 붙여 쓴다. 기록 파일은 고치지 않는다.
+for _case in REAL_INSIGHTS:
+    if "insight" in _case:
+        _case["insight"] = _case["insight"] | {"charts": dict(CHARTS)}
 
 
 @pytest.mark.parametrize(

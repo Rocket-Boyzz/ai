@@ -1,4 +1,4 @@
-"""인사이트 에이전트. 서버 집계와 서버 판정만 받아 8개 항목 인사이트를 JSON 객체 하나로 만든다. 도구는 주지 않는다.
+"""인사이트 에이전트. 서버 집계와 서버 판정만 받아 8개 항목과 차트 표시 여부(charts)를 담은 인사이트를 JSON 객체 하나로 만든다. 도구는 주지 않는다.
 
 출력은 구조화 출력(JSON 스키마, strict)이다. 스키마는 모양만 맞추고, 빈 문자열·빈 목록·숫자 엄격성은
 Insight 모델(ADR-017)과 validate_insight가 다시 본다.
@@ -44,6 +44,18 @@ class Evidence(BaseModel):
     value: int | float
 
 
+class Charts(BaseModel):
+    """항목별 차트 표시 여부(공통 ADR-061). 키 5개 모두 필수, 다른 키 금지, boolean만 받는다. 차트 데이터는 넣지 않는다."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    summary: bool
+    target: bool
+    improve: bool
+    risk: bool
+    limit: bool
+
+
 class Insight(BaseModel):
     """인사이트 출력. 필드 이름은 AI 서버 API 명세 예시를 따른다(정식 정의는 미정).
 
@@ -60,6 +72,7 @@ class Insight(BaseModel):
     limit: Text  # 표본 한계
     risk: Text  # 위험 요인
     next: list[Text] = Field(min_length=1)  # 추가 검증 사항 목록
+    charts: Charts  # 항목별 차트 표시 여부
 
 
 TEXT = {"type": "string"}
@@ -69,6 +82,12 @@ EVIDENCE_SCHEMA = {
     "type": "object",
     "properties": {"metric": TEXT, "value": {"type": "number"}},
     "required": ["metric", "value"],
+    "additionalProperties": False,
+}
+CHARTS_SCHEMA = {
+    "type": "object",
+    "properties": {name: {"type": "boolean"} for name in Charts.model_fields},
+    "required": list(Charts.model_fields),
     "additionalProperties": False,
 }
 RESPONSE_SCHEMA = {
@@ -82,6 +101,7 @@ RESPONSE_SCHEMA = {
         "limit": TEXT,
         "risk": TEXT,
         "next": {"type": "array", "items": TEXT},
+        "charts": CHARTS_SCHEMA,
     },
     "required": list(Insight.model_fields),
     "additionalProperties": False,
@@ -112,6 +132,25 @@ MOCK_CONCLUSIONS = {
 MOCK_CONCLUSION = "집계 기간의 반응을 정리했으며, 출시 판단은 추가 검증 뒤에 합니다."
 
 
+# 차트 표시 기준(공통 ADR-061): 그 항목의 판정 카드가 없거나 아래 값이면 차트가 판단 근거가 되지 않아 false다.
+CHART_OFF_CODES = {
+    "target": ("insufficient", "none"),
+    "improve": ("insufficient",),
+    "risk": ("insufficient", "not_comparable"),
+}
+
+
+def mock_charts(cards: dict) -> dict:
+    """summary·limit은 늘 true. target·improve·risk는 해당 카드(target·price·trend)가 없거나 판정 보류 계열이면 false."""
+    return {
+        "summary": True,
+        "target": cards.get("target") not in (None, *CHART_OFF_CODES["target"]),
+        "improve": cards.get("price") not in (None, *CHART_OFF_CODES["improve"]),
+        "risk": cards.get("trend") not in (None, *CHART_OFF_CODES["risk"]),
+        "limit": True,
+    }
+
+
 def mock_insight(agent_input: dict) -> str:
     """LLM_MODE=mock 응답. 근거 지표는 입력 집계의 이름·값을 그대로 쓰고, 문장은 숫자·고객군·가격 말 없는 중립 문장이다.
 
@@ -140,6 +179,7 @@ def mock_insight(agent_input: dict) -> str:
             "limit": "이 결과는 가상 쇼핑몰의 집계 기간 반응에 한정됩니다.",
             "risk": "집계 기간이 짧으면 해석이 달라질 수 있습니다.",
             "next": ["기간을 늘려 같은 지표를 다시 확인합니다."],
+            "charts": mock_charts(cards),
         },
         ensure_ascii=False,
     )

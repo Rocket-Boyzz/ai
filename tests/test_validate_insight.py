@@ -12,6 +12,7 @@ from app.tools.validate_insight import (
     validate_insight,
 )
 from tests.insight_inputs import (
+    CHARTS,
     key_target_close_input,
     key_target_distinct_input,
     sample_input,
@@ -131,6 +132,7 @@ def test_sample_insight_numbers_pass_against_sample_metrics() -> None:
         "limit": "연령대 40대는 표본이 적습니다.",
         "risk": "고객군별 반응 차이는 아직 확인되지 않았습니다.",
         "next": ["1. 2026-11-02 주 이후 반응을 다시 봅니다."],
+        "charts": dict(CHARTS),
     }
 
     result = validate_insight(json.dumps(reply, ensure_ascii=False), agent_input)
@@ -157,6 +159,7 @@ def test_metric_without_key_cannot_be_cited() -> None:
         "limit": "한계",
         "risk": "위험",
         "next": ["다음"],
+        "charts": dict(CHARTS),
     }
 
     result = validate_insight(json.dumps(reply, ensure_ascii=False), agent_input)
@@ -182,6 +185,7 @@ def test_won_and_times_units_are_checked_against_their_metrics() -> None:
         "limit": "한계",
         "risk": "위험",
         "next": ["다음"],
+        "charts": dict(CHARTS),
     }
 
     def numbers_check(summary: str) -> str:
@@ -213,6 +217,7 @@ def test_input_without_cards_and_lists_does_not_break_checks() -> None:
         "limit": "표본 한계가 있습니다.",
         "risk": "아직 확인되지 않았습니다.",
         "next": ["표본을 더 모읍니다."],
+        "charts": dict(CHARTS),
     }
 
     for agent_input in (only_sample, {"metrics": {"고유 조회자 수": 100}}):
@@ -235,6 +240,7 @@ def test_blank_items_fail_schema_without_running_numbers(patch) -> None:
         "limit": "한계",
         "risk": "위험",
         "next": ["다음"],
+        "charts": dict(CHARTS),
         **patch,
     }
 
@@ -297,6 +303,7 @@ def numbers_reasons(summary: str, metrics: dict) -> list[str]:
         "limit": "한계",
         "risk": "위험",
         "next": ["다음"],
+        "charts": dict(CHARTS),
     }
     result = validate_insight(
         json.dumps(reply, ensure_ascii=False), {"metrics": metrics}
@@ -419,6 +426,7 @@ def test_negative_evidence_value_keeps_sign() -> None:
                 "limit": "한계",
                 "risk": "위험",
                 "next": ["다음"],
+                "charts": dict(CHARTS),
             }
         )
 
@@ -438,6 +446,7 @@ def target_numbers(text: str, agent_input: dict) -> list[str]:
         "limit": "한계",
         "risk": "위험",
         "next": ["다음"],
+        "charts": dict(CHARTS),
     }
     result = validate_insight(json.dumps(reply, ensure_ascii=False), agent_input)
     return [r for r in result.reasons if r.startswith("numbers:")]
