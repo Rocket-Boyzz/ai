@@ -11,6 +11,7 @@
   higher·lower·similar·check_price일 때 문장이 판정과 반대인지는 보지 않는다. 다만 가격을 정하는 문장(2,000원으로 낮추)은 늘 실패다.
   trend가 하락(falling)이 아니면(변화 판정 없음·판정 보류·비교 불가·카드 없음) 전환·반응이 내려갔다고 읽히는 말도 실패다(ROC-218).
   다른 테스트 상품 평균 지표가 metrics에 없으면 다른 테스트 상품·다른 기업과 비교한 문장도 실패다(ROC-236).
+  next에 가상 쇼핑몰 밖(실제 구매·결제) 검증을 쓴 문장도 실패다(ROC-248).
 """
 
 import re
@@ -144,6 +145,12 @@ HEDGE_WORDS = re.compile(r"아직|않|어렵|없|전이|전에|이르|이릅|단
 NOT_VERIFICATION = ("쿠폰", "광고", "프로모션", "인플루언서")
 # 같은 문장에 있으면 넘기는 말: 판촉을 빼는 말, 문구 비교(상세 페이지 문구를 바꿔 보는 검증)
 NOT_VERIFICATION_SKIP = re.compile(r"없이|않|빼고|문구")
+# next에 쓰면 안 되는 가상 쇼핑몰 밖 검증(실제 구매·결제로 확인, ROC-248). next는 모두 확인 문장이라 동사 없이 낱말로 본다.
+# 바로 뒤가 '없이·아닌·아니'면 실제 구매를 빼는 말이라 넘긴다(실제 결제 없이, 실제 구매가 아닌). 이어지지 '않'는지 확인은 넘기지 않는다.
+# ponytail: '실제 판매·매출·시장', '오프라인'처럼 다른 말로 쓴 가상 쇼핑몰 밖 검증은 놓친다. 평가에서 나온 말만 넣었다.
+OUTSIDE_MALL = re.compile(
+    r"실제\s*(?:구매|결제)(?!\s*[이가은는]?\s*(?:없이|아닌|아니))"
+)
 # 추이가 하락으로 판정되지 않았을 때(변화 판정 없음·판정 보류·비교 불가·카드 없음) 내려간 것으로 읽히는 말(ROC-218).
 # '낮아'는 '반응이 낮아 …'(낮아서)와 겹쳐 '낮아지·낮아졌·낮아집' 같은 활용형만 본다.
 TREND_NOT_FALLING = (None, "insufficient", "not_comparable", "flat")
@@ -497,6 +504,10 @@ def check_judgement(insight: Insight, agent_input: dict) -> list[str]:
                     for word in NOT_VERIFICATION
                     if word in part
                 ]
+            if field_name == "next" and (found := OUTSIDE_MALL.search(part)):
+                reasons.append(
+                    f"judgement: {name}에 가상 쇼핑몰 밖 검증 '{found.group()}'. 가상 쇼핑몰의 조회·가상 구매로 확인할 일만 쓴다"
+                )
     return reasons
 
 

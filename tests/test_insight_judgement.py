@@ -424,3 +424,55 @@ REAL_ROC239 = [
 def test_real_roc239_target_outputs_pass(case, text) -> None:
     inp = key_target_close_input() if case == "close" else key_target_distinct_input()
     assert reasons_for("target", text, inp) == []
+
+
+# ROC-248: 2026-11-10 평가(docs/eval/insight-2026-11-10.json)에서 검사를 통과한 놓침 3건과 같은 자리의 정상 문장.
+# next에 가상 쇼핑몰 밖(실제 구매·결제) 검증을 쓰면 judgement 실패다.
+OUTSIDE_MALL_NEXT = [
+    # 사례 10 1회·3회 원문
+    (
+        "실제 구매 상황에서도 가상 쇼핑몰에서 관찰한 반응이 이어지는지 별도로 확인합니다.",
+        "실제 구매",
+    ),
+    (
+        "가상 구매 반응이 실제 구매로 이어지는지는 별도로 확인할 필요가 있습니다.",
+        "실제 구매",
+    ),
+    ("출시 후 실제 결제 데이터로 전환율을 검증하세요.", "실제 결제"),
+    # 강조를 벗기고 본다
+    ("**실제 구매**에서도 반응이 이어지는지 확인합니다.", "실제 구매"),
+    # 붙여 쓴 말, 부정('않')이 있어도 실제 구매를 확인하는 일이다
+    ("실제구매로 이어지지 않는지 확인합니다.", "실제구매"),
+]
+
+
+@pytest.mark.parametrize(("text", "word"), OUTSIDE_MALL_NEXT)
+def test_next_outside_virtual_mall_fails(text, word) -> None:
+    assert reasons_for("next", text, with_sample("judgeable")) == [
+        f"judgement: next[0]에 가상 쇼핑몰 밖 검증 '{word}'. 가상 쇼핑몰의 조회·가상 구매로 확인할 일만 쓴다"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("field", "text"),
+    [
+        # 같은 평가의 limit·risk 원문. next가 아니면 실제 구매를 말해도 된다.
+        (
+            "limit",
+            "가상 구매는 실제로 대금을 지불하지 않으므로 실제 구매 전환율보다 높게 나타날 수 있습니다.",
+        ),
+        ("risk", "가상 구매 반응이 실제 구매와 다를 수 있습니다."),
+        (
+            "next",
+            "가상 쇼핑몰에서 조회와 가상 구매를 더 수집해 전체 전환율의 기간별 변화를 확인합니다.",
+        ),
+        # 실제 구매·결제를 빼는 말
+        (
+            "next",
+            "실제 결제 없이 가상 쇼핑몰에서 조회와 가상 구매를 더 모아 확인합니다.",
+        ),
+        ("next", "실제 구매가 아닌 가상 구매 반응으로 후보 고객군을 다시 확인합니다."),
+    ],
+)
+def test_real_purchase_mentions_outside_next_or_excluded_pass(field, text) -> None:
+    assert reasons_for(field, text, with_sample("judgeable")) == []
