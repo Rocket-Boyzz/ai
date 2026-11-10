@@ -17,13 +17,30 @@ import litellm
 import pytest
 from fastapi.testclient import TestClient
 from langsmith import Client, run_trees
+from langsmith.schemas import LangSmithInfo
 
+from app import tracing
 from app.jobs import run_job
 from app.main import app
 from app.redaction import MASK, langsmith_anonymizer, redact
 from app.tracing import install_redacting_client
 
 client = TestClient(app)
+
+
+def offline_client(**kwargs) -> Client:
+    """접속하지 않는 LangSmith Client. info를 미리 주면 /info를 묻지 않고, 배치 전송 스레드도 띄우지 않는다.
+
+    실제 Client()는 만들 때 api.smith.langchain.com에 접속을 시도해, 뒤에 도는 "키 없으면 외부 접속 없음"
+    테스트(tests/test_tracing.py)에 잡힌다.
+    """
+    return Client(
+        api_key="test-key-not-used",
+        info=LangSmithInfo(),
+        auto_batch_tracing=False,
+        **kwargs,
+    )
+
 
 OPENAI_KEY = "sk-proj-" + "A1b2C3d4" * 6
 LANGSMITH_KEY = "lsv2_pt_" + "a1b2c3d4" * 5 + "_0123456789"
@@ -180,7 +197,7 @@ def test_llm_still_receives_original_prompt(monkeypatch) -> None:
 
 
 def test_langsmith_client_masks_inputs_outputs_metadata_and_error() -> None:
-    ls = Client(api_key="test-key-not-used", anonymizer=langsmith_anonymizer())
+    ls = offline_client(anonymizer=langsmith_anonymizer())
     inputs = {
         "messages": [
             {
@@ -204,6 +221,7 @@ def test_langsmith_client_masks_inputs_outputs_metadata_and_error() -> None:
 
 def test_client_is_installed_once_with_anonymizer(monkeypatch) -> None:
     monkeypatch.setattr(run_trees, "_CLIENT", None)
+    monkeypatch.setattr(tracing, "Client", offline_client)
 
     install_redacting_client()
     first = run_trees.get_cached_client()
