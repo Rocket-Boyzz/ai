@@ -1,0 +1,27 @@
+name: Request dev deploy
+
+# develop에 push되면 infra 저장소의 Deploy dev 워크플로에 이 레포의 배포를 요청한다.
+# 실제 빌드·배포·확인은 infra에서 한다: https://github.com/Rocket-Boyzz/infra/actions/workflows/deploy-dev.yml
+on:
+  push:
+    branches: [develop]
+    paths-ignore:
+      - docs/**
+      - '**/*.md'
+
+permissions: {}
+
+jobs:
+  dispatch:
+    if: github.repository_owner == 'Rocket-Boyzz'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Request dev deploy
+        env:
+          GH_TOKEN: ${{ secrets.INFRA_DISPATCH_TOKEN }}
+          SHA: ${{ github.sha }}
+        run: |
+          gh api repos/Rocket-Boyzz/infra/dispatches \
+            -f event_type=deploy-dev \
+            -f "client_payload[ai_ref]=$SHA"
