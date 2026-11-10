@@ -67,8 +67,15 @@ BANNED_JUDGE_MODE_INVALID = BANNED_JUDGE_MODE_RAW.lower() not in (
     *BANNED_JUDGE_MODES,
 )
 BANNED_JUDGE_MODEL = os.getenv("BANNED_JUDGE_MODEL") or DEFAULT_LLM_MODEL
-# 판정 호출 한 번의 시간 상한(초). 넘으면 건너뛰고 규칙 결과만으로 진행한다. 판정은 작업 결과를 막지 않아야 한다.
-# 2026-11-10 측정(docs/eval/judge-2026-11-10.md)에서 출력 1건(문장 수십 개) 판정이 중앙값 8.5초·최대 23.6초였다.
-# 15초는 중앙값의 약 2배로, 대부분(정상 호출)은 기다리고 느린 꼬리(최대 23.6초)는 자른다. 판정은 작업 시간에 그대로 더해지므로
-# 상한을 길게 잡지 않았다. 건너뛴 비율이 높으면 값을 올릴지 본다(기록: ai_banned_judge_total{result="skipped"}).
-BANNED_JUDGE_TIMEOUT_SECONDS = float(os.getenv("BANNED_JUDGE_TIMEOUT_SECONDS") or 15)
+# 판정 호출 한 번의 시간 상한(초), 종류별(2026-11-10 사용자 결정). 넘으면 건너뛰고 규칙 결과만으로 진행한다. 판정은 작업 결과를 막지 않아야 하고
+# 작업 시간에 그대로 더해지므로 상한을 길게 잡지 않았다. 건너뛴 비율이 높으면 값을 올릴지 본다(ai_banned_judge_total{result="skipped"}).
+# 2026-11-10 측정(docs/eval/judge-2026-11-10.json의 calls 중 출력 1건 판정, 문장 여러 개를 한 번에 보낸 호출)
+# - 인사이트 390건: 중앙값 8.25초, 95% 13.0초, 최대 23.6초. 15초를 넘은 것이 2.6%(10건)라 15초로 둔다.
+# - 트렌드 45건(출력 15개를 3번씩): 중앙값 12.2초, 95% 18.3초, 최대 20.5초. 15초면 약 18%(8건)가 잘려 25초로 둔다.
+# 측정은 동시 5건으로 돌렸다.
+BANNED_JUDGE_INSIGHT_TIMEOUT_SECONDS = float(
+    os.getenv("BANNED_JUDGE_INSIGHT_TIMEOUT_SECONDS") or 15
+)
+BANNED_JUDGE_TREND_TIMEOUT_SECONDS = float(
+    os.getenv("BANNED_JUDGE_TREND_TIMEOUT_SECONDS") or 25
+)

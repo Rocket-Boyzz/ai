@@ -10,6 +10,7 @@ import inspect
 import json
 import logging
 import re
+import time
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
@@ -20,6 +21,7 @@ from prometheus_client import REGISTRY
 
 from app import budget, llm, settings
 from app.agents import trend as trend_agent
+from app.jobs import jobs
 from app.main import app
 from app.tools import banned_judge
 from tests.insight_inputs import sample_request
@@ -30,6 +32,7 @@ from tests.test_trend_interpretations import (  # noqa: F401  phase_one은 autou
     phase_one,
 )
 from tests.test_trend_interpretations import run as run_trend
+from tests.trend_helpers import fixture as trend_fixture
 from tests.trend_reply import reply_json
 
 client = TestClient(app)
@@ -348,7 +351,7 @@ async def slow(user: str) -> str:
 @pytest.mark.parametrize(
     ("reply", "reason"),
     [
-        (slow, "timeout"),  # BANNED_JUDGE_TIMEOUT_SECONDS 초과
+        (slow, "timeout"),  # 판정 시간 상한 초과
         (TRANSIENT_ERRORS["timeout"](), "timeout"),  # LLM 호출 자체의 시간 초과
         (RuntimeError("원문 섞인 오류 메시지"), "llm_error"),
         (TRANSIENT_ERRORS["rate_limit"](), "llm_error"),
@@ -362,7 +365,7 @@ def test_judge_failures_are_skipped_and_job_completes(
     insight_llm, judge_llm, caplog, monkeypatch, reply, reason
 ) -> None:
     caplog.set_level(logging.INFO)
-    monkeypatch.setattr(settings, "BANNED_JUDGE_TIMEOUT_SECONDS", 0.05)
+    monkeypatch.setattr(settings, "BANNED_JUDGE_INSIGHT_TIMEOUT_SECONDS", 0.05)
     judge_llm.replies.append(reply)
     before = count("insight", "skipped")
 
@@ -468,3 +471,185 @@ def test_trace_run_records_violation_summary(
     ]
     assert recorded["sentences"] >= 4
     assert recorded["skipReason"] is None
+
+
+# ── 종류별 시간 상한 ──
+@pytest.mark.parametrize(
+    ("kind", "setting", "other"),
+    [
+        (
+            "insight",
+            "BANNED_JUDGE_INSIGHT_TIMEOUT_SECONDS",
+            "BANNED_JUDGE_TREND_TIMEOUT_SECONDS",
+        ),
+        (
+            "trend",
+            "BANNED_JUDGE_TREND_TIMEOUT_SECONDS",
+            "BANNED_JUDGE_INSIGHT_TIMEOUT_SECONDS",
+        ),
+    ],
+)
+def test_each_kind_uses_its_own_timeout(
+    judge_llm, monkeypatch, kind, setting, other
+) -> None:
+    # 해당 종류의 상한만 짧게, 다른 종류의 상한은 길게 둔다. 해당 종류의 상한이 쓰이면 건너뛰고, 다른 종류의 값이 쓰이면 끝까지 기다린다.
+    monkeypatch.setattr(settings, setting, 0.05)
+    monkeypatch.setattr(settings, other, 30)
+    judge_llm.replies.append(slow)
+    output = INSIGHT if kind == "insight" else trend_texts()
+    before = count(kind, "skipped")
+
+    started = time.perf_counter()
+    asyncio.run(banned_judge.judge(kind, output))
+
+    assert time.perf_counter() - started < 3
+    assert count(kind, "skipped") == before + 1
+
+
+def trend_texts() -> dict:
+    return json.loads(reply_json())
+
+
+def test_default_timeouts_are_15_and_25_seconds() -> None:
+    assert settings.BANNED_JUDGE_INSIGHT_TIMEOUT_SECONDS == 15
+    assert settings.BANNED_JUDGE_TREND_TIMEOUT_SECONDS == 25
+
+
+# ── 판정 자체의 내부 오류는 작업에 영향이 없다 ──
+class Boom(Exception):
+    pass
+
+
+def break_trace(monkeypatch) -> None:
+    @asynccontextmanager
+    async def trace_fails(**kwargs):
+        raise Boom("trace")
+        yield
+
+    monkeypatch.setattr(banned_judge, "trace", trace_fails)
+
+
+def break_log(monkeypatch) -> None:
+    def fail(outcome):
+        raise Boom("log")
+
+    monkeypatch.setattr(banned_judge, "log_outcome", fail)
+
+
+def break_metric(monkeypatch) -> None:
+    class Counter:
+        def labels(self, *args):
+            raise Boom("metric")
+
+    monkeypatch.setattr(banned_judge.metrics, "BANNED_JUDGE", Counter())
+
+
+def break_budget(monkeypatch) -> None:
+    answers = iter([False])  # 접수 단계 검사는 지나고 판정 때 오류
+
+    def check() -> bool:
+        try:
+            return next(answers)
+        except StopIteration:
+            raise Boom("budget") from None
+
+    monkeypatch.setattr(budget, "is_exceeded", check)
+
+
+@pytest.mark.parametrize(
+    "breaker",
+    [break_trace, break_log, break_metric, break_budget],
+    ids=lambda f: f.__name__,
+)
+def test_internal_errors_do_not_affect_the_job(
+    insight_llm, judge_llm, caplog, monkeypatch, breaker
+) -> None:
+    monkeypatch.setattr(settings, "BANNED_JUDGE_MODE", "off")
+    plain = insight_job()
+    monkeypatch.setattr(settings, "BANNED_JUDGE_MODE", "warn")
+    breaker(monkeypatch)
+    caplog.set_level(logging.INFO)
+
+    job = insight_job()
+
+    assert job["status"] == "COMPLETED"
+    assert job["result"] == plain["result"]
+    assert "errorType=Boom" in caplog.text  # 예외 종류만 남긴다
+    assert "Boom: " not in caplog.text and "Traceback" not in caplog.text
+
+
+def test_cancellation_propagates(judge_llm) -> None:
+    judge_llm.replies.append(slow)
+
+    async def scenario() -> None:
+        task = asyncio.ensure_future(banned_judge.judge("insight", INSIGHT))
+        await asyncio.sleep(0.05)  # 판정 호출이 시작된 뒤 바깥에서 취소한다
+        assert judge_llm.calls
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(scenario())
+
+
+# ── 비용은 작업 사용량과 월 누적에 들어가고 API 응답은 그대로다 ──
+@pytest.fixture
+def priced_llm(monkeypatch) -> SimpleNamespace:
+    """litellm만 가짜로 두어 판정도 실제 complete_json(비용 기록 포함)을 거치게 한다. 호출마다 $0.01이다."""
+    fake = SimpleNamespace(calls=[])
+
+    async def fake_acompletion(**kwargs) -> SimpleNamespace:
+        fake.calls.append(kwargs)
+        is_judge = (
+            kwargs["response_format"]["json_schema"]["name"] == banned_judge.SCHEMA_NAME
+        )
+        content = (
+            verdicts(kwargs["messages"][1]["content"])
+            if is_judge
+            else json.dumps(INSIGHT)
+        )
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content=content))],
+            usage=SimpleNamespace(
+                prompt_tokens=100, completion_tokens=50, total_tokens=150
+            ),
+        )
+
+    monkeypatch.setattr(litellm, "acompletion", fake_acompletion)
+    monkeypatch.setattr(litellm, "completion_cost", lambda **kwargs: 0.01)
+    return fake
+
+
+def test_judge_cost_is_added_to_job_usage_and_month_total(priced_llm) -> None:
+    job = insight_job()
+
+    stored = jobs[job["jobId"]]["usage"]
+    assert len(priced_llm.calls) == 2  # 생성 1번 + 판정 1번
+    assert stored["calls"] == 2
+    assert stored["inputTokens"] == 200 and stored["outputTokens"] == 100
+    assert stored["costUsd"] == pytest.approx(0.02)
+    assert budget.month_usage()["costUsd"] == pytest.approx(0.02)
+    # 작업 조회 응답에는 사용량이 나가지 않는다.
+    assert "usage" not in job and "usage" not in job["result"]
+    assert set(job["result"]) == {"attempts", "insight", "checks", "failedAttempts"}
+
+
+def test_log_line_has_judge_usage(priced_llm, caplog) -> None:
+    caplog.set_level(logging.INFO)
+
+    insight_job()
+
+    line = judge_log(caplog)
+    assert "inputTokens=100" in line and "outputTokens=50" in line
+    assert "costUsd=0.01" in line
+
+
+# ── 서버 틀로 끝나는 경로는 판정하지 않는다 ──
+@pytest.mark.parametrize("case", ["all-failed", "no-data"])
+def test_trend_skip_llm_path_is_not_judged(trend_llm, judge_llm, case) -> None:
+    job = run_trend(trend_fixture(case))
+
+    assert job["status"] == "COMPLETED"
+    assert job["result"]["textSource"] == "template"
+    assert job["result"]["attempts"] == 0
+    assert trend_llm.calls == [] and judge_llm.calls == []

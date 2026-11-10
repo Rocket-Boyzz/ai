@@ -14,7 +14,7 @@ START → check_data → write_insight → check_insight → (통과) judge_bann
 - 금지 표현 LLM 판정(ROC-253, ai ADR 2026-11-10-banned-phrase-rule-and-llm-warn): 검사를 통과해 나가는 최종 인사이트 한 번만
   판정한다(judge_banned 노드). 재시도 시도마다 하지 않고, 실패로 끝난 작업(FAILED)은 판정하지 않는다. 경고(기록)만 하고 결과·상태·
   재시도는 바꾸지 않으며, 오류·시간 초과는 건너뛰고 그대로 COMPLETED다. 판정은 결과가 나가기 전에 끝까지 기다리므로(동기)
-  작업 시간에 더해진다(BANNED_JUDGE_TIMEOUT_SECONDS 상한).
+  작업 시간에 더해진다(BANNED_JUDGE_INSIGHT_TIMEOUT_SECONDS 상한).
 - 재시도 사이 대기는 없다. 작업 전체 시간 상한도 없고, 호출 한 번의 LLM_TIMEOUT_SECONDS × 3번으로 묶인다.
 """
 

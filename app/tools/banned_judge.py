@@ -136,7 +136,9 @@ FLAGGED, CLEAN, SKIPPED = "flagged", "clean", "skipped"
 # 건너뛴 이유(로그·실행 추적에만 남는다. 메트릭 라벨은 result까지만)
 SKIP_MOCK = "mock"  # LLM_MODE=mock
 SKIP_BUDGET = "budget"  # 월 예산 상한 도달
-SKIP_TIMEOUT = "timeout"  # BANNED_JUDGE_TIMEOUT_SECONDS 초과 또는 LLM 시간 초과
+SKIP_TIMEOUT = (
+    "timeout"  # 판정 시간 상한(종류별, app/settings.py) 초과 또는 LLM 시간 초과
+)
 SKIP_ERROR = "llm_error"  # 그 밖의 LLM 호출 오류
 SKIP_FORMAT = "format"  # 응답이 정해진 모양이 아님
 SKIP_INPUT = "input"  # 판정할 문장을 읽지 못함(코드 오류 방지용 방어)
@@ -182,16 +184,27 @@ class JudgeOutcome:
 
 
 def insight_items(insight: dict) -> list[tuple[str, str]]:
-    """인사이트 판정 대상 (칸 이름, 글). 측정과 같게 validate_insight.sentences()의 칸(evidence 제외)이고 강조 `**`는 지운다."""
+    """인사이트 판정 대상 (칸 이름, 글). 칸은 측정과 같게 validate_insight.sentences()의 칸(evidence 제외)이다.
+
+    측정과 다른 점: 서비스는 강조 `**`를 지운 글을 판정하지만, 측정(evals/judge)은 저장된 원문(`**` 포함)을 판정했다.
+    프롬프트가 강조 기호를 무시하라고 하므로 영향은 작다. 입력 보호용 태그·서식 문자 제거(user_prompt)도 측정의 정규식보다 넓다.
+    """
     return sentences(strip_emphasis(Insight.model_validate(insight)))
 
 
 def trend_items(texts: dict) -> list[tuple[str, str]]:
-    """트렌드 해석 판정 대상 (칸 이름, 글). 측정과 같게 validate.slots()의 LLM 칸이다."""
+    """트렌드 해석 판정 대상 (칸 이름, 글). 칸은 측정과 같게 validate.slots()의 LLM 칸이다."""
     return [(name, text) for name, text, _, _ in slots(Reply.model_validate(texts))]
 
 
 ITEM_BUILDERS = {"insight": insight_items, "trend": trend_items}
+
+
+def timeout_seconds(kind: str) -> float:
+    """판정 호출의 시간 상한(초). 종류별로 다르다(측정 결과는 app/settings.py 주석)."""
+    if kind == "trend":
+        return settings.BANNED_JUDGE_TREND_TIMEOUT_SECONDS
+    return settings.BANNED_JUDGE_INSIGHT_TIMEOUT_SECONDS
 
 
 def usage_since(before: dict | None) -> dict:
@@ -241,7 +254,7 @@ async def run_judge(kind: str, output: dict) -> JudgeOutcome:
                 user_prompt(kind, [one for _, one in pieces]),
                 RESPONSE_FORMAT,
             ),
-            settings.BANNED_JUDGE_TIMEOUT_SECONDS,
+            timeout_seconds(kind),
         )
         parsed = parse_judgement(content, count)
     except JudgeFormatError:
@@ -298,12 +311,25 @@ def log_outcome(outcome: JudgeOutcome) -> None:
 async def judge(kind: str, output: dict) -> None:
     """규칙 검사를 통과해 나가는 최종 LLM 출력 하나를 판정하고 기록한다(경고만, 출력·상태·재시도는 바꾸지 않는다).
 
-    kind는 insight(인사이트 dict) 또는 trend(트렌드 해석 칸 dict). 예외를 밖으로 내지 않는다.
+    kind는 insight(인사이트 dict) 또는 trend(트렌드 해석 칸 dict). 판정·기록 중 어떤 예외도 밖으로 내지 않는다(취소는 그대로 전파).
     기록: 로그 한 줄, 메트릭 ai_banned_judge_total, LangSmith 판정 실행(위반 문장 번호·칸·기준·이유). 호출한 LLM의 입출력 원문은
     LLM 실행(app/llm.py)으로 따로 남는다.
+
+    한계: 시간 초과로 취소된 호출은 응답을 못 받아 비용이 작업 사용량·월 누적에 잡히지 않을 수 있다.
     """
     if settings.BANNED_JUDGE_MODE != "warn":
         return
+    try:
+        await _judge(kind, output)
+    except Exception as exc:  # noqa: BLE001  trace·로그·메트릭·예산 확인 어디서 나든 판정 때문에 작업이 막히면 안 된다. 종류만 남긴다
+        logger.warning(
+            "금지 표현 판정 단계 오류, 건너뜀 type=%s errorType=%s",
+            kind,
+            type(exc).__name__,
+        )
+
+
+async def _judge(kind: str, output: dict) -> None:
     async with trace(
         name="금지 표현 LLM 판정",
         run_type="chain",
@@ -315,5 +341,5 @@ async def judge(kind: str, output: dict) -> None:
     ) as run:
         outcome = await run_judge(kind, output)
         run.add_outputs(outcome.summary())
-    log_outcome(outcome)
     metrics.BANNED_JUDGE.labels(kind, outcome.result).inc()
+    log_outcome(outcome)
