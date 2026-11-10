@@ -25,12 +25,15 @@ for name in [n for n in os.environ if n.startswith(("LANGSMITH_", "LANGCHAIN_"))
 
 from app import budget, llm, settings
 from evals.insight.repeat import BudgetGate, OverBudget
-from evals.judge import cases, core, report
+from evals.judge import cases, core, report, summary
 
 RUNS = 3
 CONCURRENCY = 5
 MAX_COST_USD = 3.0
-ATTEMPTS = 2  # 호출 하나당 최대 시도(응답이 어긋나거나 일시 오류면 1번 다시)
+ATTEMPTS = 3  # 호출 하나당 최대 시도(최초 포함 3번, ai-agent-rules). 응답이 어긋나거나 일시 오류면 다시 부른다
+# 비용을 모르는 시도(가격표에 없는 모델 등)는 토큰 수에 보수적(비싼) 단가를 곱한 값으로 상한 게이트를 올린다.
+EST_INPUT_USD_PER_TOKEN = 5e-6
+EST_OUTPUT_USD_PER_TOKEN = 1.5e-5
 OUT_DIR = core.DOCS
 USAGE_KEYS = ("input_tokens", "output_tokens", "total_tokens", "total_cost")
 
@@ -83,6 +86,21 @@ async def fake_complete(context: str, texts: list[str], run_no: int) -> str:
     return json.dumps({"results": results}, ensure_ascii=False)
 
 
+def estimated_cost(usages: list[dict]) -> tuple[float, bool]:
+    """시도의 비용(USD)과 추정을 섞었는지. 비용을 아는 usage는 그 값, 모르면 토큰×보수적 단가다."""
+    cost, estimated = 0.0, False
+    for u in usages:
+        if "total_cost" in u:
+            cost += u["total_cost"]
+        else:
+            estimated = True
+            cost += (
+                u.get("input_tokens", 0) * EST_INPUT_USD_PER_TOKEN
+                + u.get("output_tokens", 0) * EST_OUTPUT_USD_PER_TOKEN
+            )
+    return cost, estimated
+
+
 def sum_usage(usages: list[dict]) -> dict:
     return {
         key: round(sum(u[key] for u in usages if key in u), 8)
@@ -96,7 +114,7 @@ def sum_usage(usages: list[dict]) -> dict:
 async def judge_call(target: dict, run_no: int, gate: BudgetGate, complete) -> dict:
     """호출 하나(출력 1건의 문장 전부, 또는 직접 만든 문장 1개)를 부르고 검증한다.
 
-    응답이 어긋나거나(개수·번호·값) 일시 오류면 1번 다시 부른다. 시도마다 시간·usage·오류·원문을 남긴다.
+    응답이 어긋나거나(개수·번호·값) 일시 오류면 최초 포함 ATTEMPTS번까지 부른다(재시도도 비용 상한 게이트를 거친다). 시도마다 시간·usage·오류·원문을 남긴다.
     설정 오류(400·401·403·404)는 다시 해도 같아서 다시 부르지 않는다. 끝까지 실패하면 status ERROR다.
     """
     keys = target["sentenceKeys"]
@@ -115,7 +133,10 @@ async def judge_call(target: dict, run_no: int, gate: BudgetGate, complete) -> d
     }
     try:
         async with gate:
-            for _ in range(ATTEMPTS):
+            for attempt_no in range(ATTEMPTS):
+                if attempt_no and gate.spent > gate.max_cost:
+                    record["error"] = "비용 상한 초과로 다시 부르지 않음"
+                    break
                 usages: list[dict] = []
                 current_usage.set(usages)
                 started = time.perf_counter()
@@ -130,16 +151,18 @@ async def judge_call(target: dict, run_no: int, gate: BudgetGate, complete) -> d
                     error = type(exc).__name__
                     retry = not llm.is_config_error(exc)
                 seconds = round(time.perf_counter() - started, 2)
+                cost, estimated = estimated_cost(usages)
                 record["attempts"].append(
                     {
                         "seconds": seconds,
                         "usage": sum_usage(usages),
+                        "costEstimated": estimated,
                         "error": error,
                         "content": content,
                     }
                 )
                 record["seconds"] = round(record["seconds"] + seconds, 2)
-                gate.spent += sum(u.get("total_cost", 0) for u in usages)
+                gate.spent += cost
                 if error is None:
                     record["results"] = [
                         {
@@ -206,30 +229,27 @@ def git_commit() -> str:
 
 
 def write_results(data: dict, labels: dict, md_path: Path, json_path: Path) -> None:
-    summary = core.summarize(data, labels)
-    out = {"meta": data["meta"], "summary": summary} | {
+    result = summary.summarize(data, labels)
+    out = {"meta": data["meta"], "summary": result} | {
         key: data[key] for key in ("skipped", "sentences", "outputs", "calls")
     }
     json_path.write_text(
         json.dumps(out, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     md_path.write_text(
-        report.markdown(data["meta"], summary, data, labels), encoding="utf-8"
-    )
-    shown = summary["conclusion"] + (
-        " (채점 전 잠정)" if summary["provisional"] else ""
+        report.markdown(data["meta"], result, data, labels), encoding="utf-8"
     )
     print(
         json.dumps(
             {
-                key: summary[key]
+                key: result[key]
                 for key in ("catch", "falsePositive", "shaking", "errors", "usage")
             },
             ensure_ascii=False,
             indent=2,
         )
     )
-    print(f"결론: {shown}")
+    print(f"결론: {report.conclusion_text(result)}")
     print(f"결과: {md_path}, {json_path}")
 
 
@@ -237,7 +257,7 @@ def rejudge(json_path: Path, labels_path: Path | None) -> None:
     """저장한 원문에 집계·채점만 다시 적용한다. LLM을 부르지 않는다."""
     data = json.loads(json_path.read_text(encoding="utf-8"))
     data["meta"]["rejudgedCommit"] = git_commit()
-    labels = core.load_labels(
+    labels = summary.load_labels(
         labels_path or json_path.with_name(json_path.stem + "-labels.json")
     )
     write_results(data, labels, json_path.with_suffix(".md"), json_path)
@@ -331,7 +351,7 @@ async def main(argv: list[str] | None = None) -> None:
         "outputs": real["outputs"],
         "calls": list(calls),
     }
-    labels = core.load_labels(args.labels or out / f"judge-{today}-labels.json")
+    labels = summary.load_labels(args.labels or out / f"judge-{today}-labels.json")
     write_results(data, labels, md_path, json_path)
 
 

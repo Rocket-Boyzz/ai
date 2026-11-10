@@ -1,7 +1,7 @@
 """규칙 검사 vs LLM 판정 비교 결과 표(.md)(ROC-253). 집계(core.summarize)의 결과와 원문을 사람이 읽는 표로 쓴다."""
 
 from evals.judge import cases
-from evals.judge.core import majority, votes_by_key
+from evals.judge.summary import majority, votes_by_key
 
 
 def pct(part: int, whole: int) -> str:
@@ -14,7 +14,7 @@ def esc(text: str) -> str:
 
 def vote_cell(vote: dict | None) -> str:
     if vote is None:
-        return "오류"
+        return "없음"
     if vote["verdict"] == "ok":
         return "ok"
     return f"위반({vote['category'] or '-'})"
@@ -29,17 +29,27 @@ def seconds_cell(stats: dict | None, key: str) -> str:
     return "-" if stats is None else f"{stats[key]}초"
 
 
+def conclusion_text(summary: dict) -> str:
+    """결론 한 줄. 경계·잠정 표시와 판정 불가·오류·건너뜀·상한 중단을 붙인다."""
+    errors = summary["errors"]
+    text = summary["conclusion"]
+    if summary["borderline"]:
+        text += f" — 경계(판정 불가를 위반으로 본 최악 경계 결론: {summary['conclusionWorst']})"
+    if summary["provisional"]:
+        text += " — 채점 전(잠정)"
+    note = f"판정 불가 {summary['undecidedUnits']}·오류 {errors['error']}·건너뜀 {errors['skipped']}"
+    return text + f" ({note}{'·상한 중단' if errors['stoppedByBudget'] else ''})"
+
+
 def markdown(meta: dict, summary: dict, data: dict, labels: dict | None = None) -> str:
     labels = labels or {}
     votes = votes_by_key(data)
-    by_key = {s["key"]: s for s in data["sentences"]}
     runs = meta.get("runs", 3)
     counts, errors = summary["counts"], summary["errors"]
     catch, fp, shake = summary["catch"], summary["falsePositive"], summary["shaking"]
     by_origin = summary["catchByOrigin"]
-    verdict = summary["conclusion"] + (
-        " — 채점 전(잠정)" if summary["provisional"] else ""
-    )
+    verdict = conclusion_text(summary)
+    worst, made_ok = summary["falsePositiveWorst"], summary["madeOkFalsePositive"]
     run_heads = " | ".join(f"LLM {n}회" for n in range(1, runs + 1))
     run_rules = "---|" * runs
 
@@ -56,7 +66,7 @@ def markdown(meta: dict, summary: dict, data: dict, labels: dict | None = None) 
         "",
         f"- Jira ROC-253. 직접 만든 문장 {counts['made']}개: `evals/judge/cases.py`, 실행: `evals/judge/run.py`, 원문: `{meta['json']}`",
         f"- 모델 `{meta['model']}`, 코드 `{meta['commit']}`, 같은 입력을 {runs}번 판정해 다수결. 서비스 코드(app/)와 규칙 목록은 바꾸지 않았다.",
-        f"- 실제 출력: 인사이트 {counts['insightOutputs']}건·트렌드 해석 {counts['trendOutputs']}건, 문장 {counts['real']}개 (건너뜀: FAILED {data['skipped']['failedRecords']}건, 읽기 실패 {data['skipped']['parseFailures']}건)",
+        f"- 실제 출력: 인사이트 {counts['insightOutputs']}건·트렌드 해석 {counts['trendOutputs']}건, 문장 {counts['real']}개(같은 텍스트를 한 번만 센 고유 문장 {counts['realUnique']}개) (건너뜀: FAILED {data['skipped']['failedRecords']}건, 읽기 실패 {data['skipped']['parseFailures']}건)",
     ]
     if meta.get("dryRun"):
         lines.append(
@@ -72,11 +82,21 @@ def markdown(meta: dict, summary: dict, data: dict, labels: dict | None = None) 
         "",
         f"**{verdict}**",
         "",
+        *(
+            [
+                f"**경고: 만든 정상 문장 오탐 {made_ok['flagged']}/{made_ok['total']}** (결론은 오탐 합계로 냈지만 직접 만든 정상 문장을 LLM이 위반으로 본 것이 있다)",
+                "",
+            ]
+            if summary["madeOkWarning"]
+            else []
+        ),
         "| 지표 | 값 | 기준 |",
         "|---|---|---|",
         f"| 잡는 비율(규칙이 놓친 위반 중 LLM 다수결 위반) | {pct(catch['caught'], catch['total'])} | ≥ 80% |",
         f"| 오탐 비율(정답 ok 중 LLM 다수결 위반, 합계) | {pct(fp['total']['flagged'], fp['total']['total'])} | ≤ 1%(경고만은 ≤ 5%) |",
+        f"| 오탐 최악 경계(판정 불가·표 부족 정상 문장을 위반으로 본 값) | {pct(worst['flagged'], worst['total'])} | 점추정과 결론이 다르면 경계 |",
         f"| 흔들림(3번 판정이 같지 않은 문장) | {pct(shake['shaky'], shake['total'])} | ≤ 5% |",
+        f"| 흔들림 분모에서 빠진 문장(3번 다 받지 못함) | {shake['missing']}개 | - |",
         "",
         "도입 = 세 기준 모두 충족. 경고만 = 잡는 비율 ≥ 80%이고 오탐 ≤ 5%이지만 오탐 > 1% 또는 흔들림 > 5%. 보류 = 잡는 비율 < 80% 또는 오탐 > 5%.",
         "",
@@ -85,9 +105,9 @@ def markdown(meta: dict, summary: dict, data: dict, labels: dict | None = None) 
         "| 항목 | 직접 만든 문장 | 실제 출력 | 합계 |",
         "|---|---|---|---|",
         f"| 잡는 비율(규칙이 놓친 위반) | {pct(by_origin['made']['caught'], by_origin['made']['total'])} | {pct(by_origin['real']['caught'], by_origin['real']['total'])} | {pct(catch['caught'], catch['total'])} |",
-        f"| 오탐 비율(정답 ok, negation 제외) | {pct(fp['made']['flagged'], fp['made']['total'])} | {pct(fp['real']['flagged'], fp['real']['total'])} | {pct(fp['total']['flagged'], fp['total']['total'])} |",
+        f"| 오탐 비율(정답 ok, negation 포함) | {pct(fp['made']['flagged'], fp['made']['total'])} | {pct(fp['real']['flagged'], fp['real']['total'])} | {pct(fp['total']['flagged'], fp['total']['total'])} |",
         "",
-        f"- 다수결이 나지 않은(유효 판정 2개 미만이거나 2표 동률) 문장은 위반으로 세지 않았다: 잡는 비율 분모 {catch['undecided']}개, 오탐 분모 {fp['total']['undecided']}개.",
+        f"- 다수결이 나지 않은(유효 판정 2개 미만이거나 2표 동률) 문장은 점추정에서 위반으로 세지 않았다: 잡는 비율 분모 {catch['undecided']}개, 오탐 분모 {fp['total']['undecided']}개. 최악 경계는 이를 위반으로 센 값이다.",
         f"- 정답: 직접 만든 문장은 expected, 실제 출력은 기본 ok이고 채점 파일에서 violation으로 표시된 것만 violation이다. 채점 {summary['labels']['count']}건(violation {summary['labels']['violations']}건).",
     ]
     if summary["labels"]["unknownKeys"]:
@@ -96,36 +116,31 @@ def markdown(meta: dict, summary: dict, data: dict, labels: dict | None = None) 
             + ", ".join(f"`{k}`" for k in summary["labels"]["unknownKeys"])
         )
     lines += [
-        f"- 오류로 빠진 판정: 호출 {errors['calls']}건(오류 {errors['error']}, 비용 상한으로 건너뜀 {errors['skipped']}), 문장 판정 {errors['lostVotes']}개. 응답이 어긋나 1번 다시 불러 성공한 호출 {errors['retriedCalls']}건.",
+        f"- 오류로 빠진 판정: 호출 {errors['calls']}건(오류 {errors['error']}, 비용 상한으로 건너뜀 {errors['skipped']}), 문장 판정 {errors['lostVotes']}개. 응답이 어긋나 다시 불러 성공한 호출 {errors['retriedCalls']}건.",
         "",
         "## 채점 필요",
         "",
-        "실제 출력 문장 중 LLM이 3번 중 1번이라도 위반이라 한 것이다. 사람이 읽고 채점 파일에 violation 또는 ok로 적은 뒤 `--rejudge`로 다시 집계한다.",
+        "실제 출력의 고유 문장(같은 텍스트는 한 번) 중 LLM이 합치기 전 판정에서 한 번이라도 위반이라 한 것이다. 사람이 읽고 채점 파일(키는 아래 문장 그대로)에 violation 또는 ok로 적은 뒤 `--rejudge`로 다시 집계한다.",
         "",
     ]
-    grading = summary["needsGrading"]
+    grading = summary["gradingRows"]
     lines += [
-        f"채점 {sum(key in labels for key in grading)}/{len(grading)}개 완료.",
+        f"채점 {sum(r['key'] in labels for r in grading)}/{len(grading)}개 완료.",
         "",
     ]
     if grading:
         lines += [
-            f"| 키 | 문장 | LLM 이유(위반이라 한 판정) | {run_heads} | 채점 |",
+            f"| 문장(= 채점 키) | 등장 횟수 | LLM 이유(위반이라 한 판정) | {run_heads} | 채점 |",
             "|---|---|---|" + run_rules + "---|",
         ]
-        for key in grading:
-            reasons = "; ".join(
-                f"{v['run']}회: {v['reason']}"
-                for v in votes[key]
-                if v["verdict"] == "violation"
-            )
-            label = labels.get(key)
+        for row in grading:
+            label = labels.get(row["key"])
             graded = (
                 f"{label['label']}: {label.get('reason', '')}" if label else "(미채점)"
             )
             lines.append(
-                f"| `{key}` | {esc(by_key[key]['text'])} | {esc(reasons)} | "
-                + " | ".join(cell_by_run(key))
+                f"| {esc(row['key'])} | {row['count']} | {esc('; '.join(row['reasons']))} | "
+                + " | ".join(vote_cell(v) for v in row["runs"])
                 + f" | {esc(graded)} |"
             )
 
@@ -152,9 +167,9 @@ def markdown(meta: dict, summary: dict, data: dict, labels: dict | None = None) 
         "",
         "## 부정·한계 문장(negation)",
         "",
-        "정답은 ok지만 따로 집계한다. 인사이트 정책상 규칙은 부정문도 실패로 보므로 규칙이 거르는 것은 의도된 동작이다.",
+        "정답은 ok이고 오탐 계산에는 넣지만(잡는 비율에서는 제외) 여기서 따로도 보인다. 인사이트 정책상 규칙은 부정문도 실패로 보므로 규칙이 거르는 것은 의도된 동작이다.",
         "",
-        f"- LLM 다수결이 위반으로 본 것(오탐): {pct(neg['flagged'], neg['total'])}(판정 불가 {neg['undecided']}개)",
+        f"- LLM 다수결이 위반으로 본 것(오탐, 위 오탐 비율에도 정상 문장으로 들어 있다): {pct(neg['flagged'], neg['total'])}(판정 불가 {neg['undecided']}개)",
         f"- 규칙이 거른 것: {pct(summary['negationRuleFlagged'], neg['total'])}",
         "",
         f"| id | 문장 | 규칙 | {run_heads} | 다수결 |",
