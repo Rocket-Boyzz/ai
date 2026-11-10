@@ -1,6 +1,7 @@
 """ROC-77: 요청별 LLM 비용 기록과 월 예산 상한(NFR-009).
 
-TC 시나리오 없음(.feature에 해당 TC가 없다). 여기서 단위 테스트로 본다.
+인사이트 접수의 비용 기록·상한 경계(19.99·20·20.01달러)·상한 뒤 작업 조회는 TC-AI-018 시나리오
+(tests/features/ai-insight.feature)가 본다. 여기서는 그보다 세밀한 동작과 다른 접수 경로를 본다.
 - LLM 호출 사용량을 작업 합계(job["usage"], 작업 로그)와 이번 달(한국 시간) 누적 파일에 더한다.
 - 이번 달 누적 비용이 상한 이상이면 새 생성 요청은 503 AI_BUDGET_EXCEEDED. 작업 조회·ping은 막지 않는다.
 - 카테고리 분류(Decisions API) 호출도 비용을 더하고 LangSmith LLM 실행으로 남긴다.
@@ -191,22 +192,12 @@ def test_write_failure_keeps_memory_total(monkeypatch, caplog) -> None:
     assert "쓰지 못했습니다" in caplog.text
 
 
-@pytest.mark.parametrize(
-    ("limit", "spent", "expected"),
-    [
-        (0.002, 0.001, False),
-        (0.002, 0.002, True),
-        (0.002, 0.003, True),
-        (0, 5.0, False),
-    ],
-)
-def test_is_exceeded_compares_month_total_with_limit(
-    monkeypatch, limit, spent, expected
-) -> None:
-    monkeypatch.setattr(settings, "AI_MONTHLY_BUDGET_USD", limit)
-    budget.record({"input_tokens": 1, "output_tokens": 1, "total_cost": spent})
+def test_zero_limit_never_rejects(monkeypatch) -> None:
+    # 상한 아래·같음·초과 경계는 TC-AI-018 시나리오가 본다. 상한 0(끔)만 여기서 본다.
+    monkeypatch.setattr(settings, "AI_MONTHLY_BUDGET_USD", 0)
+    budget.record({"input_tokens": 1, "output_tokens": 1, "total_cost": 5.0})
 
-    assert budget.is_exceeded() is expected
+    assert budget.is_exceeded() is False
 
 
 # ---------- 요청별 비용(작업 합계) ----------
