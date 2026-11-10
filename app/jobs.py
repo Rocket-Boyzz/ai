@@ -22,7 +22,7 @@ from langsmith import tracing_context
 from app import settings
 from app.log_context import job_logging
 from app.metrics import track_job
-from app.tracing import run_config, tracing_enabled
+from app.tracing import install_redacting_client, run_config, tracing_enabled
 
 logger = logging.getLogger(__name__)
 
@@ -129,6 +129,9 @@ async def run_job(
     if getattr(graph, "checkpointer", None) is not None:
         config["configurable"] = thread_config(job["jobId"])["configurable"]
     logger.info("작업 시작 %s", job_ids(job))
+    if tracing_enabled():
+        # LangSmith로 보내는 값에서 비밀값·이메일·휴대전화를 가린다(ROC-84). 처음 한 번만 클라이언트를 만든다.
+        install_redacting_client()
     try:
         # 추적은 tracing_enabled()일 때만 켠다. 꺼져 있거나 키가 없으면 LangSmith로 보내지 않는다.
         # 그래프 안의 app 로그(노드·에이전트·LLM 호출)에는 jobId·traceId가 붙는다(ROC-188).
