@@ -451,3 +451,40 @@ def test_case4_bare_additionally_is_not_collect_more() -> None:
         conclusion="표본이 부족해 판정을 보류합니다. 추가로 살펴볼 점이 있습니다.",
     )
     assert not result.identified
+
+
+# 인용 수치 일치율은 시도 단위(사용자 확인 2026-11-10): 재시도로 버린 시도와 FAILED 회차의 시도까지 센다.
+def test_numbers_rate_counts_every_attempt_and_excludes_schema_failures() -> None:
+    from evals.insight.run import numbers_by_attempt
+
+    records = [
+        # 첫 시도 통과
+        {"status": "COMPLETED", "attempts": 1, "failedAttempts": []},
+        # numbers 실패 → 다른 검사 실패 → 통과
+        {
+            "status": "COMPLETED",
+            "attempts": 3,
+            "failedAttempts": [
+                {"attempt": 1, "reasons": ["numbers: 15.5% 없음", "judgement: x"]},
+                {"attempt": 2, "reasons": ["judgement: summary 4문장"]},
+            ],
+        },
+        # FAILED: 스키마 실패(numbers 못 봄) → LLM 오류(응답 없음) → numbers 실패
+        {
+            "status": "FAILED",
+            "code": "INSIGHT_VALIDATION_FAILED",
+            "attempts": 3,
+            "failedAttempts": [
+                {"attempt": 1, "reasons": ["schema: risk missing"]},
+                {"attempt": 2, "reasons": ["llm: Timeout"]},
+                {"attempt": 3, "reasons": ["numbers: 재구매율 없음"]},
+            ],
+        },
+    ]
+    assert numbers_by_attempt(records) == {
+        "attempts": 7,
+        "judged": 5,
+        "passed": 3,
+        "schemaFailed": 1,
+        "llmErrors": 1,
+    }

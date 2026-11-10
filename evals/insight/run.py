@@ -2,7 +2,7 @@
 
 사례마다 RUNS번 실제 인사이트 그래프(재시도·검사 포함, 제품과 같은 조건)를 돌린다.
 - COMPLETED면 사례 규칙(cases.py)으로 핵심 패턴 식별을 판정한다. FAILED(3번 모두 실패)는 "식별 못 함"이다.
-- 사례 식별 = RUNS번 중 IDENTIFIED_MIN번 이상 식별. 합격: 식별 사례 PASS_CASES종 이상, 인용 수치 일치율 100%.
+- 사례 식별 = RUNS번 중 IDENTIFIED_MIN번 이상 식별. 합격: 식별 사례 PASS_CASES종 이상, 인용 수치 일치율(시도 단위) 100%.
 - 결과 표(.md)와 원문(.json: 시도마다 LLM 응답 원문, 검사 실패 사유, 토큰·비용)을 같은 이름으로 쓴다.
 - API 키는 셸 환경 변수로만 받는다. 파일·출력에 남기지 않는다. LangSmith로는 보내지 않는다.
 """
@@ -127,6 +127,31 @@ def rejudge(json_path: Path) -> None:
     )
 
 
+def numbers_by_attempt(records: list[dict]) -> dict:
+    """인용 수치 일치율(시도 단위, 사용자 확인 2026-11-10). 재시도로 버린 시도와 FAILED 회차의 시도까지 센다.
+
+    failedAttempts 사유에 'numbers:'가 있으면 실패, 기록이 없는 시도(통과)나 다른 검사만 실패한 시도는 numbers 통과다.
+    'schema:' 실패는 numbers를 보지 못했고 'llm:' 오류는 응답이 없어 분모에서 빼고 따로 센다.
+    """
+    counts = Counter()
+    for record in records:
+        failed = {a["attempt"]: a["reasons"] for a in record.get("failedAttempts", [])}
+        for attempt in range(1, record.get("attempts", 0) + 1):
+            checks = {reason.split(":", 1)[0] for reason in failed.get(attempt, [])}
+            counts["attempts"] += 1
+            if "schema" in checks:
+                counts["schemaFailed"] += 1
+            elif "llm" in checks:
+                counts["llmErrors"] += 1
+            else:
+                counts["judged"] += 1
+                counts["passed"] += "numbers" not in checks
+    return {
+        key: counts[key]
+        for key in ("attempts", "judged", "passed", "schemaFailed", "llmErrors")
+    }
+
+
 def ran(records: list[dict]) -> list[Case]:
     """이번에 돌린 사례(--cases로 일부만 돌릴 수 있다)."""
     return [c for c in CASES if any(r["case"] == c.no for r in records)]
@@ -140,6 +165,7 @@ def summarize(records: list[dict]) -> dict:
         if sum(r["identified"] for r in rs) >= IDENTIFIED_MIN
     ]
     completed = [r for r in records if r["status"] == "COMPLETED"]
+    numbers = numbers_by_attempt(records)
     numbers_ok = [r for r in completed if r["checks"].get("numbers") == "pass"]
     failed_checks = Counter(
         reason.split(":", 1)[0]
@@ -161,10 +187,14 @@ def summarize(records: list[dict]) -> dict:
         "identifiedCases": identified_cases,
         "runs": len(records),
         "completed": len(completed),
-        "numbersPassed": len(numbers_ok),
-        "numbersRate": len(numbers_ok) / len(completed) if completed else None,
+        # NFR-004 판정은 시도 단위 값으로 한다. COMPLETED 기준은 검사를 통과해야 나가므로 늘 100%라 참고로만 둔다.
+        "numbersByAttempt": numbers,
+        "numbersRate": numbers["passed"] / numbers["judged"]
+        if numbers["judged"]
+        else None,
+        "completedNumbersPassed": len(numbers_ok),
         "passed": len(identified_cases) >= PASS_CASES
-        and len(numbers_ok) == len(completed),
+        and numbers["passed"] == numbers["judged"],
         "llmCalls": sum(len(r["replies"]) for r in records),
         "attempts": sum(r.get("attempts", 0) for r in records),
         "failedCheckReasons": dict(failed_checks.most_common()),
@@ -187,6 +217,7 @@ def cell(record: dict) -> str:
 
 def markdown(meta: dict, summary: dict, records: list[dict]) -> str:
     rate = summary["numbersRate"]
+    attempts = summary["numbersByAttempt"]
     lines = [
         f"# 인사이트 평가 결과 {meta['date']}",
         "",
@@ -206,9 +237,12 @@ def markdown(meta: dict, summary: dict, records: list[dict]) -> str:
         "| 항목 | 결과 | 기준 |",
         "|---|---|---|",
         f"| 핵심 패턴 식별 | {len(summary['identifiedCases'])}/{summary['cases']}종 | {PASS_CASES}종 이상 |",
-        f"| 인용 수치 일치율 | {summary['numbersPassed']}/{summary['completed']}"
+        f"| 인용 수치 일치율(시도 단위) | {attempts['passed']}/{attempts['judged']}"
         + (f" ({rate:.0%})" if rate is not None else "")
-        + " | 100% (COMPLETED 결과 전부 numbers 통과) |",
+        + f" (numbers를 못 본 시도 제외: 스키마 실패 {attempts['schemaFailed']}, LLM 오류 {attempts['llmErrors']})"
+        + " | 100% (재시도로 버린 시도·FAILED 회차 포함 모든 응답) |",
+        f"| (참고) COMPLETED 기준 일치율 | {summary['completedNumbersPassed']}/{summary['completed']}"
+        + " | 화면에 나가는(COMPLETED) 리포트는 numbers 검사를 통과해야만 나가므로 검사가 100%를 보장한다 |",
         f"| 합격 | {'예' if summary['passed'] else '아니오'} | 두 기준 모두 |",
         f"| 작업 결과 | COMPLETED {summary['completed']} / FAILED {summary['runs'] - summary['completed']} (총 {summary['runs']}회) | |",
         f"| LLM 호출 | {summary['llmCalls']}번(시도 {summary['attempts']}번) | |",
