@@ -257,10 +257,32 @@ def test_health_words_are_allowed_in_hypothesis_action() -> None:
 
 
 def test_number_must_be_in_facts() -> None:
-    assert "numbers" in failed(verdict="트러플은 최근 4주 77.7% 올랐습니다.")
+    # 해석 문장(verdict)의 만든 값은 TC-AIREG-008 시나리오가 본다. 여기서는 다른 칸(강점)을 본다.
     assert "numbers" in failed(
         strengths=[{"text": "트러플 월 검색이 999회입니다.", "basis": ["F1"]}]
     )
+
+
+@pytest.mark.parametrize("pct", ["30", "40", "4", "8"])
+def test_age_week_notation_in_facts_is_not_an_allowed_number(pct: str) -> None:
+    # ROC-266: 사실의 '30대·40대'(F2)·'최근 4주'(F1)·'8주 내내'(F17)·'값 있는 주 6/8'(F14)의 숫자가 허용 수치가 되면 안 된다.
+    verdict = f"트러플은 최근 4주 클릭 지수가 이전 4주보다 {pct}% 올랐습니다."
+
+    assert "numbers" in failed(verdict=verdict)
+
+
+@pytest.mark.parametrize(
+    "verdict",
+    [
+        "트러플은 최근 4주 클릭 지수가 이전 4주보다 25.62% 올랐습니다.",
+        "트러플은 30대·40대 여성이 많이 찾았습니다.",
+        "트러플은 30·40대, 짜장은 50대·60대 이상이 많이 찾았습니다.",
+        "짜장라면은 8주 동안 클릭이 있었습니다.",
+    ],
+)
+def test_fact_numbers_and_age_week_notation_pass(verdict: str) -> None:
+    # ROC-266: 사실 쪽 표기를 지워도 서버 값(F1 25.62%)과 연령·주 표기 문장은 통과한다.
+    assert "numbers" not in failed(verdict=verdict)
 
 
 def test_numbers_from_facts_and_age_week_notation_are_allowed() -> None:

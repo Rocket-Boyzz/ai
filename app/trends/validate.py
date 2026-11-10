@@ -72,9 +72,11 @@ ACTIONS_COUNT = (3, 5)
 BASIS_ID = re.compile(r"^F\d+$")
 # 한글이 바로 붙어도("F1처럼") 잡도록 \b 대신 앞뒤 문자를 본다.
 LEAK = re.compile(r"(?<![A-Za-z0-9])F\d+(?!\d)|[A-Za-z]{2,}")
-NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
-# 수치로 보지 않는 표기: 연령(30대, 60대 이상), 최근 N주, N주(값 있는 주), 8주 내내
-NOT_NUMBER = re.compile(r"\d+대(?: 이상)?|최근 \d+주|\d+주")
+# "값 있는 주 6/8"은 한 값으로 읽는다. 따로 읽으면 6·8이 허용 수치가 된다(ROC-266).
+NUMBER = re.compile(r"\d+/\d+|\d[\d,]*(?:\.\d+)?")
+# 수치로 보지 않는 표기: 연령(30대, 30·40대, 60대 이상), 최근 N주, N주(값 있는 주), 8주 내내.
+# 사실 쪽에도 지운다. 안 지우면 사실의 '30대·40대'·'최근 4주'가 30·40·4를 허용 수치로 만든다(ROC-266).
+NOT_NUMBER = re.compile(r"\d+(?:·\d+)*대(?: 이상)?|최근 \d+주|\d+주")
 SUPERLATIVE_HIGH = re.compile(r"가장 (?:[크큰큽]|높|많|강)|1위")
 SUPERLATIVE_LOW = re.compile(r"가장 (?:작|낮|적|약)")
 # 연령·성별 이야기("30대 비중이 가장 큽니다")는 요소 순위가 아니다.
@@ -273,7 +275,11 @@ def check_health(
 
 
 def check_numbers(reply: Reply, analysis: Analysis, names: frozenset[str]) -> list[str]:
-    fact_text = without_names("\n".join(f.text for f in analysis.facts), names)
+    # ponytail: 순위·개수("1위", "요소 3개 중")의 숫자도 허용 수치라 "3% 올랐다"는 통과하고, 문장의 "N주"는 값을 보지 않는다.
+    # 막아야 하면 사실 쪽에서 수치에 단위(%·회)를 붙여 단위별로 비교한다.
+    fact_text = NOT_NUMBER.sub(
+        "", without_names("\n".join(f.text for f in analysis.facts), names)
+    )
     allowed = {to_number(n) for n in NUMBER.findall(fact_text)}
     reasons = []
     for _, text, _, _ in slots(reply):
@@ -284,8 +290,10 @@ def check_numbers(reply: Reply, analysis: Analysis, names: frozenset[str]) -> li
     return list(dict.fromkeys(reasons))
 
 
-def to_number(text: str) -> Decimal:
-    return Decimal(text.replace(",", "").rstrip("."))
+def to_number(text: str) -> Decimal | str:
+    text = text.replace(",", "").rstrip(".")
+    # "6/8"은 글자 그대로 비교한다(0으로 나누는 값도 오류 없이 다룬다).
+    return text if "/" in text else Decimal(text)
 
 
 def check_polarity(
