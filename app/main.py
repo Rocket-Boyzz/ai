@@ -1,6 +1,7 @@
 import hmac
 import json
 import logging
+import re
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -20,19 +21,24 @@ from pydantic import (
 from starlette._utils import get_route_path
 from starlette.exceptions import HTTPException
 
-from app import settings
+from app import budget, settings
 from app.graphs.idea_analysis import idea_analysis_graph
 from app.graphs.insight import insight_graph
 from app.graphs.intro_draft import intro_draft_graph
 from app.graphs.ping import ping_graph
 from app.insight_input import InsightInput
 from app.jobs import expire_if_due, jobs, resume_job, start_job, thread_config
+from app.log_context import install as install_job_logging
 from app.metrics import metrics_response, record_http_metrics
 from app.trends.schemas import NaverResults, TrendRequest
 
 logger = logging.getLogger(__name__)
+# 작업 실행 중 app 로그에 jobId·traceId를 붙인다(ROC-188).
+install_job_logging()
 
 SERVICE_PATH_PREFIX = "/ai/v1/"
+# 받아 쓰는 X-Request-Id 형식(ROC-83). 백엔드는 req_ + 영문·숫자를 보낸다.
+REQUEST_ID_PATTERN = re.compile(r"[A-Za-z0-9._:-]{1,64}")
 UNAUTHORIZED = ("UNAUTHORIZED", "서비스 인증에 실패했습니다.")
 
 
@@ -40,6 +46,10 @@ UNAUTHORIZED = ("UNAUTHORIZED", "서비스 인증에 실패했습니다.")
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     if not settings.AI_SERVICE_TOKEN:
         logger.warning("AI_SERVICE_TOKEN이 비어 있어 서비스 토큰 검증을 하지 않습니다")
+    if settings.LLM_MOCK:
+        logger.warning(
+            "LLM_MODE=mock: LLM을 부르지 않고 고정 모양 응답을 씁니다(테스트 환경 전용)"
+        )
     yield
 
 
@@ -47,6 +57,10 @@ app = FastAPI(title="내일의 장 AI 서버", lifespan=lifespan)
 
 INVALID_INPUT = ("INVALID_INPUT", "입력 값을 확인해 주세요.")
 INVALID_RANGE = ("INVALID_RANGE", "조회 시작일이 종료일보다 늦습니다.")
+BUDGET_EXCEEDED = (
+    "AI_BUDGET_EXCEEDED",
+    "이번 달 AI 사용 예산을 모두 사용했습니다. 관리자에게 문의해 주세요.",
+)
 JOB_NOT_FOUND = ("JOB_NOT_FOUND", "작업이 없거나 보관 기간이 지났습니다.")
 JOB_NOT_WAITING = (
     "JOB_NOT_WAITING",
@@ -77,18 +91,40 @@ HTTP_ERRORS = {
 }
 
 
+def request_id_of(request: Request) -> str:
+    """백엔드가 넘긴 X-Request-Id를 쓰고, 없으면 만든다(ADR-019). 오류 응답과 작업 기록이 같은 규칙을 쓴다(ROC-83).
+
+    로그·LangSmith 메타데이터·작업 기록에 들어가므로 영문·숫자·`._:-` 1~64자만 받고, 아니면 새로 만든다.
+    """
+    request_id = request.headers.get("X-Request-Id", "")
+    if REQUEST_ID_PATTERN.fullmatch(request_id):
+        return request_id
+    return f"req_{uuid.uuid4().hex[:12]}"
+
+
 def error_response(
     request: Request, status: int, code: str, message: str, details: dict | None = None
 ) -> JSONResponse:
-    """공통 오류 형식(ADR-011). requestId는 백엔드가 넘긴 X-Request-Id를 쓰고, 없으면 만든다(ADR-019)."""
-    request_id = request.headers.get("X-Request-Id") or f"req_{uuid.uuid4().hex[:12]}"
+    """공통 오류 형식(ADR-011)."""
     error = {
         "code": code,
         "message": message,
-        "requestId": request_id,
+        "requestId": request_id_of(request),
         "details": details or {},
     }
     return JSONResponse({"error": error}, status_code=status)
+
+
+def budget_exceeded(request: Request) -> JSONResponse | None:
+    """이번 달 LLM 비용이 월 예산 상한 이상이면 503 AI_BUDGET_EXCEEDED(ROC-77). 입력 검사 뒤, 작업을 만들기 전에 부른다."""
+    if not budget.is_exceeded():
+        return None
+    logger.warning(
+        "월 예산 상한으로 생성 요청 거절 path=%s requestId=%s",
+        get_route_path(request.scope),
+        request_id_of(request),
+    )
+    return error_response(request, 503, *BUDGET_EXCEEDED)
 
 
 def has_valid_service_token(request: Request, token: str) -> bool:
@@ -240,8 +276,16 @@ async def metrics() -> Response:
 
 
 @app.post("/ai/v1/ping", status_code=202)
-async def ping(body: PingRequest, background_tasks: BackgroundTasks) -> dict:
-    return start_job(background_tasks, "ping", ping_graph, {"message": body.message})
+async def ping(
+    body: PingRequest, request: Request, background_tasks: BackgroundTasks
+) -> dict:
+    return start_job(
+        background_tasks,
+        "ping",
+        ping_graph,
+        {"message": body.message},
+        request_id_of(request),
+    )
 
 
 @app.post("/ai/v1/idea-analyses", status_code=202, response_model=None)
@@ -256,8 +300,14 @@ async def create_idea_analysis(
         "one_liner": body.one_liner,
         "categories": [c.model_dump(by_alias=True) for c in body.categories],
     }
+    if rejected := budget_exceeded(request):
+        return rejected
     return start_job(
-        background_tasks, "idea_analysis", idea_analysis_graph, graph_input
+        background_tasks,
+        "idea_analysis",
+        idea_analysis_graph,
+        graph_input,
+        request_id_of(request),
     )
 
 
@@ -274,7 +324,11 @@ async def create_insight(
         "unit": body.unit,
         "input": body.input.as_agent_dict(),
     }
-    return start_job(background_tasks, "insight", insight_graph, graph_input)
+    if rejected := budget_exceeded(request):
+        return rejected
+    return start_job(
+        background_tasks, "insight", insight_graph, graph_input, request_id_of(request)
+    )
 
 
 @app.post("/ai/v1/intro-drafts", status_code=202, response_model=None)
@@ -294,7 +348,15 @@ async def create_intro_draft(
         "key_features": body.key_features,
         "keywords": body.keywords or [],
     }
-    return start_job(background_tasks, "intro_draft", intro_draft_graph, graph_input)
+    if rejected := budget_exceeded(request):
+        return rejected
+    return start_job(
+        background_tasks,
+        "intro_draft",
+        intro_draft_graph,
+        graph_input,
+        request_id_of(request),
+    )
 
 
 @app.post(
@@ -333,12 +395,18 @@ async def submit_naver_results(
     except ValidationError:
         # 1차 분석 접수 때 같은 규칙으로 검사했으므로 정상이면 오지 않는다.
         return error_response(request, 400, *INVALID_INPUT)
+    if rejected := budget_exceeded(request):
+        return rejected
     return resume_job(
         background_tasks,
         job,
         idea_analysis_graph,
         trend_request.model_dump(mode="json", by_alias=True),
+        request_id_of(request),
     )
+
+
+INTERNAL_JOB_FIELDS = frozenset({"requestId", "resumeRequestId", "usage"})
 
 
 @app.get("/ai/v1/jobs/{job_id}", response_model=None)
@@ -347,4 +415,5 @@ async def get_job(job_id: str, request: Request) -> dict | JSONResponse:
     if job is None:
         return error_response(request, 404, *JOB_NOT_FOUND)
     expire_if_due(job)
-    return job
+    # requestId·resumeRequestId·usage(작업 LLM 사용량, ROC-77)는 내부 추적용이라 작업 조회 응답(명세 §7)에 넣지 않는다(ROC-83).
+    return {key: value for key, value in job.items() if key not in INTERNAL_JOB_FIELDS}

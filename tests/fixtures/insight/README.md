@@ -76,6 +76,25 @@ expected = json.loads((case / "expected.json").read_text(encoding="utf-8"))
 ## 사례 폴더 밖의 입력 파일
 
 - `near-tie-input.json`(핵심 타깃 후보 20대·여 34%·연령대 20대 33%·20대·남 32% 근소 차이), `flat-overlap-input.json`(주별 전환율 22→17.8→13.8%로 내려가 보이지만 첫 주·마지막 주 구간이 겹쳐 변화 판정 없음): ROC-218 프롬프트 전후 비교의 대표 입력이다. 명세 3절 `input` 모양 그대로이고 숫자는 가짜, 구간은 윌슨 95% 구간이다.
+- `key-target-close-input.json`(후보 20대·여 33.3%·연령대 20대 33%·20대·남 32.7%, 1·2위 차이 0.3%p라 `keyTargetGap` close), `key-target-distinct-input.json`(36%·34%·32%, 차이 2%p라 distinct): ROC-239 대표 입력이다. near-tie를 바탕으로 backend ROC-212 규칙대로 `keyTargetGap`·`핵심 타깃 1·2위 전환율 차이(%p)`·고객군 `전체 대비 배수(배)`·target basis 끝 문장을 더했다. 지표 순서와 `기존 상품 대비 상대 반응(배)` 같은 카테고리·가격 값은 near-tie에서 물려받은 값이라 backend 순서·값과 다를 수 있다(검사에는 영향 없음).
+- `test-product-average-input.json`(같은 카테고리 다른 테스트 상품 평균 전환율 21.4%·고유 조회자 640명), `test-product-average-small-input.json`(25%·24명, 소표본 기준 30명 미만): ROC-236 대표 입력이다. key-target-distinct에 공통 ADR-060 결정 3의 두 지표만 기존 상품 평균 바로 뒤에 더했다. 키가 없는 경우의 대표 입력은 key-target-distinct 그대로다.
+
+## 평가 10종 입력 (ROC-99)
+
+`evals/insight/cases.py`의 10종이 쓰는 입력이다. 위 입력을 그대로 쓰고, 없는 것만 아래처럼 더했다. 숫자는 가짜다.
+
+| 파일 | 만든 방법 |
+|---|---|
+| `normal/input.json`, `small-sample/input.json`, `repeat-purchase/input.json` | 같은 폴더 `aggregate.json`을 backend `origin/develop` 규칙으로 AI 입력(명세 3절)으로 옮겼다. 저장소에 변환기가 없어(ROC-94에서 `to_agent_input` 삭제) 일회용 스크립트로 만들고 결과만 넣었다 |
+| `small-total-input.json` | 전체 고유 조회자 24명(소표본). ROC-209 실험 입력을 옮기고 판정 카드 `basis`를 backend 문구로 맞췄다 |
+| `category-higher-input.json` | `sample-input` + `five-card-input`에서 카테고리를 높음(기존 상품 평균 8%), 가격을 점검 신호 없음으로 바꿨다 |
+
+- 옮긴 규칙(backend `ProposedMetricsBuilder`·`AiInsightInputMapper`·`JudgementLabels`): 비율 × 100, 윌슨 95% 구간(소수 셋째 자리 HALF_UP, 연령대×성별은 구간 없음), `전체 대비 배수(배)`(정확한 분수 소수 둘째 자리 HALF_UP), 핵심 타깃 후보(조회자 30명 이상·1.2배 이상·구간 하한 > 전체 전환율, 전환율 높은 순), 1·2위 차이 1%p 기준 근소 판정, 판정 카드 5장(sample·category·trend·target·price) 순서와 문구. 기준값은 backend `application.properties`(30·100명, 1.2배, 1%p, 15%)다.
+- aggregate에는 카테고리 비교·가격 위치·노출이 없어 그 지표는 넣지 않았고, 카드는 `category` 판정 보류(기존 상품 평균 없음)·`price` 판정 보류다.
+- 변환 결과: `normal`은 핵심 타깃 후보 `연령대·성별 20대·여` 1개, `small-sample`은 `연령대 30대` 1개(29명인 30대·여는 소표본), `repeat-purchase`는 40명이라 표본 예비·추이 판정 보류·후보 없음이다.
+- `small-total-input.json`의 지표는 원래 실험 입력 그대로라 일부만 있다(주별 지표, 0명 고객군, 연령대×성별 칸 없음).
+- 판정 카드 `basis`의 퍼센트 표기는 backend처럼 `15.0%`다. `sample-input`·`five-card-input`은 `15%`로 적혀 있다(수치 검사는 같은 값으로 본다).
+- `tests/test_insight_eval_cases.py`가 세 `input.json`의 조회·구매·고유 수·전환율이 `aggregate.json`과 같은지와 10종 입력이 모두 입력 모델을 통과하는지 본다.
 
 ## 따른 문서와 고른 쪽
 

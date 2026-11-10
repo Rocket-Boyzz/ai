@@ -148,6 +148,10 @@ def parse_elements(content: str | None) -> list[RawElement]:
 
 async def generate_elements(one_liner: str) -> list[RawElement]:
     """LLM을 한 번 불러 요소 목록으로 파싱한다. 파싱에 실패하면 ElementsOutputError를 올린다."""
+    if settings.LLM_MOCK:
+        # LLM_MODE=mock: 소개의 낱말을 상품(product) 요소로 쓴다. 서버 검사(check_elements)는 실제와 같게 거친다.
+        words = fallback_elements(one_liner)
+        return [RawElement.model_validate({**w, "type": "product"}) for w in words]
     content = await complete_json(
         settings.IDEA_MODEL, SYSTEM_PROMPT, build_user_prompt(one_liner)
     )

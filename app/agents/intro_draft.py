@@ -83,6 +83,12 @@ async def generate_draft(
     keywords: list[str],
 ) -> str:
     """LLM을 한 번 불러 초안 본문을 돌려준다. 형식이 맞지 않으면 IntroDraftOutputError를 올린다."""
+    if settings.LLM_MOCK:
+        # LLM_MODE=mock: 입력된 사실만 이어 붙인 3문장. 숫자·효능·브랜드를 새로 만들지 않는다.
+        return (
+            f"{name}은(는) {category_name} 상품입니다. {key_features}. "
+            f"{unit_label} 단위로 만나 보실 수 있습니다."
+        )
     content = await complete_json(
         settings.INTRO_DRAFT_MODEL,
         SYSTEM_PROMPT,

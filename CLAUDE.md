@@ -47,9 +47,16 @@
 - 프롬프트는 별도 파일로 관리하고, 바꾸면 대표 입력으로 결과를 확인한다.
 - 실행마다 `traceId`를 남기고, 로그에 API 키와 개인정보 원문을 넣지 않는다.
 
+## LLM mock (테스트 환경 전용)
+- `LLM_MODE=mock`이면 LLM·결정 모델(OPENAI_API_KEY)을 부르지 않고 검증을 통과하는 고정 모양 응답을 쓴다. 기동 때 경고 로그가 한 줄 남는다. 대상은 인사이트·분류·요소 분해·설명 초안·초안 검사이고 트렌드 해석은 mock이 아니다(네이버 결과가 모두 failed·no_data면 LLM 없이 끝난다).
+- 기본(없음)은 실제 호출이다. 운영·dev 배포 설정에는 넣지 않는다. QA Test env(qa 레포)만 쓴다(`app/settings.py` LLM_MOCK).
+
 ## 실행 추적 (LangSmith)
 - 켜기: 서버를 띄우는 셸에서 `LANGSMITH_TRACING=true`, `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT`를 `export`한다. 조직 단위 키면 `LANGSMITH_WORKSPACE_ID`도 넣는다(없으면 403으로 거절돼 기록이 남지 않는다). 앱은 `.env`를 자동으로 읽지 않는다. 스위치나 키가 하나라도 없으면 아무것도 보내지 않는다(`app/tracing.py`).
-- 보는 곳: LangSmith 웹(smith.langchain.com)의 해당 프로젝트. 작업 조회 응답의 `traceId`가 실행 ID이고, 메타데이터 `jobId`·`jobType`으로도 찾는다.
+- 보는 곳: LangSmith 웹(smith.langchain.com)의 해당 프로젝트. 작업 조회 응답의 `traceId`가 실행 ID이고, 메타데이터 `jobId`·`jobType`·`requestId`(백엔드 `X-Request-Id`)로도 찾는다.
+- 그 안에 노드 실행과, 노드 아래 LLM 호출이 LLM 실행으로 남는다(모델·입출력 토큰·비용(USD)·프롬프트·응답 원문, `app/llm.py`). 카테고리 분류(Decisions API) 호출도 `Decision …` LLM 실행으로 남는다(`app/classification/decisions.py`).
+- 로그로 찾기: 작업 접수·시작·완료·실패 로그에 `jobId·traceId·requestId`가 있고, 작업 실행 중의 노드·LLM 호출 로그 끝에는 `jobId·traceId`가 붙는다(`app/log_context.py`). LLM 호출 로그에는 모델·토큰·비용·시간만 있고 원문은 없다.
+- 가리기: LangSmith로 보내는 값과 모든 로그에서 비밀값·이메일·휴대전화를 `[가림]`으로 바꾼다(`app/redaction.py`, 추적이 켜져 있을 때 첫 작업 실행 전에 `install_redacting_client`). 휴대전화만 가리고 유선전화는 가리지 않는다. 실제 LLM 입력은 그대로다.
 - 테스트는 `tests/conftest.py`가 추적 환경변수를 비우므로 셸에 키가 있어도 전송하지 않는다.
 
 ## 메트릭 (Prometheus)

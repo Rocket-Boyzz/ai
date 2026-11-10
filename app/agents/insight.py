@@ -102,10 +102,55 @@ def build_user_prompt(
     return prompt
 
 
+# backend 집계 지표 이름이 바뀌면 같이 고친다(qa TC-FLOW-001이 이 지표를 찾는다).
+# mock이 근거로 쓰는 지표. 입력에 있으면 이 순서로 넣고, 하나도 없으면 첫 지표를 쓴다.
+MOCK_EVIDENCE_METRICS = ("가상 구매 전환율(%)", "고유 조회자 수")
+MOCK_CONCLUSIONS = {
+    "insufficient": "표본이 부족해 판정을 보류하며, 더 모은 뒤 다시 확인합니다.",
+    "preliminary": "예비 결과이며, 추가 검증 뒤에 판단합니다.",
+}
+MOCK_CONCLUSION = "집계 기간의 반응을 정리했으며, 출시 판단은 추가 검증 뒤에 합니다."
+
+
+def mock_insight(agent_input: dict) -> str:
+    """LLM_MODE=mock 응답. 근거 지표는 입력 집계의 이름·값을 그대로 쓰고, 문장은 숫자·고객군·가격 말 없는 중립 문장이다.
+
+    결론만 표본 판정(sample 카드, 소표본이면 판정 보류)에 맞춘다. 나머지 문장은 validate_insight의 어느 판정과도 겹치지 않는다.
+    """
+    metrics = agent_input["metrics"]
+    names = [name for name in MOCK_EVIDENCE_METRICS if name in metrics] or list(
+        metrics
+    )[:1]
+    cards = {
+        c.get("key"): (c.get("judgement") or {}).get("code")
+        for c in agent_input.get("judgements", [])
+    }
+    sample = (
+        "insufficient"
+        if agent_input.get("smallSample") is True
+        else cards.get("sample")
+    )
+    return json.dumps(
+        {
+            "conclusion": MOCK_CONCLUSIONS.get(sample, MOCK_CONCLUSION),
+            "summary": "집계 기간의 가상 쇼핑몰 반응을 서버 집계 지표로 정리했습니다.",
+            "evidence": [{"metric": n, "value": metrics[n]} for n in names],
+            "target": "서버 판정에 핵심 타깃 후보가 있으면 그 범위 안에서 확인합니다.",
+            "improve": "반응 지표를 먼저 확인한 뒤 개선 방향을 정합니다.",
+            "limit": "이 결과는 가상 쇼핑몰의 집계 기간 반응에 한정됩니다.",
+            "risk": "집계 기간이 짧으면 해석이 달라질 수 있습니다.",
+            "next": ["기간을 늘려 같은 지표를 다시 확인합니다."],
+        },
+        ensure_ascii=False,
+    )
+
+
 async def generate_insight(
     agent_input: dict, previous_reasons: list[str] | None = None
 ) -> str:
     """LLM을 한 번 불러 응답 원문(JSON 문자열)을 돌려준다. 형식 검사는 validate_insight가 한다."""
+    if settings.LLM_MOCK:
+        return mock_insight(agent_input)
     content = await complete_json(
         settings.INSIGHT_MODEL,
         SYSTEM_PROMPT,

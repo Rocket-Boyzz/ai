@@ -14,6 +14,8 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
+from app import settings
+
 from .decisions import Choice, DecisionUnavailable, ask_choice, default_client
 from .prompts import (
     CATEGORY_NOTES,
@@ -111,6 +113,16 @@ def classify_category(
     client=None,
 ) -> CategoryResult:
     """서비스 카테고리 목록 안에서 하나를 고른다. 결정 모델을 쓸 수 없으면 DecisionUnavailable."""
+    if settings.LLM_MOCK:
+        # LLM_MODE=mock: 결정 모델을 부르지 않고 목록의 첫 카테고리를 확신도 1로 고른다. 목록이 비면 해당 없음이다.
+        first = categories[0].code if categories else None
+        return CategoryResult(
+            category_code=first,
+            code=None if first else CATEGORY_UNMAPPED,
+            confidence=1.0 if first else None,
+            needs_review=first is None,
+            probabilities={first: 1.0} if first else {},
+        )
     choices = {
         c.code: f"{c.path} — {CATEGORY_NOTES[c.code]}"
         if c.code in CATEGORY_NOTES

@@ -18,3 +18,5 @@ uv run pytest
 uv run ruff check .
 uv run ruff format --check .
 ```
+
+실제 LLM으로 인사이트 10종을 평가하는 스크립트는 기본 테스트에 들어가지 않습니다. 실행 방법은 `evals/insight/README.md`, 결과는 `docs/eval/`에 있습니다(ROC-99).

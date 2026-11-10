@@ -18,6 +18,7 @@ import litellm
 import pytest
 from fastapi.testclient import TestClient
 
+from app import budget
 from app import llm as llm_module
 from app.main import app
 from app.prompt_tags import PROMPT_TAG_NAMES, strip_prompt_tags
@@ -87,6 +88,21 @@ def test_tool_call_reply_is_blocked_and_logged(fake_llm, caplog) -> None:
     assert (
         "save_product_draft" not in caplog.text
     )  # 모델이 만든 이름·인자는 남기지 않는다
+
+
+def test_blocked_tool_call_still_counts_tokens_in_budget(fake_llm, monkeypatch) -> None:
+    # 막은 응답도 토큰은 이미 썼으므로 월 예산 누적에 더한다(ROC-77과 함께 동작).
+    monkeypatch.setattr(litellm, "completion_cost", lambda **_: 0.0005)
+    call = SimpleNamespace(function=SimpleNamespace(name="x", arguments="{}"))
+    blocked = reply("{}", tool_calls=[call])
+    blocked.usage = SimpleNamespace(
+        prompt_tokens=50, completion_tokens=5, total_tokens=55
+    )
+    fake_llm.replies.append(blocked)
+
+    assert asyncio.run(llm_module.complete_json("openai/m", "시스템", "사용자")) is None
+    assert budget.month_usage()["inputTokens"] == 50
+    assert budget.month_usage()["costUsd"] == 0.0005
 
 
 def test_llm_is_called_only_through_complete_json() -> None:

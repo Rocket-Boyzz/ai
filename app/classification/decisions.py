@@ -9,6 +9,7 @@ Decisions API는 openai 3.41 이상에만 있어서, SDK를 넣으면 LiteLLM과
 
 import hashlib
 import json
+import logging
 import os
 import threading
 import time
@@ -17,8 +18,12 @@ from dataclasses import dataclass
 from typing import Self
 
 import httpx
+import litellm
+from langsmith import trace
 
-from app import settings
+from app import budget, settings
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_MODEL = "gpt-6-luna"
 # LLM 오류는 최대 2회 재시도한다(최초 포함 3번, ai-agent-rules)
@@ -167,7 +172,61 @@ def ask_choice(
             }
         ],
     }
-    sleep = sleep or time.sleep
+    # LangSmith LLM 실행으로 남기고(ROC-77·ROC-188: 모델·토큰·비용·입력·답), 비용을 작업 합계·월 누적에 더한다.
+    # 추적이 꺼져 있으면 보내지 않는다. 로그에는 원문 없이 모델·토큰·비용만 남긴다.
+    with trace(
+        name=f"Decision {request['model']}",
+        run_type="llm",
+        inputs={"input": request["input"], "questions": request["questions"]},
+        metadata={"ls_provider": "openai", "ls_model_name": request["model"]},
+    ) as run:
+        response = _create_with_retry(client, request, sleep or time.sleep)
+        usage = decision_usage(request["model"], response)
+        run.set(usage_metadata=usage)
+        answers = response.get("answers") if isinstance(response, dict) else None
+        run.add_outputs({"answers": answers})
+        budget.record(usage)
+        logger.info(
+            "결정 호출 model=%s inputTokens=%s outputTokens=%s costUsd=%s",
+            request["model"],
+            usage.get("input_tokens", "-"),
+            usage.get("output_tokens", "-"),
+            usage.get("total_cost", "-"),
+        )
+    return parse_answer(response)
+
+
+def decision_usage(model: str, response: dict) -> dict:
+    """Decisions 응답의 usage로 LangSmith usage_metadata 모양을 만든다. 비용은 LiteLLM 가격표(USD)로 계산한다.
+
+    usage가 없거나 가격표에 없는 모델이면 아는 값만 넣는다(예산은 토큰만 세고 비용 0으로 본다).
+    """
+    raw = response.get("usage") if isinstance(response, dict) else None
+    raw = raw if isinstance(raw, dict) else {}
+    input_tokens = raw.get("input_tokens", raw.get("prompt_tokens"))
+    output_tokens = raw.get("output_tokens", raw.get("completion_tokens"))
+    usage = {}
+    if isinstance(input_tokens, int):
+        usage["input_tokens"] = input_tokens
+    if isinstance(output_tokens, int):
+        usage["output_tokens"] = output_tokens
+    if usage:
+        usage["total_tokens"] = usage.get("input_tokens", 0) + usage.get(
+            "output_tokens", 0
+        )
+        try:
+            prompt_cost, completion_cost = litellm.cost_per_token(
+                model=model,
+                prompt_tokens=usage.get("input_tokens", 0),
+                completion_tokens=usage.get("output_tokens", 0),
+            )
+            usage["total_cost"] = round(prompt_cost + completion_cost, 8)
+        except Exception:  # noqa: BLE001  가격표에 없는 모델이면 비용 없이 남긴다
+            logger.debug("결정 모델 가격을 찾지 못했습니다 model=%s", model)
+    return usage
+
+
+def _create_with_retry(client, request: dict, sleep: Callable[[float], None]) -> dict:
     last_error: Exception | None = None
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
@@ -191,7 +250,10 @@ def ask_choice(
         raise DecisionUnavailable(
             f"결정 모델 호출이 {MAX_ATTEMPTS}번 모두 실패했습니다"
         ) from last_error
+    return response
 
+
+def parse_answer(response: dict) -> ChoiceAnswer:
     try:
         answers = {a.get("name"): a for a in response["answers"]}
         answer = answers["category"]

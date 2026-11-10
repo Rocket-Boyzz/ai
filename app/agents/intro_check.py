@@ -74,6 +74,8 @@ def parse_check(content: str | None) -> list[dict]:
 
 async def check_inappropriate(description: str) -> list[dict]:
     """LLM을 한 번 불러 부적절 내용 hit 목록 `[{type, text}]`을 돌려준다. 형식이 틀리면 IntroCheckOutputError."""
+    if settings.LLM_MOCK:
+        return []  # LLM_MODE=mock: 부적절 내용 없음. 브랜드·숫자 검사는 서버 코드라 그대로 돈다.
     content = await complete_json(
         settings.INTRO_CHECK_MODEL,
         SYSTEM_PROMPT,

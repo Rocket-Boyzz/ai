@@ -19,9 +19,10 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command
 from langsmith import tracing_context
 
-from app import settings
+from app import budget, settings
+from app.log_context import job_logging
 from app.metrics import track_job
-from app.tracing import run_config, tracing_enabled
+from app.tracing import install_redacting_client, run_config, tracing_enabled
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +52,14 @@ class JobFailed(Exception):
         self.details = details
 
 
+def job_ids(job: dict) -> str:
+    """작업 로그에 남기는 식별 값. 입력·응답 원문은 넣지 않는다(ROC-83)."""
+    return (
+        f"jobId={job['jobId']} type={job['type']} traceId={job['traceId']} "
+        f"requestId={job.get('requestId', '-')}"
+    )
+
+
 def thread_config(job_id: str) -> dict:
     return {"configurable": {"thread_id": job_id}}
 
@@ -60,8 +69,13 @@ def start_job(
     job_type: str,
     graph: CompiledStateGraph,
     graph_input: dict,
+    request_id: str | None = None,
 ) -> dict:
-    """작업을 만들고 그래프 실행을 응답 뒤로 미룬다. 접수 응답 본문을 돌려준다."""
+    """작업을 만들고 그래프 실행을 응답 뒤로 미룬다. 접수 응답 본문을 돌려준다.
+
+    request_id는 백엔드가 넘긴 X-Request-Id다(ROC-83). 작업 기록·LangSmith 메타데이터·작업 로그에 남겨
+    requestId 하나로 백엔드 로그 → AI 작업(jobId·traceId) → LangSmith 실행을 찾게 한다. 작업 조회 응답에는 넣지 않는다.
+    """
     expire_waiting()
     trace_id = uuid.uuid4()
     job = {
@@ -70,7 +84,10 @@ def start_job(
         "status": "CREATED",
         "traceId": str(trace_id),
     }
+    if request_id:
+        job["requestId"] = request_id
     jobs[job["jobId"]] = job
+    logger.info("작업 접수 %s", job_ids(job))
     background_tasks.add_task(run_job, job, graph, graph_input, trace_id)
     return {"jobId": job["jobId"], "type": job_type, "status": "CREATED"}
 
@@ -80,6 +97,7 @@ def resume_job(
     job: dict,
     graph: CompiledStateGraph,
     value: dict,
+    request_id: str | None = None,
 ) -> dict:
     """WAITING 작업을 value로 이어 간다. 부르는 쪽이 WAITING인지 확인하고, 확인과 이 호출 사이에 await를 두지 않는다.
 
@@ -89,6 +107,11 @@ def resume_job(
     job["status"] = "RUNNING"
     job["traceId"] = str(trace_id)
     job.pop("expiresAt", None)
+    # 이어 가기 요청의 requestId는 따로 둔다(작업의 requestId는 접수 때 값). 이어 간 실행의 LangSmith 메타데이터에도
+    # 들어가 naver-results 요청의 requestId로도 실행을 찾는다.
+    if request_id:
+        job["resumeRequestId"] = request_id
+    logger.info("작업 이어 가기 %s resumeRequestId=%s", job_ids(job), request_id or "-")
     background_tasks.add_task(run_job, job, graph, Command(resume=value), trace_id)
     return {"jobId": job["jobId"], "type": job["type"], "status": "RUNNING"}
 
@@ -105,9 +128,18 @@ async def run_job(
     # 체크포인터가 있는 그래프(멈췄다 이어 가는 그래프)만 thread_id가 필요하다.
     if getattr(graph, "checkpointer", None) is not None:
         config["configurable"] = thread_config(job["jobId"])["configurable"]
+    logger.info("작업 시작 %s", job_ids(job))
+    if tracing_enabled():
+        # LangSmith로 보내는 값에서 비밀값·이메일·휴대전화를 가린다(ROC-84). 처음 한 번만 클라이언트를 만든다.
+        install_redacting_client()
     try:
         # 추적은 tracing_enabled()일 때만 켠다. 꺼져 있거나 키가 없으면 LangSmith로 보내지 않는다.
-        with tracing_context(enabled=tracing_enabled()):
+        # 그래프 안의 app 로그(노드·에이전트·LLM 호출)에는 jobId·traceId가 붙는다(ROC-188).
+        with (
+            tracing_context(enabled=tracing_enabled()),
+            job_logging(job["jobId"], job["traceId"]),
+            budget.tracking(job),
+        ):
             output = await graph.ainvoke(graph_input, config)
         waiting = (
             output.pop("__interrupt__", None) if isinstance(output, dict) else None
@@ -119,16 +151,19 @@ async def run_job(
                 seconds=settings.IDEA_WAIT_TTL_SECONDS
             )
             job["expiresAt"] = expires.isoformat(timespec="seconds")
+            logger.info("작업 대기 %s %s", job_ids(job), budget.usage_text(job))
             return
         job["result"] = output
         job["status"] = "COMPLETED"
+        logger.info("작업 완료 %s %s", job_ids(job), budget.usage_text(job))
     except JobFailed as exc:
         # details 전체는 남기지 않는다. failedAttempts 사유에 LLM 응답 조각이 섞인다(ai-agent-rules).
         logger.warning(
-            "작업 실패 jobId=%s code=%s attempts=%s",
-            job["jobId"],
+            "작업 실패 %s code=%s attempts=%s %s",
+            job_ids(job),
             exc.code,
             exc.details.get("attempts"),
+            budget.usage_text(job),
         )
         job["error"] = {
             "code": exc.code,
@@ -137,7 +172,7 @@ async def run_job(
         }
         job["status"] = "FAILED"
     except Exception:
-        logger.exception("작업 실패 jobId=%s", job["jobId"])
+        logger.exception("작업 실패 %s %s", job_ids(job), budget.usage_text(job))
         job["error"] = {
             "code": "INTERNAL_ERROR",
             "message": "서버 내부 오류가 발생했습니다.",

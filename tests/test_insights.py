@@ -128,6 +128,50 @@ def test_unknown_input_fields_are_ignored(llm) -> None:
     assert '"새 지표": 3' in user
 
 
+@pytest.mark.parametrize("code", ["close", "distinct"])
+def test_key_target_gap_is_passed_to_agent(llm, code) -> None:
+    # ROC-239: backend(ROC-212)가 보내는 핵심 타깃 1·2위 판정 코드를 버리지 않고 그대로 에이전트에 넘긴다.
+    body = sample_request()
+    body["input"]["keyTargetGap"] = {"code": code}
+
+    assert client.post("/ai/v1/insights", json=body).status_code == 202
+    user = llm.calls[0]["messages"][1]["content"]
+    sent = json.loads(user.split("<집계>")[1].split("</집계>")[0])
+    assert sent == body["input"]
+
+
+@pytest.mark.parametrize("value", [None, "missing"], ids=["null", "missing"])
+def test_absent_key_target_gap_is_not_passed_to_agent(llm, value) -> None:
+    # ROC-239: 후보 2개 미만이면 backend는 키를 넣지 않는다. null도 키 없음과 같게 보고 에이전트에 넘기지 않는다.
+    body = sample_request()
+    if value is None:
+        body["input"]["keyTargetGap"] = None
+
+    assert client.post("/ai/v1/insights", json=body).status_code == 202
+    assert "keyTargetGap" not in llm.calls[0]["messages"][1]["content"]
+
+
+@pytest.mark.parametrize(
+    ("gap", "field"),
+    [
+        ({"code": "near"}, "input.keyTargetGap.code"),
+        ({"code": "CLOSE"}, "input.keyTargetGap.code"),
+        ({"code": ""}, "input.keyTargetGap.code"),
+        ({"code": None}, "input.keyTargetGap.code"),
+        ({}, "input.keyTargetGap.code"),
+        ("close", "input.keyTargetGap"),
+    ],
+    ids=["unknown", "upper", "blank", "null-code", "no-code", "not-object"],
+)
+def test_invalid_key_target_gap_is_rejected(llm, gap, field) -> None:
+    # ROC-239: code는 close·distinct만 받는다. 다른 값은 고치지 않고 400으로 거절한다(metrics 값과 같은 관례).
+    body = sample_request()
+    body["input"]["keyTargetGap"] = gap
+
+    assert invalid_input_fields(body) == [field]
+    assert llm.calls == []
+
+
 @pytest.mark.parametrize("viewers", [0, None], ids=["zero", "missing"])
 def test_no_unique_viewers_ends_with_no_data_without_llm(llm, viewers) -> None:
     body = sample_request()

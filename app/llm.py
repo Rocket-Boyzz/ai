@@ -1,13 +1,18 @@
 """LLM 호출. 공급자가 바뀌어도 호출 코드가 같도록 LiteLLM으로 통일한다(ai-agent-rules).
 
 API 키는 LiteLLM이 환경 변수(OPENAI_API_KEY)에서 읽는다. 키와 프롬프트·응답 원문은 로그에 남기지 않는다.
+호출마다 LangSmith LLM 실행(모델·토큰·비용·원문)과 로그 한 줄(모델·토큰·비용·시간)을 남긴다(ROC-188).
 """
 
 import logging
+import time
 
 import litellm
+from langsmith import trace
 
-from app import settings
+from app import budget, settings
+
+logger = logging.getLogger(__name__)
 
 logger = logging.getLogger(__name__)
 
@@ -50,30 +55,108 @@ async def complete_json(
     reasoning_effort를 주면 추론 모델의 생각 정도로 넘기고, 없으면 보내지 않는다(모델 기본값).
     """
     extra = {"reasoning_effort": reasoning_effort} if reasoning_effort else {}
-    response = await litellm.acompletion(
-        model=model,
-        messages=[
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt},
-        ],
-        response_format=response_format or JSON_OBJECT_FORMAT,
-        timeout=settings.LLM_TIMEOUT_SECONDS,
-        # 재시도 횟수는 그래프의 재시도 정책(최초 포함 3번, ROC-97)으로만 센다. SDK 자체 재시도는 끈다.
-        num_retries=0,
-        **extra,
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_prompt},
+    ]
+    response_format = response_format or JSON_OBJECT_FORMAT
+    # 'openai/gpt-6-luna' → 공급자 openai, 모델 gpt-6-luna. 공급자가 없으면 LiteLLM 기본(openai)이다.
+    provider, _, model_name = (
+        model.partition("/") if "/" in model else ("openai", "", model)
     )
-    message = response.choices[0].message
-    # 도구는 주지 않는다(ai-agent-rules). 그래도 모델이 도구 호출을 돌려주면 실행하지 않고 막고 기록한다(ROC-96).
-    # 본문 없음으로 돌려주므로 각 에이전트는 출력 형식 오류로 처리한다(재시도하는 에이전트는 다시 만들고,
-    # 설명 초안·초안 검사는 AI_UNAVAILABLE로 끝낸다).
-    # 도구 이름·인자는 모델이 만든 값이라 남기지 않는다.
-    tool_calls = getattr(message, "tool_calls", None) or []
-    if tool_calls or getattr(message, "function_call", None):
-        logger.warning(
-            "tool_call_blocked model=%s count=%d", model, max(len(tool_calls), 1)
+    started = time.perf_counter()
+    # LangSmith에 LLM 실행으로 남긴다(ROC-188). 노드 실행 아래에 붙고, 추적이 꺼져 있으면 보내지 않는다.
+    # 프롬프트·응답 원문도 남긴다(2026-11-09 사용자 결정. 소비자 개인정보는 ROC-96으로 프롬프트에 들어가지 않는다).
+    # 로그에는 원문을 남기지 않는다.
+    async with trace(
+        name=f"LLM {model_name}",
+        run_type="llm",
+        inputs={"messages": messages, "response_format": format_name(response_format)},
+        metadata={
+            "ls_provider": provider,
+            "ls_model_name": model_name,
+            **({"reasoning_effort": reasoning_effort} if reasoning_effort else {}),
+        },
+    ) as run:
+        try:
+            response = await litellm.acompletion(
+                model=model,
+                messages=messages,
+                response_format=response_format,
+                timeout=settings.LLM_TIMEOUT_SECONDS,
+                # 재시도 횟수는 그래프의 재시도 정책(최초 포함 3번, ROC-97)으로만 센다. SDK 자체 재시도는 끈다.
+                num_retries=0,
+                **extra,
+            )
+        except Exception as exc:
+            logger.warning(
+                "LLM 호출 실패 model=%s errorType=%s elapsedMs=%.0f",
+                model,
+                type(exc).__name__,
+                elapsed_ms(started),
+            )
+            raise
+        message = response.choices[0].message
+        content = message.content
+        usage = usage_of(response)
+        run.set(usage_metadata=usage)
+        # 도구 호출로 막는 응답도 토큰은 이미 썼으므로 예산에 더한다.
+        budget.record(usage)  # 작업 합계와 이번 달 누적에 더한다(ROC-77)
+        # 도구는 주지 않는다(ai-agent-rules). 그래도 모델이 도구 호출을 돌려주면 실행하지 않고 막고 기록한다(ROC-96).
+        # 본문 없음으로 돌려주므로 각 에이전트는 출력 형식 오류로 처리한다(재시도하는 에이전트는 다시 만들고,
+        # 설명 초안·초안 검사는 AI_UNAVAILABLE로 끝낸다). 도구 이름·인자는 모델이 만든 값이라 남기지 않는다.
+        tool_calls = getattr(message, "tool_calls", None) or []
+        if tool_calls or getattr(message, "function_call", None):
+            count = max(len(tool_calls), 1)
+            logger.warning("tool_call_blocked model=%s count=%d", model, count)
+            run.add_outputs({"tool_call_blocked": count})
+            return None
+        # 채팅 응답 모양으로 남겨 LangSmith 화면에서 응답 메시지로 보이게 한다.
+        run.add_outputs(
+            {"choices": [{"message": {"role": "assistant", "content": content}}]}
         )
-        return None
-    return message.content
+        logger.info(
+            "LLM 호출 model=%s inputTokens=%s outputTokens=%s costUsd=%s elapsedMs=%.0f",
+            model,
+            usage.get("input_tokens", "-"),
+            usage.get("output_tokens", "-"),
+            usage.get("total_cost", "-"),
+            elapsed_ms(started),
+        )
+    return content
+
+
+def format_name(response_format: dict) -> str:
+    """출력 형식 이름(json_object 또는 구조화 출력 스키마 이름). 스키마 본문은 길어서 남기지 않는다."""
+    return response_format.get("json_schema", {}).get("name") or response_format["type"]
+
+
+def elapsed_ms(started: float) -> float:
+    return (time.perf_counter() - started) * 1000
+
+
+def usage_of(response) -> dict:
+    """LangSmith usage_metadata 모양의 토큰 수와 비용(USD). 모르는 값은 넣지 않는다.
+
+    비용은 LiteLLM 가격표로 계산한다(gpt-6-luna 포함). 가격표에 없는 모델이면 비용을 넣지 않고 토큰만 남긴다.
+    """
+    usage = getattr(response, "usage", None)
+    result = {}
+    for key, attr in (
+        ("input_tokens", "prompt_tokens"),
+        ("output_tokens", "completion_tokens"),
+        ("total_tokens", "total_tokens"),
+    ):
+        value = getattr(usage, attr, None)
+        if isinstance(value, int):
+            result[key] = value
+    try:
+        cost = litellm.completion_cost(completion_response=response)
+    except Exception:  # noqa: BLE001  가격표에 없는 모델·모양이 다른 응답이면 비용 없이 남긴다
+        cost = None
+    if isinstance(cost, int | float):
+        result["total_cost"] = round(float(cost), 8)
+    return result
 
 
 def is_config_error(exc: Exception) -> bool:

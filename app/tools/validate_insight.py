@@ -8,6 +8,7 @@
   판정 보류(insufficient) 카드는 카드 없음과 같고, price 점검 신호 없음(no_signal)도 가격 조정 규칙은 카드 없음과 같다(ROC-207).
   higher·lower·similar·check_price일 때 문장이 판정과 반대인지는 보지 않는다. 다만 가격을 정하는 문장(2,000원으로 낮추)은 늘 실패다.
   trend가 하락(falling)이 아니면(변화 판정 없음·판정 보류·비교 불가·카드 없음) 전환·반응이 내려갔다고 읽히는 말도 실패다(ROC-218).
+  다른 테스트 상품 평균 지표가 metrics에 없으면 다른 테스트 상품·다른 기업과 비교한 문장도 실패다(ROC-236).
 """
 
 import re
@@ -41,13 +42,30 @@ ZERO_WIDTH = re.compile("[\u200b-\u200d\u2060\ufeff]")
 ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 # 연령대 표기(20대, 20~30대, 50대 이상)는 수치로 보지 않는다.
 AGE_GROUP = re.compile(r"\d+(?:\s*~\s*\d+)?대")
+# 순위 표기(1위, 1·2위)도 수치로 보지 않는다. 지표 이름 '핵심 타깃 1·2위 전환율 차이(%p)'를 글에 쓸 때 나온다(ROC-239).
+RANK = re.compile(r"\d+(?:·\d+)*위")
 # next 문장 맨 앞의 목록 번호(1. 2))
 LIST_NUMBER = re.compile(r"^\s*\d+[.)]\s*")
 # 쉼표 묶음(1,000)과 소수(14.6)를 숫자 하나로 본다. 앞의 부호는 값에 넣지 않는다.
 # 원·배는 ROC-94 명세 4절로 추가했다(ai ADR 2026-11-02 결정 2-5 표에는 없었다): 1,863원, 1.51배.
-NUMBER = re.compile(r"(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?: ?(%|명|건|회|원|배))?")
-# 숫자 바로 뒤 단위. 회는 건과 같은 단위로 본다.
-UNITS = {"%": "%", "명": "명", "건": "건", "회": "건", "원": "원", "배": "배"}
+# %p(퍼센트포인트)는 ROC-239로 추가했다: 핵심 타깃 1·2위 전환율 차이(%p), target basis의 기준 1%p. %와 다른 단위라 서로 맞추지 않는다.
+# 표기 차이(%P, %포인트, 퍼센트포인트, 사이 공백)는 같은 %p로 본다(ai ADR 2026-11-02 결정 1).
+NUMBER = re.compile(
+    r"(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?"
+    r"(?: ?(%\s?[pP]|%\s?포인트|퍼센트\s?포인트|%|명|건|회|원|배))?"
+)
+# 숫자 바로 뒤 단위(공백을 빼고 소문자로 바꾼 표기 → 단위). 회는 건과 같은 단위로 본다.
+UNITS = {
+    "%p": "%p",
+    "%포인트": "%p",
+    "퍼센트포인트": "%p",
+    "%": "%",
+    "명": "명",
+    "건": "건",
+    "회": "건",
+    "원": "원",
+    "배": "배",
+}
 
 
 # 숫자 앞에 붙으면 부호로 보는 글자: -, +, 마이너스 기호(U+2212), 전각 -·+. en dash(–)는 범위 표기라 부호가 아니다.
@@ -60,6 +78,7 @@ CLAUSE_END = ".!?,;" + chr(10)
 LOW_WORDS = re.compile(r"낮|저렴|(?<!비)[싸싼]|밑돌")
 HIGH_WORDS = re.compile(r"높|비[싸싼쌉쌌쌀]|웃돌")
 # 값의 부호가 방향을 뜻하는 지표는 이름에 '차이'가 들어간 지표다(카테고리 중앙값 대비 가격 차이(%)).
+# %p 지표(핵심 타깃 1·2위 전환율 차이)는 1위 − 2위라 늘 0 이상이고 부호가 방향을 뜻하지 않아 뺀다(is_direction_metric).
 DIRECTION_METRIC_WORD = "차이"
 # 지표 이름 속 % 수치(95% 구간·25% 값·75% 값)는 이 말이 바로 뒤에 올 때만 인용으로 본다(ROC-207).
 NAME_PERCENT_FOLLOW = re.compile(r"\s*(?:값|구간)")
@@ -87,10 +106,14 @@ PRELIMINARY_WORDS = re.compile(r"예비|잠정")
 PRELIMINARY_CLAIM = re.compile(r"(?:예비|잠정)(?!\s*(?:구매자|고객))")
 # 판정 가능이면 limit·risk에 쓰면 안 되는 표본 부족 말
 SAMPLE_SHORTAGE = re.compile(r"표본[^.,]{0,6}?(?:부족(?!하지)|적[어은다고습]|모자라)")
+# 다른 기업 테스트 상품(같은 카테고리 다른 테스트 상품 평균, 공통 ADR-060)을 가리키는 말. 지표 이름에서도 찾는다.
+PEER_WORDS = re.compile(r"다른\s*(?:기업|테스트\s*상품)")
 # 같은 문장에 있으면 표본 검사에서 넘기는 말: 부정, 하위 집단·주별 언급(고객군 이름도 넘긴다)
 SAMPLE_SKIP_WORDS = re.compile(
     r"아니|않|군|집단|세부|세그먼트|그룹|일부|별|교차|하위|나누|나눠"
 )
+# 표본 부족 말과 같은 구에 있으면 이 상품 표본 얘기다. 다른 테스트 상품 평균의 표본 얘기로 넘기지 않는다(ROC-236).
+OWN_SAMPLE_WORDS = re.compile(r"이\s*(?:테스트\s*)?상품|전체")
 # 이 코드인 category·price 카드는 판정하지 않은 것이라 카드 없음과 같게 본다(ROC-207). price no_signal은 가격 점검을 요구하지 않는다.
 CATEGORY_UNJUDGED = (None, "insufficient")
 PRICE_NO_CHECK = (None, "insufficient", "no_signal")
@@ -160,7 +183,7 @@ FALLING_CONTRAST = re.compile(
 @dataclass(frozen=True)
 class Number:
     value: Decimal
-    unit: str | None  # %, 명, 건, 원, 배. 단위가 없으면 None
+    unit: str | None  # %p, %, 명, 건, 원, 배. 단위가 없으면 None
     text: str  # 문장에 쓰인 그대로(실패 사유에 씀)
     start: int = 0  # prepare()한 문장 안의 위치
     end: int = 0
@@ -249,7 +272,29 @@ def check_numbers(insight: Insight, agent_input: dict) -> list[str]:
                 )
                 continue
             reasons += check_direction(name, text, numbers, index, directional, others)
-    return reasons
+    return reasons + check_peer_evidence(insight, metrics)
+
+
+def check_peer_evidence(insight: Insight, metrics: dict) -> list[str]:
+    """다른 테스트 상품 평균 지표의 값을 그 평균을 말하는 문장에 인용했으면 그 지표가 evidence에도 있어야 한다(ROC-236 완료 기준).
+
+    ponytail: 항목(필드) 단위로 본다. PEER_WORDS가 있는 항목에 값·단위가 같은 수치가 있으면 인용으로 본다.
+    PEER_WORDS가 없는 다른 항목에서 값만 인용하면 놓친다.
+    """
+    peers = {name: v for name, v in metrics.items() if PEER_WORDS.search(name)}
+    cited = {item.metric for item in insight.evidence}
+    reasons = []
+    for field_name, sentence in sentences(insight):
+        if not PEER_WORDS.search(unicodedata.normalize("NFC", sentence)):
+            continue
+        numbers = {(n.value, n.unit) for n in extract_numbers(sentence)}
+        reasons += [
+            f"numbers: {field_name}에 인용한 '{name}'를 evidence에도 넣어야 함"
+            for name, value in peers.items()
+            if name not in cited
+            and (abs(to_decimal(value)), metric_unit(name)) in numbers
+        ]
+    return list(dict.fromkeys(reasons))
 
 
 def metric_name_percents(metrics: dict) -> set[Decimal]:
@@ -263,13 +308,21 @@ def metric_name_percents(metrics: dict) -> set[Decimal]:
 
 
 def direction_metrics(metrics: dict) -> dict[tuple[Decimal, str | None], dict]:
-    """방향 지표(이름에 '차이'가 있고 값이 0이 아닌 것)를 (|값|, 단위) → {지표 이름: 값}으로 모은다."""
+    """방향 지표(이름에 '차이'가 있고 값이 0이 아닌 것)를 (|값|, 단위) → {지표 이름: 값}으로 모은다.
+
+    %p 지표(핵심 타깃 1·2위 전환율 차이)는 늘 0 이상이라 부호가 방향을 뜻하지 않아 넣지 않는다(is_direction_metric, ROC-239).
+    """
     found: dict[tuple[Decimal, str | None], dict] = {}
     for name, value in metrics.items():
-        if DIRECTION_METRIC_WORD in name and to_decimal(value) != 0:
+        if is_direction_metric(name) and to_decimal(value) != 0:
             key = (abs(to_decimal(value)), metric_unit(name))
             found.setdefault(key, {})[name] = value
     return found
+
+
+def is_direction_metric(name: str) -> bool:
+    """값의 부호가 낮다·높다 방향을 뜻하는 지표인지. 이름에 '차이'가 있고 %p 지표가 아니면 그렇다."""
+    return DIRECTION_METRIC_WORD in name and metric_unit(name) != "%p"
 
 
 def check_direction(
@@ -384,7 +437,10 @@ def check_judgement(insight: Insight, agent_input: dict) -> list[str]:
         if agent_input.get("smallSample") is True
         else codes.get("sample")
     )
-    reasons += sample_reasons(insight, sample, groups)
+    has_peer = any(
+        PEER_WORDS.search(metric) for metric in agent_input.get(METRICS_KEY, {})
+    )
+    reasons += sample_reasons(insight, sample, groups, has_peer)
     for name, sentence in sentences(insight):
         field_name = name.split("[")[0]
         parts = split_sentences(sentence)
@@ -405,6 +461,10 @@ def check_judgement(insight: Insight, agent_input: dict) -> list[str]:
             ):
                 reasons.append(
                     f"judgement: {name}에 카테고리 대비 판정 없이 카테고리·기존 상품과 반응을 비교함({words})"
+                )
+            if not has_peer and (words := peer_comparison(part)):
+                reasons.append(
+                    f"judgement: {name}에 다른 테스트 상품 평균 없이 다른 테스트 상품과 비교함({words})"
                 )
             if (
                 codes.get("price") in PRICE_NO_CHECK
@@ -429,9 +489,12 @@ def check_judgement(insight: Insight, agent_input: dict) -> list[str]:
 
 
 def sample_reasons(
-    insight: Insight, sample: str | None, groups: list[str]
+    insight: Insight, sample: str | None, groups: list[str], has_peer: bool = False
 ) -> list[str]:
-    """sample 코드와 conclusion·limit·risk가 맞는지 본다. sample 카드가 없으면 보지 않는다."""
+    """sample 코드와 conclusion·limit·risk가 맞는지 본다. sample 카드가 없으면 보지 않는다.
+
+    has_peer(다른 테스트 상품 평균 지표가 있음)면 그 평균의 표본이 적다는 문장(ADR-060 결정 4가 요구)은 넘긴다(peer_sample_note).
+    """
     mismatch = (
         f"judgement: {{}}이(가) 표본 판정({SAMPLE_LABELS.get(sample)})과 어긋남: {{}}"
     )
@@ -455,6 +518,7 @@ def sample_reasons(
                 shortage
                 and not SAMPLE_SKIP_WORDS.search(part)
                 and not find_groups(part, groups)
+                and not (has_peer and peer_sample_note(part, shortage))
             ):
                 reasons.append(
                     mismatch.format(
@@ -463,6 +527,18 @@ def sample_reasons(
                     )
                 )
     return reasons
+
+
+def peer_sample_note(sentence: str, shortage: re.Match) -> bool:
+    """다른 테스트 상품 평균의 표본이 적다는 문장인지. 문장에 PEER_WORDS가 있고, 표본 부족 말의 구에 이 상품·전체가 없으면 그렇다.
+
+    ponytail: 구는 CLAUSE_END(쉼표·마침표 등)로만 나눈다. '다른 테스트 상품과 달리, 표본이 부족합니다'처럼 쉼표로 떨어진 이 상품 얘기는 놓친다.
+    """
+    if not PEER_WORDS.search(sentence):
+        return False
+    before = clause(sentence[: shortage.start()], first=False)
+    after = clause(sentence[shortage.end() :], first=True)
+    return not OWN_SAMPLE_WORDS.search(before + shortage.group() + after)
 
 
 def card_codes(agent_input: dict) -> dict[str, str | None]:
@@ -482,6 +558,14 @@ def category_comparison(sentence: str) -> str | None:
     found = [
         p.search(sentence) for p in (CATEGORY_WORDS, REACTION_WORDS, COMPARE_WORDS)
     ]
+    if not all(found) or HEDGE_WORDS.search(sentence):
+        return None
+    return "·".join(f"'{m.group()}'" for m in found)
+
+
+def peer_comparison(sentence: str) -> str | None:
+    """다른 테스트 상품·다른 기업과 높다·낮다·비슷하다로 비교한 문장이면 걸린 낱말, 아니면 None. 판단을 미루는 말이 있으면 넘긴다."""
+    found = [p.search(sentence) for p in (PEER_WORDS, COMPARE_WORDS)]
     if not all(found) or HEDGE_WORDS.search(sentence):
         return None
     return "·".join(f"'{m.group()}'" for m in found)
@@ -559,17 +643,17 @@ def sentences(insight: Insight) -> list[tuple[str, str]]:
 
 
 def prepare(text: str) -> str:
-    """NFC로 정규화하고 ISO 날짜·연령대 표기를 같은 길이의 공백으로 가린다(수치 위치가 바뀌지 않게)."""
+    """NFC로 정규화하고 ISO 날짜·연령대·순위 표기를 같은 길이의 공백으로 가린다(수치 위치가 바뀌지 않게)."""
     text = unicodedata.normalize("NFC", text)
 
     def mask(match: re.Match) -> str:
         return " " * len(match.group())
 
-    return AGE_GROUP.sub(mask, ISO_DATE.sub(mask, text))
+    return RANK.sub(mask, AGE_GROUP.sub(mask, ISO_DATE.sub(mask, text)))
 
 
 def extract_numbers(text: str) -> list[Number]:
-    """문장에서 수치를 뽑는다. ISO 날짜와 연령대 표기는 뺀다. 한글 수사(두 배)는 수치로 보지 않는다.
+    """문장에서 수치를 뽑는다. ISO 날짜와 연령대·순위 표기는 뺀다. 한글 수사(두 배)는 수치로 보지 않는다.
 
     숫자 바로 앞(공백 0~1칸)의 부호는 sign에 담는다. 부호 앞이 숫자·단위면 범위 표기라 부호가 아니다(5-10%).
     값은 부호와 상관없이 절댓값이다. 허용 값을 뽑을 때는 sign을 보지 않는다.
@@ -578,7 +662,7 @@ def extract_numbers(text: str) -> list[Number]:
     return [
         Number(
             value=Decimal(integer.replace(",", "") + (fraction or "")),
-            unit=UNITS[unit] if unit else None,
+            unit=UNITS[re.sub(r"\s", "", unit).lower()] if unit else None,
             text=match.group(0),
             start=match.start(),
             end=match.end(),
@@ -609,6 +693,7 @@ def allowed_numbers(
     문장 수치는 부호를 떼고 뽑으므로(ADR 결정 2-3) metrics 값도 절댓값으로 담는다(-5 → 5).
     부호(높다·낮다 방향)는 여기서 보지 않는다. 방향은 check_direction이 방향 지표(이름에 '차이')에 대해서만 본다.
     skip_direction=True면 방향 지표를 빼고 모은다(방향 아닌 다른 허용 값에도 같은 값이 있는지 볼 때).
+    %p 지표는 방향 지표가 아니라 이때도 담는다(is_direction_metric, ROC-239).
     이때 basis 수치 중 방향 지표의 |값|·단위와 같은 것도 뺀다. price basis가 '가격 차이 18.2%'처럼 그 값을 되풀이해
     방향 검사가 늘 꺼지는 것을 막는다(ROC-207). 지표 이름 속 % 수치는 check_numbers가 따로 본다.
     """
@@ -619,7 +704,7 @@ def allowed_numbers(
 
     metrics = agent_input.get(METRICS_KEY, {})
     for name, value in metrics.items():
-        if skip_direction and DIRECTION_METRIC_WORD in name:
+        if skip_direction and is_direction_metric(name):
             continue
         add(abs(to_decimal(value)), metric_unit(name))
     echoes = set(direction_metrics(metrics)) if skip_direction else set()
@@ -633,11 +718,11 @@ def allowed_numbers(
 
 
 def metric_unit(name: str) -> str | None:
-    """지표 이름으로 단위를 정한다(명세 4절). 이름 끝의 (%)·(원)·(배)가 단위이고, 사람 수는 …자 수, 건수는 조회 수·가상 구매 수다.
+    """지표 이름으로 단위를 정한다(명세 4절). 이름 끝의 (%p)·(%)·(원)·(배)가 단위이고, 사람 수는 …자 수, 건수는 조회 수·가상 구매 수다.
 
     이름 끝에 단위 괄호가 없으면 아래 이름 끝으로 정하고, 어느 쪽도 아니면 단위 없음이다.
     """
-    for mark in ("%", "원", "배"):
+    for mark in ("%p", "%", "원", "배"):
         if name.endswith(f"({mark})"):
             return mark
     if name.endswith(("고유 조회자 수", "고유 가상 구매자 수", "고유 노출자 수")):
