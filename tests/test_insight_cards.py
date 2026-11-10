@@ -1,7 +1,7 @@
 """ROC-207: category·price 카드가 있는 입력(카드 5장)의 프롬프트·numbers·judgement 규칙.
 
 카드가 있을 때의 항목별 검사는 TC-AI-030(판정 보류·점검 신호 없음)·TC-AI-031(가격을 정하는 문장)이, 지표 이름 속 %·가격 차이 부호는
-TC-AI-006이 ai-insight.feature에서 확인한다. 여기에는 프롬프트 표, 시나리오에 없는 문장·음수 가격 차이, 실제 출력만 둔다.
+TC-AI-006이 ai-insight.feature에서 확인한다. 여기에는 프롬프트 표, 시나리오에 없는 문장('전환' 비교·음수 가격 차이 등), 실제 출력만 둔다.
 """
 
 import json
@@ -105,6 +105,13 @@ def test_check_price_does_not_allow_setting_price_to_median() -> None:
     # 가격 확정 금지: '중앙값인 2,000원으로 인하하는'처럼 수치 앞에 말이 끼어도 가격을 정한 것이다. 다른 모양은 TC-AI-031이 본다.
     text = "100g당 가격을 카테고리 중앙값인 2,000원으로 인하하는 것이 맞습니다."
     assert reasons("improve", text, five_card_input(), "judgement")
+
+
+def test_category_insufficient_flags_conversion_comparison() -> None:
+    # TC-AI-030은 '반응' 문장만 쓴다. 비교 말 '전환'(REACTION_WORDS)은 여기서만 본다.
+    text = "같은 카테고리 기존 상품보다 전환이 낮은 것이 위험 요인입니다."
+    assert reasons("risk", text, with_codes(category="insufficient"), "judgement")
+    assert reasons("risk", text, with_codes(category="lower"), "judgement") == []
 
 
 def test_check_price_allows_price_experiment() -> None:
