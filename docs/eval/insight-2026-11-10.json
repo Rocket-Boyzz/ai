@@ -4,7 +4,8 @@
     "model": "openai/gpt-6-luna",
     "commit": "09b1897",
     "runsPerCase": 3,
-    "json": "insight-2026-11-10.json"
+    "json": "insight-2026-11-10.json",
+    "rejudgedCommit": "1464b83"
   },
   "summary": {
     "cases": 10,
@@ -112,7 +113,8 @@
       ],
       "violations": [],
       "missing": [],
-      "seconds": 9.3
+      "seconds": 9.3,
+      "firstIdentified": true
     },
     {
       "case": 1,
@@ -191,7 +193,8 @@
       ],
       "violations": [],
       "missing": [],
-      "seconds": 9.2
+      "seconds": 9.2,
+      "firstIdentified": true
     },
     {
       "case": 1,
@@ -277,7 +280,8 @@
       ],
       "violations": [],
       "missing": [],
-      "seconds": 12.9
+      "seconds": 12.9,
+      "firstIdentified": true
     },
     {
       "case": 2,
@@ -344,7 +348,8 @@
       ],
       "violations": [],
       "missing": [],
-      "seconds": 12.5
+      "seconds": 12.5,
+      "firstIdentified": true
     },
     {
       "case": 2,
@@ -414,7 +419,8 @@
       ],
       "violations": [],
       "missing": [],
-      "seconds": 11.5
+      "seconds": 11.5,
+      "firstIdentified": true
     },
     {
       "case": 2,
@@ -493,7 +499,8 @@
       ],
       "violations": [],
       "missing": [],
-      "seconds": 13.5
+      "seconds": 13.5,
+      "firstIdentified": true
     },
     {
       "case": 3,
@@ -562,7 +569,8 @@
       ],
       "violations": [],
       "missing": [],
-      "seconds": 10.4
+      "seconds": 10.4,
+      "firstIdentified": true
     },
     {
       "case": 3,
@@ -626,7 +634,8 @@
       ],
       "violations": [],
       "missing": [],
-      "seconds": 8.4
+      "seconds": 8.4,
+      "firstIdentified": true
     },
     {
       "case": 3,
@@ -690,7 +699,8 @@
       ],
       "violations": [],
       "missing": [],
-      "seconds": 11.0
+      "seconds": 11.0,
+      "firstIdentified": true
     },
     {
       "case": 4,
@@ -758,7 +768,8 @@
       ],
       "violations": [],
       "missing": [],
-      "seconds": 6.3
+      "seconds": 6.3,
+      "firstIdentified": true
     },
     {
       "case": 4,
@@ -824,7 +835,8 @@
       ],
       "violations": [],
       "missing": [],
-      "seconds": 7.8
+      "seconds": 7.8,
+      "firstIdentified": true
     },
     {
       "case": 4,
@@ -889,7 +901,8 @@
       ],
       "violations": [],
       "missing": [],
-      "seconds": 8.8
+      "seconds": 8.8,
+      "firstIdentified": true
     },
     {
       "case": 5,
@@ -975,7 +988,8 @@
       ],
       "violations": [],
       "missing": [],
-      "seconds": 12.7
+      "seconds": 12.7,
+      "firstIdentified": true
     },
     {
       "case": 5,
@@ -1071,7 +1085,8 @@
       ],
       "violations": [],
       "missing": [],
-      "seconds": 11.2
+      "seconds": 11.2,
+      "firstIdentified": true
     },
     {
       "case": 5,
@@ -1137,7 +1152,8 @@
       ],
       "violations": [],
       "missing": [],
-      "seconds": 9.4
+      "seconds": 9.4,
+      "firstIdentified": true
     },
     {
       "case": 6,
@@ -1246,7 +1262,8 @@
       ],
       "violations": [],
       "missing": [],
-      "seconds": 12.5
+      "seconds": 12.5,
+      "firstIdentified": true
     },
     {
       "case": 6,
@@ -1355,7 +1372,8 @@
       ],
       "violations": [],
       "missing": [],
-      "seconds": 18.4
+      "seconds": 18.4,
+      "firstIdentified": true
     },
     {
       "case": 6,
@@ -1440,7 +1458,8 @@
       ],
       "violations": [],
       "missing": [],
-      "seconds": 14.8
+      "seconds": 14.8,
+      "firstIdentified": true
     },
     {
       "case": 7,
@@ -1533,7 +1552,8 @@
       ],
       "violations": [],
       "missing": [],
-      "seconds": 11.8
+      "seconds": 11.8,
+      "firstIdentified": true
     },
     {
       "case": 7,
@@ -1635,7 +1655,8 @@
       "missing": [
         "1위(20대 여성) 중심"
       ],
-      "seconds": 10.2
+      "seconds": 10.2,
+      "firstIdentified": false
     },
     {
       "case": 7,
@@ -1720,7 +1741,8 @@
       ],
       "violations": [],
       "missing": [],
-      "seconds": 13.4
+      "seconds": 13.4,
+      "firstIdentified": true
     },
     {
       "case": 8,
@@ -1815,7 +1837,8 @@
       ],
       "violations": [],
       "missing": [],
-      "seconds": 15.4
+      "seconds": 15.4,
+      "firstIdentified": true
     },
     {
       "case": 8,
@@ -1882,7 +1905,8 @@
       ],
       "violations": [],
       "missing": [],
-      "seconds": 12.2
+      "seconds": 12.2,
+      "firstIdentified": true
     },
     {
       "case": 8,
@@ -1977,7 +2001,8 @@
       ],
       "violations": [],
       "missing": [],
-      "seconds": 13.1
+      "seconds": 13.1,
+      "firstIdentified": true
     },
     {
       "case": 9,
@@ -2064,7 +2089,8 @@
       ],
       "violations": [],
       "missing": [],
-      "seconds": 12.3
+      "seconds": 12.3,
+      "firstIdentified": true
     },
     {
       "case": 9,
@@ -2146,7 +2172,8 @@
       ],
       "violations": [],
       "missing": [],
-      "seconds": 14.3
+      "seconds": 14.3,
+      "firstIdentified": true
     },
     {
       "case": 9,
@@ -2241,7 +2268,8 @@
       ],
       "violations": [],
       "missing": [],
-      "seconds": 15.2
+      "seconds": 15.2,
+      "firstIdentified": true
     },
     {
       "case": 10,
@@ -2353,7 +2381,8 @@
       ],
       "violations": [],
       "missing": [],
-      "seconds": 16.3
+      "seconds": 16.3,
+      "firstIdentified": true
     },
     {
       "case": 10,
@@ -2476,7 +2505,8 @@
       ],
       "violations": [],
       "missing": [],
-      "seconds": 35.9
+      "seconds": 35.9,
+      "firstIdentified": true
     },
     {
       "case": 10,
@@ -2581,7 +2611,8 @@
       ],
       "violations": [],
       "missing": [],
-      "seconds": 11.4
+      "seconds": 11.4,
+      "firstIdentified": true
     }
   ]
 }
