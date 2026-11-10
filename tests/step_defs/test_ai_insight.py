@@ -2,6 +2,7 @@
 
 검사 규칙은 app/tools/validate_insight.py에, 재시도 규칙은 app/graphs/insight.py에 있다.
 "기업이 상품 A의 인사이트를 요청하면"은 실제 LLM 대신 준비한 응답·오류를 차례로 돌려주고 POST /ai/v1/insights로 작업을 돌린다.
+실행 추적은 켜 두되 LangSmith 대신 가짜 클라이언트(trace_client 픽스처)가 받는다.
 """
 
 import copy
@@ -9,10 +10,14 @@ import json
 import re
 import socket
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import litellm
 import pytest
 from fastapi.testclient import TestClient
+from langchain_core.tracers.langchain import wait_for_all_tracers
+from langsmith import Client, run_trees
+from langsmith import utils as ls_utils
 from pytest_bdd import given, parsers, scenarios, then, when
 
 from app.main import app
@@ -46,6 +51,12 @@ FILLER_SENTENCE = "반응을 더 지켜봐야 합니다."
 # 문장 속 순서·횟수 → 숫자
 ORDINALS = {"첫 번째": 1, "두 번째": 2, "세 번째": 3}
 COUNTS = {"한 번": 1, "두 번": 2, "세 번": 3}
+# 문장 속 개수 → 숫자
+NUMBER_WORDS = {"한": 1, "두": 2, "세": 3}
+# 가짜 LLM 응답의 토큰 사용량. 실행 추적에 그대로 남는지 본다.
+USAGE = {"prompt_tokens": 120, "completion_tokens": 30, "total_tokens": 150}
+# 인사이트 그래프의 단계(노드) 이름. 조건 분기(after_check) 실행은 단계로 세지 않는다.
+STEPS = ("check_data", "write_insight", "check_insight")
 # LLM 호출에 도구를 주는 인자 이름(OpenAI·LiteLLM)
 TOOL_ARGS = {"tools", "functions", "tool_choice", "function_call"}
 # 문장 속 LLM 호출 오류 → 테스트용 예외
@@ -96,16 +107,20 @@ def llm(monkeypatch) -> SimpleNamespace:
 
     준비한 것보다 더 부르면 IndexError가 나 작업이 INTERNAL_ERROR로 끝난다(시도 횟수 확인이 실패한다).
     """
-    fake = SimpleNamespace(calls=[], replies=[])
+    fake = SimpleNamespace(calls=[], replies=[], returned=[])
 
     async def fake_acompletion(**kwargs) -> SimpleNamespace:
         fake.calls.append(kwargs)
         reply = fake.replies.pop(0)
+        fake.returned.append(reply)
         if isinstance(reply, Exception):
             raise reply
         message = reply if isinstance(reply, SimpleNamespace) else None
         return SimpleNamespace(
-            choices=[SimpleNamespace(message=message or SimpleNamespace(content=reply))]
+            choices=[
+                SimpleNamespace(message=message or SimpleNamespace(content=reply))
+            ],
+            usage=SimpleNamespace(**USAGE),
         )
 
     monkeypatch.setattr(litellm, "acompletion", fake_acompletion)
@@ -123,6 +138,44 @@ def network_lookups(monkeypatch) -> list[str]:
 
     monkeypatch.setattr(socket, "getaddrinfo", record_lookup)
     return lookups
+
+
+@pytest.fixture
+def trace_client(monkeypatch) -> MagicMock:
+    """추적 스위치와 키를 켜고, LangSmith 대신 가짜 클라이언트가 실행(run)을 받게 한다. 밖으로는 보내지 않는다.
+
+    가리기 클라이언트(install_redacting_client)는 전역 클라이언트에 가리기가 붙어 있으면 새로 만들지 않으므로
+    가짜에 표시만 붙인다. 가리기 자체는 tests/test_redaction.py가 본다.
+    """
+    monkeypatch.setenv("LANGSMITH_TRACING", "true")
+    monkeypatch.setenv("LANGSMITH_API_KEY", "test-key")
+    ls_utils.get_env_var.cache_clear()
+    fake = MagicMock(spec=Client)
+    fake._anonymizer = object()
+    monkeypatch.setattr(run_trees, "_CLIENT", fake)
+    return fake
+
+
+def traced_runs(trace_client: MagicMock, trace_id: str) -> list[dict]:
+    """가짜 클라이언트가 받은 실행 중 trace_id 추적에 속한 것. 만들 때(create_run) 값에 끝날 때(update_run) 값을 더한다.
+
+    받은 순서(시작 순서)를 지킨다.
+    """
+    wait_for_all_tracers()
+    runs: dict[str, dict] = {}
+    for call in trace_client.create_run.call_args_list:
+        runs[str(call.kwargs["id"])] = dict(call.kwargs)
+    for call in trace_client.update_run.call_args_list:
+        run_id = str(call.args[0] if call.args else call.kwargs["run_id"])
+        # 끝날 때는 입력을 빈 값으로 보낼 수 있어 비어 있지 않은 값만 더한다.
+        runs[run_id].update({k: v for k, v in call.kwargs.items() if v})
+    found = [run for run in runs.values() if str(run["trace_id"]) == trace_id]
+    assert found, "이 작업의 실행 추적이 없다"
+    return found
+
+
+def runs_named(runs: list[dict], name: str) -> list[dict]:
+    return [run for run in runs if run["name"] == name]
 
 
 def prepare_reply(
@@ -319,15 +372,171 @@ def llm_call_fails(llm, order: str | None, error: str) -> None:
     prepare_reply(llm, order or "첫 번째", LLM_ERRORS[error]())
 
 
-@when("기업이 상품 A의 인사이트를 요청하면", target_fixture="job")
-def request_insight(llm, agent_input: dict, network_lookups: list[str]) -> dict:
-    """배경의 집계(지표·판정·고객군 목록)를 명세 모양의 요청 input에 넣어 보낸다. 기간 등 나머지는 고정 예시를 쓴다."""
+@when("기업이 상품 A의 인사이트를 요청하면", target_fixture="outcome")
+def request_insight(
+    llm, agent_input: dict, network_lookups: list[str], trace_client: MagicMock
+) -> SimpleNamespace:
+    """배경의 집계(지표·판정·고객군 목록)를 명세 모양의 요청 input에 넣어 보낸다. 기간 등 나머지는 고정 예시를 쓴다.
+
+    접수(202)되면 작업 조회 결과를 job에 둔다. TestClient는 응답 전에 백그라운드 작업을 끝내므로 끝난 상태다.
+    """
     body = sample_request()
     body["input"].update(agent_input)
     client = TestClient(app)
     accepted = client.post("/ai/v1/insights", json=body)
-    assert accepted.status_code == 202, accepted.text
-    return client.get(f"/ai/v1/jobs/{accepted.json()['jobId']}").json()
+    job = None
+    if accepted.status_code == 202:
+        job = client.get(f"/ai/v1/jobs/{accepted.json()['jobId']}").json()
+    return SimpleNamespace(response=accepted, job=job)
+
+
+@pytest.fixture
+def job(outcome: SimpleNamespace) -> dict:
+    """작업 조회 응답. 접수가 거절됐으면 작업이 없으므로 실패시킨다."""
+    assert outcome.job is not None, outcome.response.text
+    return outcome.job
+
+
+@given(parsers.parse("인사이트 요청 input의 지표 {metric} 값이 {value}이고"))
+def set_raw_metric(agent_input: dict, metric: str, value: str) -> None:
+    """값을 JSON으로 읽어 그대로 넣는다("15"는 문자열, true·null은 참거짓·빈 값)."""
+    agent_input["metrics"][metric] = json.loads(value)
+
+
+@then(parsers.parse("오류 코드는 {code}다"))
+def response_error_code(outcome: SimpleNamespace, code: str) -> None:
+    assert outcome.response.json()["error"]["code"] == code
+
+
+@then(
+    parsers.re(
+        r"인사이트 LLM에 넘긴 지표는 (?P<metrics>.+) (?P<count>한|두|세) 개뿐이다"
+    )
+)
+def metrics_sent_unchanged(llm, metrics: str, count: str) -> None:
+    """문장의 "이름 값" 목록과 <집계> 칸 input의 metrics가 이름·값·숫자 모양(15와 15.0)까지 같다."""
+    expected = {
+        name: to_number(value)
+        for name, value in (item.rsplit(" ", 1) for item in metrics.split(", "))
+    }
+    assert len(expected) == NUMBER_WORDS[count]
+    prompt = user_prompt(sent_calls(llm)[0])
+    sent = json.loads(prompt.split("<집계>")[1].split("</집계>")[0])["metrics"]
+    assert sent == expected
+    assert all(type(sent[name]) is type(value) for name, value in expected.items())
+
+
+@then("작업 조회 응답의 실행 ID로 실행 추적을 찾을 수 있다", target_fixture="root_run")
+def trace_found_by_trace_id(job: dict, trace_client: MagicMock) -> dict:
+    runs = traced_runs(trace_client, job["traceId"])
+    [root] = [run for run in runs if str(run["id"]) == job["traceId"]]
+    assert root.get("parent_run_id") is None
+    return root
+
+
+@then(parsers.parse("실행 추적의 메타데이터에 작업 ID와 작업 종류 {kind}가 있다"))
+def trace_metadata(root_run: dict, job: dict, kind: str) -> None:
+    metadata = root_run["extra"]["metadata"]
+    assert metadata["jobId"] == job["jobId"]
+    assert metadata["jobType"] == kind
+
+
+def trace_steps(runs: list[dict], content: str) -> None:
+    """예: check_data 1번, write_insight 2번, check_insight 2번"""
+    expected = {
+        name: int(count) for name, count in re.findall(r"(\w+) (\d+)번", content)
+    }
+    assert set(expected) == set(STEPS)
+    root_id = runs[0]["trace_id"]
+    for name, count in expected.items():
+        steps = runs_named(runs, name)
+        assert len(steps) == count, name
+        # 단계는 작업 실행(추적의 맨 위) 바로 아래에 남는다.
+        assert all(step["parent_run_id"] == root_id for step in steps)
+
+
+def llm_runs(runs: list[dict]) -> list[dict]:
+    return [run for run in runs if run["run_type"] == "llm"]
+
+
+def trace_llm_io(runs: list[dict], content: str, llm: SimpleNamespace) -> None:
+    """예: 2번 모두. LLM 실행마다 그 호출에 보낸 메시지(시스템·사용자)와 그 호출이 받은 응답이 순서대로 남는다."""
+    [count] = re.fullmatch(r"(\d+)번 모두", content).groups()
+    calls = llm_runs(runs)
+    assert len(calls) == int(count) == len(llm.calls)
+    for call, sent, reply in zip(calls, llm.calls, llm.returned, strict=True):
+        assert [m["role"] for m in call["inputs"]["messages"]] == ["system", "user"]
+        assert (
+            call["inputs"]["messages"][1]["content"] == sent["messages"][1]["content"]
+        )
+        assert call["outputs"]["choices"][0]["message"]["content"] == reply
+
+
+def check_runs(runs: list[dict]) -> list[dict]:
+    return runs_named(runs, "check_insight")
+
+
+# 인사이트 검사 5종(ADR-061 결정 6). 통과한 시도에는 다섯 검사 결과가 모두 남아야 한다.
+INSIGHT_CHECKS = {"schema", "numbers", "bannedPhrases", "smallSample", "judgement"}
+
+
+def trace_check_results(runs: list[dict], content: str) -> None:
+    """예: 첫 번째 numbers 실패, 두 번째 모두 통과. 실패한 시도는 사유가 모두 그 검사 것이고, 통과한 시도는 검사가 모두 pass다."""
+    checks = check_runs(runs)
+    for part in content.split(", "):
+        order, result = re.fullmatch(r"(첫 번째|두 번째|세 번째) (.+)", part).groups()
+        output = checks[ORDINALS[order] - 1]["outputs"]
+        if result == "모두 통과":
+            assert set(output["checks"]) == INSIGHT_CHECKS
+            assert set(output["checks"].values()) == {"pass"}
+            continue
+        [check] = re.fullmatch(r"(\w+) 실패", result).groups()
+        [failed] = [
+            f for f in output["failedAttempts"] if f["attempt"] == ORDINALS[order]
+        ]
+        assert failed["reasons"]
+        assert all(r.startswith(f"{check}: ") for r in failed["reasons"])
+
+
+def trace_failure_reasons(runs: list[dict], content: str, job: dict) -> None:
+    """예: 첫 번째 시도의 numbers 실패 사유. 작업 결과의 그 사유가 추적의 검사 출력과 다음 LLM 입력에 남는다."""
+    order, check = re.fullmatch(r"(.+) 시도의 (\w+) 실패 사유", content).groups()
+    attempt = ORDINALS[order]
+    [failed] = [f for f in job["result"]["failedAttempts"] if f["attempt"] == attempt]
+    reasons = [r for r in failed["reasons"] if r.startswith(f"{check}: ")]
+    assert reasons
+    assert failed in check_runs(runs)[attempt - 1]["outputs"]["failedAttempts"]
+    next_prompt = llm_runs(runs)[attempt]["inputs"]["messages"][1]["content"]
+    assert all(reason in next_prompt for reason in reasons)
+
+
+def trace_token_usage(runs: list[dict], content: str) -> None:
+    """예: LLM 호출 2번 각각. LLM 실행마다 그 호출의 입력·출력 토큰 수가 있다."""
+    [count] = re.fullmatch(r"LLM 호출 (\d+)번 각각", content).groups()
+    calls = llm_runs(runs)
+    assert len(calls) == int(count)
+    for call in calls:
+        usage = call["extra"]["metadata"]["usage_metadata"]
+        assert usage["input_tokens"] == USAGE["prompt_tokens"]
+        assert usage["output_tokens"] == USAGE["completion_tokens"]
+
+
+@then("그 작업의 실행 추적에 다음이 남는다")
+def trace_records(
+    job: dict, trace_client: MagicMock, llm: SimpleNamespace, datatable
+) -> None:
+    header, *rows = datatable
+    assert header == ["기록", "내용"]
+    runs = traced_runs(trace_client, job["traceId"])
+    checks = {
+        "단계": trace_steps,
+        "LLM 입력·출력": lambda runs, content: trace_llm_io(runs, content, llm),
+        "검사 결과": trace_check_results,
+        "실패 사유": lambda runs, content: trace_failure_reasons(runs, content, job),
+        "토큰 사용량": trace_token_usage,
+    }
+    for record, content in rows:
+        checks[record](runs, content)
 
 
 @then(parsers.parse("인사이트 작업 상태는 {status}다"))

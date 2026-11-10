@@ -1,65 +1,19 @@
-"""ROC-82: LangSmith 실행 추적 연결. 실제 LangSmith로는 아무것도 보내지 않는다."""
+"""ROC-82: LangSmith 실행 추적 연결. 실제 LangSmith로는 아무것도 보내지 않는다.
+
+실행 ID = traceId와 메타데이터(jobId·jobType)는 ai-insight.feature TC-AI-012 시나리오가 본다.
+"""
 
 import asyncio
 import socket
-import uuid
 
 import pytest
 from fastapi import BackgroundTasks
-from langchain_core.tracers.base import BaseTracer
 from langchain_core.tracers.langchain import wait_for_all_tracers
 from langsmith import utils as ls_utils
 
 from app.graphs.ping import ping_graph
 from app.jobs import start_job
-from app.tracing import run_config, tracing_enabled
-
-JOB = {"jobId": "job-1", "type": "ping"}
-
-
-class RunRecorder(BaseTracer):
-    """LangSmith 대신 실행(run)을 메모리에 모으는 추적기."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.runs = []
-
-    def _persist_run(self, run) -> None:
-        pass
-
-    def _on_run_create(self, run) -> None:
-        self.runs.append(run)
-
-
-def test_roc82_run_config_carries_trace_id_and_job_metadata() -> None:
-    trace_id = uuid.uuid4()
-
-    config = run_config(JOB, trace_id)
-
-    assert config == {
-        "run_id": trace_id,
-        "metadata": {"jobId": "job-1", "jobType": "ping"},
-    }
-
-
-def test_roc82_graph_run_uses_trace_id_as_root_run_id() -> None:
-    trace_id = uuid.uuid4()
-    recorder = RunRecorder()
-
-    asyncio.run(
-        ping_graph.ainvoke(
-            {"message": "hi"},
-            {**run_config(JOB, trace_id), "callbacks": [recorder]},
-        )
-    )
-
-    root = recorder.runs[0]
-    assert root.id == trace_id
-    assert root.trace_id == trace_id
-    assert root.metadata["jobId"] == "job-1"
-    # 노드 단계도 같은 추적의 하위 실행으로 남는다.
-    steps = [run for run in recorder.runs if run.name == "respond"]
-    assert [step.parent_run_id for step in steps] == [trace_id]
+from app.tracing import tracing_enabled
 
 
 @pytest.mark.parametrize(
