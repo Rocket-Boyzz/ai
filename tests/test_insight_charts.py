@@ -12,9 +12,10 @@ from app.agents.insight import Charts, mock_insight
 from app.tools.validate_insight import validate_insight
 from tests.insight_inputs import CHARTS, key_target_distinct_input, sample_input
 from tests.test_insight_peer_average import BASE_REPLY
+from tests.test_insights import INSIGHT, REQUEST, client, llm  # noqa: F401
 
 INPUT = key_target_distinct_input()
-ALL_FALSE = {
+OFF_CHARTS = {
     "summary": True,
     "target": False,
     "improve": False,
@@ -186,14 +187,72 @@ def test_mock_charts_for_small_sample_without_price_card() -> None:
     charts = mock_charts(
         cards_input(sample="insufficient", trend="insufficient", target="insufficient")
     )
-    assert charts == ALL_FALSE
+    assert charts == OFF_CHARTS
 
 
 def test_mock_charts_without_cards_are_false_except_summary_and_limit() -> None:
-    assert mock_charts({"metrics": {"고유 조회자 수": 100}}) == ALL_FALSE
+    assert mock_charts({"metrics": {"고유 조회자 수": 100}}) == OFF_CHARTS
 
 
 def test_mock_insight_with_charts_passes_all_checks() -> None:
     agent_input = sample_input()
     result = validate_insight(mock_insight(agent_input), agent_input)
     assert result.passed, result.reasons
+
+
+# ── 강조가 검사를 빠져나가지 못한다(검사 전에 `**`를 벗긴다) ──
+
+
+@pytest.mark.parametrize(
+    "improve",
+    [
+        "가격 점검 신호가 없고 **적정** 가격입니다.",
+        "가격 점검 신호가 없고 반드**시 성공합니다.",
+        "가격 점검 신호가 없고 확실**히 팔립니다.",
+    ],
+    ids=["appropriate-price", "surely-success", "surely-sell"],
+)
+def test_emphasis_inside_banned_phrase_still_fails(improve) -> None:
+    assert run(BASE_REPLY | {"improve": improve}).checks["bannedPhrases"] == "fail"
+
+
+def test_emphasis_inside_judgement_pattern_still_fails_judgement() -> None:
+    plain = BASE_REPLY | {"risk": "주별 전환율이 떨어지고 있습니다."}
+    assert run(plain).checks["judgement"] == "fail"
+    split = BASE_REPLY | {"risk": "주별 전환율이 떨**어지고 있습니다."}
+    assert run(split).checks["judgement"] == "fail"
+
+
+def test_single_asterisk_is_not_stripped() -> None:
+    reply = BASE_REPLY | {"improve": "가격 점검 신호가 없고 적정* 가격입니다."}
+    assert run(reply).checks["bannedPhrases"] == "pass"
+
+
+def test_result_insight_keeps_emphasis_in_job_result(llm) -> None:  # noqa: F811
+    emphasized = INSIGHT | {
+        "summary": "고유 조회자 **100명** 중 15명이 가상 구매했습니다."
+    }
+    llm.replies.append(json.dumps(emphasized, ensure_ascii=False))
+
+    job_id = client.post("/ai/v1/insights", json=REQUEST).json()["jobId"]
+    job = client.get(f"/ai/v1/jobs/{job_id}").json()
+
+    assert job["status"] == "COMPLETED"
+    assert job["result"]["insight"]["summary"] == emphasized["summary"]
+    assert job["result"]["attempts"] == 1
+
+
+def test_sentence_count_after_emphasized_number() -> None:
+    reply = BASE_REPLY | {
+        "summary": "전환율은 **17.7%**. 조회 380건입니다. 가상 구매 60건입니다. 관찰 범위 안의 값입니다."
+    }
+    result = run(reply)
+    assert result.checks["judgement"] == "fail"
+    assert any("summary" in r for r in result.reasons)
+
+
+def test_sentence_count_allows_three_sentences_with_emphasized_number() -> None:
+    reply = BASE_REPLY | {
+        "summary": "전환율은 **17.7%**. 조회 380건입니다. 가상 구매 60건입니다."
+    }
+    assert run(reply).passed
