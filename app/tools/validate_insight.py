@@ -146,11 +146,12 @@ HEDGE_WORDS = re.compile(r"아직|않|어렵|없|전이|전에|이르|이릅|단
 NOT_VERIFICATION = ("쿠폰", "광고", "프로모션", "인플루언서")
 # 같은 문장에 있으면 넘기는 말: 판촉을 빼는 말, 문구 비교(상세 페이지 문구를 바꿔 보는 검증)
 NOT_VERIFICATION_SKIP = re.compile(r"없이|않|빼고|문구")
-# next에 쓰면 안 되는 가상 쇼핑몰 밖 검증(실제 구매·결제로 확인, ROC-248). next는 모두 확인 문장이라 동사 없이 낱말로 본다.
-# 바로 뒤가 '없이·아닌·아니'면 실제 구매를 빼는 말이라 넘긴다(실제 결제 없이, 실제 구매가 아닌). 이어지지 '않'는지 확인은 넘기지 않는다.
-# ponytail: '실제 판매·매출·시장', '오프라인'처럼 다른 말로 쓴 가상 쇼핑몰 밖 검증은 놓친다. 평가에서 나온 말만 넣었다.
+# next에 쓰면 안 되는 가상 쇼핑몰 밖 검증(ROC-248). '실제 구매·결제'를 확인할 곳으로 쓴 말만 본다:
+# 실제 구매로·실제 구매에서·실제 결제 데이터로·실제 구매 상황에서. '실제 구매와 다를 수 있으므로'·'실제 결제가 없는'·
+# '실제 구매 대신' 같은 주의 문구는 넘긴다(limit·risk의 주의 문구가 next로 옮겨 와도 재시도가 나지 않게).
+# ponytail: '실제 구매에서는 다를 수 있으므로'는 막히고, '실제 판매·매출', '오프라인'처럼 다른 말로 쓴 밖 검증은 놓친다. 평가에서 나온 말만 넣었다.
 OUTSIDE_MALL = re.compile(
-    r"실제\s*(?:구매|결제)(?!\s*[이가은는]?\s*(?:없이|아닌|아니))"
+    r"(실제\s*(?:구매|결제))(?:\s*(?:상황|데이터|환경|단계))?\s*(?:으로|로|에서)"
 )
 # 글 항목·next에 쓰면 안 되는 한자(CJK 통합 한자, 확장 A, 호환 한자). evidence.metric은 집계 이름 그대로라 보지 않는다(ROC-248).
 HANJA = re.compile("[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
@@ -514,7 +515,7 @@ def check_judgement(insight: Insight, agent_input: dict) -> list[str]:
                 ]
             if field_name == "next" and (found := OUTSIDE_MALL.search(part)):
                 reasons.append(
-                    f"judgement: {name}에 가상 쇼핑몰 밖 검증 '{found.group()}'. 가상 쇼핑몰의 조회·가상 구매로 확인할 일만 쓴다"
+                    f"judgement: {name}에 가상 쇼핑몰 밖 검증 '{found.group(1)}'. 가상 쇼핑몰의 조회·가상 구매로 확인할 일만 쓴다"
                 )
     return reasons
 
