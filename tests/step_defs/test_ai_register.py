@@ -1,13 +1,14 @@
 """ai-register.feature 연결 코드. 준비(요청 본문·가짜 LLM 응답)와 확인만 한다.
 
-지금은 2차 설명 초안(TC-AIREG-011~015, ROC-89)만 연결했다. 1차 분석 시나리오(TC-AIREG-005 등)는 @todo이고,
-그 작업에서 이 파일에 연결 코드를 더한다.
+2차 설명 초안(TC-AIREG-011~015, ROC-89)과 1차 분석 접수·분류·요소 분해(TC-AIREG-001~004·020, ROC-260)를 연결했다.
 
 단계 사이의 값은 target_fixture로 넘긴다.
-- Given: body(요청 본문), draft_reply(초안 LLM 응답), check_reply(문구 검사 LLM 응답 또는 오류)
+- 설명 초안 Given: body(요청 본문), draft_reply(초안 LLM 응답), check_reply(문구 검사 LLM 응답 또는 오류)
+- 1차 분석 Given: idea_body(접수 본문), decision_answer(분류 모델 답), elements_reply(요소 분해 LLM 응답)
 - When: outcome(접수 응답, 작업 조회 결과, LLM 호출 기록)
-LLM은 부르지 않는다. litellm.acompletion을 가짜로 바꿔 구조화 출력 이름(intro_draft / intro_check)에 따라
-draft_reply·check_reply를 돌려준다. 세부 규칙 단위 테스트는 tests/test_intro_drafts.py에 있다.
+LLM·결정 모델은 부르지 않는다. 설명 초안은 litellm.acompletion을, 1차 분석은 분류 클라이언트와
+요소 분해의 complete_json을 가짜로 바꾼다. 세부 규칙 단위 테스트는 tests/test_intro_drafts.py,
+tests/test_idea_analysis.py에 있다.
 """
 
 import json
@@ -19,6 +20,9 @@ import pytest
 from fastapi.testclient import TestClient
 from pytest_bdd import given, parsers, scenarios, then, when
 
+from app import jobs as jobs_module
+from app.agents import elements as elements_module
+from app.classification import category as category_module
 from app.main import app
 from tests.llm_errors import TRANSIENT_ERRORS
 
@@ -299,3 +303,214 @@ def job_error_code(outcome: SimpleNamespace, code: str) -> None:
 @then("작업 결과에 설명 초안이 없다")
 def no_result(outcome: SimpleNamespace) -> None:
     assert "result" not in outcome.job
+
+
+# ========== 1차 분석 접수·분류·요소 분해 (TC-AIREG-001~004·020) ==========
+
+# backend가 접수 요청에 붙이는 서비스 세부 카테고리 목록. 분류 모델은 네이버 코드로 답한다.
+CATEGORIES = [
+    {
+        "id": 12,
+        "path": ["식품", "라면/면류", "봉지라면"],
+        "naverCategoryCode": "50013941",
+    },
+    {
+        "id": 13,
+        "path": ["식품", "라면/면류", "컵라면"],
+        "naverCategoryCode": "50014000",
+    },
+]
+BLANK_ONE_LINERS = {"빈 문자열": "", "공백뿐": "   "}
+# 분류 모델의 '맞는 카테고리 없음' 답 모양(Decisions API 응답의 answers[0])
+OUT_OF_LIST_ANSWERS = {
+    "해당 없음": {
+        "type": "choice",
+        "name": "category",
+        "choice": category_module.CATEGORY_UNMAPPED,
+        "confidence": 0.9,
+        "probabilities": [],
+    },
+    "서비스 목록에 없는 카테고리": {
+        "type": "choice",
+        "name": "category",
+        "choice": "99999999",
+        "confidence": 0.9,
+        "probabilities": [],
+    },
+    "답 거절": {"type": "refusal", "name": "category"},
+}
+
+
+def quoted(text: str) -> list[str]:
+    """'"트러플"·"짜장"' → ["트러플", "짜장"]"""
+    return re.findall(r'"([^"]+)"', text)
+
+
+def category_by_id(categories: list[dict], category_id: int) -> dict:
+    return next(c for c in categories if c["id"] == category_id)
+
+
+def choice_answer(code: str) -> dict:
+    return {
+        "type": "choice",
+        "name": "category",
+        "choice": code,
+        "confidence": 0.93,
+        "probabilities": [{"value": code, "probability": 0.93}],
+    }
+
+
+class FixedDecisions:
+    """분류 결정 클라이언트 대신 정해 둔 답 하나를 돌려준다."""
+
+    def __init__(self, answer: dict) -> None:
+        self.answer = answer
+
+    def create(self, **request) -> dict:
+        return {"answers": [self.answer]}
+
+
+@pytest.fixture
+def idea_body() -> dict:
+    return {
+        "oneLiner": "트러플 짜장라면",
+        "categories": json.loads(json.dumps(CATEGORIES)),
+    }
+
+
+@pytest.fixture
+def decision_answer(idea_body: dict) -> dict:
+    return choice_answer(idea_body["categories"][0]["naverCategoryCode"])
+
+
+@pytest.fixture
+def elements_reply() -> dict:
+    # 요소가 없으면 서버가 한 줄 소개 낱말로 대신한다(elementSource: fallback).
+    return {"elements": []}
+
+
+@given(
+    parsers.parse("1차 분석 요청의 한 줄 소개가 {state}이고"),
+    target_fixture="idea_body",
+)
+def blank_one_liner(idea_body: dict, state: str) -> dict:
+    return {**idea_body, "oneLiner": BLANK_ONE_LINERS[state]}
+
+
+@given(
+    parsers.parse('1차 분석 요청에 한 줄 소개 "{text}"만 있고'),
+    target_fixture="idea_body",
+)
+def only_one_liner(idea_body: dict, text: str) -> dict:
+    # 기업이 넣는 값은 한 줄 소개뿐이다. categories는 backend가 붙인다.
+    return {"oneLiner": text, "categories": idea_body["categories"]}
+
+
+@given(parsers.parse('한 줄 소개가 "{text}"이고'), target_fixture="idea_body")
+def one_liner(idea_body: dict, text: str) -> dict:
+    return {**idea_body, "oneLiner": text}
+
+
+@given(
+    parsers.parse(
+        "서비스 세부 카테고리 목록에 id {category_id:d}, 경로 [{path}]인 카테고리가 있고"
+    ),
+    target_fixture="idea_body",
+)
+def category_in_list(idea_body: dict, category_id: int, path: str) -> dict:
+    category = {
+        "id": category_id,
+        "path": path.split(", "),
+        "naverCategoryCode": f"QA-{category_id}",
+    }
+    return {**idea_body, "categories": [*idea_body["categories"], category]}
+
+
+@given(
+    parsers.parse(
+        '서비스 세부 카테고리 id {category_id:d}의 네이버 분야 코드가 "{code}"이고'
+    ),
+    target_fixture="idea_body",
+)
+def category_code(idea_body: dict, category_id: int, code: str) -> dict:
+    others = [c for c in idea_body["categories"] if c["id"] != category_id]
+    category = {
+        "id": category_id,
+        "path": ["QA 식품", "QA 카테고리", "QA 세부 카테고리"],
+        "naverCategoryCode": code,
+    }
+    return {**idea_body, "categories": [*others, category]}
+
+
+@given(
+    parsers.parse("분류 모델이 id {category_id:d} 카테고리를 고르고"),
+    target_fixture="decision_answer",
+)
+def classifier_picks(idea_body: dict, category_id: int) -> dict:
+    category = category_by_id(idea_body["categories"], category_id)
+    return choice_answer(category["naverCategoryCode"])
+
+
+@given(parsers.parse("분류 모델이 {answer}을 내고"), target_fixture="decision_answer")
+def classifier_answers(answer: str) -> dict:
+    return OUT_OF_LIST_ANSWERS[answer]
+
+
+@given(
+    parsers.parse("요소 분해 LLM이 {terms}을 요소로 내고"),
+    target_fixture="elements_reply",
+)
+def llm_elements(terms: str) -> dict:
+    return {
+        "elements": [
+            {"term": t, "type": "ingredient", "fromWord": t, "alternatives": []}
+            for t in quoted(terms)
+        ]
+    }
+
+
+@when("1차 분석을 요청하면", target_fixture="outcome")
+def request_idea_analysis(
+    idea_body: dict, decision_answer: dict, elements_reply: dict, monkeypatch
+) -> SimpleNamespace:
+    async def fake_elements(model: str, system_prompt: str, user_prompt: str) -> str:
+        return json.dumps(elements_reply, ensure_ascii=False)
+
+    monkeypatch.setattr(
+        category_module, "default_client", lambda: FixedDecisions(decision_answer)
+    )
+    monkeypatch.setattr(elements_module, "complete_json", fake_elements)
+    before = set(jobs_module.jobs)
+    client = TestClient(app)
+    response = client.post("/ai/v1/idea-analyses", json=idea_body)
+    job = None
+    if response.status_code == 202:
+        job = client.get(f"/ai/v1/jobs/{response.json()['jobId']}").json()
+    new_jobs = [j for key, j in jobs_module.jobs.items() if key not in before]
+    return SimpleNamespace(response=response, job=job, calls=[], new_jobs=new_jobs)
+
+
+@then("1차 분석 작업은 만들어지지 않는다")
+def no_idea_job(outcome: SimpleNamespace) -> None:
+    assert [j for j in outcome.new_jobs if j["type"] == "idea_analysis"] == []
+
+
+@then(parsers.parse("1차 분석 작업 상태는 {status}다"))
+def idea_job_status(outcome: SimpleNamespace, status: str) -> None:
+    assert outcome.job["status"] == status
+
+
+@then(parsers.parse("1차 결과의 카테고리는 id {category_id:d}, 경로 [{path}]이다"))
+def result_category(outcome: SimpleNamespace, category_id: int, path: str) -> None:
+    category = outcome.job["result"]["category"]
+    assert (category["id"], category["path"]) == (category_id, path.split(", "))
+
+
+@then(parsers.parse('1차 결과의 카테고리 네이버 분야 코드는 "{code}"이다'))
+def result_category_code(outcome: SimpleNamespace, code: str) -> None:
+    assert outcome.job["result"]["category"]["naverCategoryCode"] == code
+
+
+@then(parsers.parse("1차 결과의 키워드는 {terms}이다"))
+def result_keywords(outcome: SimpleNamespace, terms: str) -> None:
+    assert outcome.job["result"]["keywords"] == quoted(terms)

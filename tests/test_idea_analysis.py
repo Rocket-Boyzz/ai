@@ -159,21 +159,6 @@ def test_idea_analysis_request_returns_job(decisions) -> None:
     }
 
 
-def test_confident_category_is_mapped_to_service_category(decisions) -> None:
-    decisions("50013941", 0.93)
-
-    job = run()
-
-    assert job["status"] == "WAITING"
-    assert job["result"]["category"] == {
-        "id": 12,
-        "path": ["식품", "라면/면류", "봉지라면"],
-        "naverCategoryCode": "50013941",
-        "confidence": 0.93,
-        "needsConfirmation": False,
-    }
-
-
 def reply_of(*items: dict) -> dict:
     return {
         "elements": [{"fromWord": i["term"], "alternatives": [], **i} for i in items]
@@ -380,7 +365,8 @@ def test_decisions_api_errors_three_times_fails_job(decisions) -> None:
     assert len(fake.requests) == 3
 
 
-@pytest.mark.parametrize("one_liner", ["", "   ", "\n\t"])
+# 빈 문자열·공백뿐인 경우의 코드는 TC-AIREG-001 시나리오가 본다. 여기서는 줄바꿈·탭과 오류 본문 전체(문구·requestId)를 본다.
+@pytest.mark.parametrize("one_liner", ["\n\t"])
 def test_blank_one_liner_is_rejected(one_liner: str) -> None:
     response = client.post(
         "/ai/v1/idea-analyses",

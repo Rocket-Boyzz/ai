@@ -41,7 +41,7 @@ Feature: AI 상품 등록 도우미
   # 기준: 앞뒤 공백을 지운 뒤 비면 400 ONE_LINER_REQUIRED "한 줄 소개를 입력해 주세요."(backend IdeaAnalysisService, ai app/main.py 같은 코드·문구)
   # 메모: 한 줄 소개 칸이 아예 없을 때 backend는 ONE_LINER_REQUIRED, ai는 요청 형식 오류(INVALID_INPUT)로 달라 Examples에서 뺐다. ai도 같은 코드로 맞출지 확인 필요
   # 메모: RTM 계층은 FE;API지만 ai-register는 api-tests 파일이 없어 @API를 붙이지 않았다. backend와 ai가 모두 같은 검사를 해서 @BE @AI로 나눴다
-  @TC-AIREG-001 @P1 @FR-005 @AC-01 @AIR-002 @BE @AI @todo
+  @TC-AIREG-001 @P1 @FR-005 @AC-01 @AIR-002 @BE @AI
   Scenario Outline: 한 줄 소개가 비어 있으면 1차 분석을 시작하지 않고 보완을 요청한다
     Given 1차 분석 요청의 한 줄 소개가 <소개 상태>이고
     When 1차 분석을 요청하면
@@ -55,7 +55,7 @@ Feature: AI 상품 등록 도우미
       | 공백뿐    |
 
   # 메모: ai는 backend가 붙이는 서비스 세부 카테고리 목록도 함께 받는다. 기업이 넣는 값이 한 줄 소개뿐이라는 뜻이다
-  @TC-AIREG-020 @P1 @FR-005 @AC-01 @BE @AI @todo
+  @TC-AIREG-020 @P1 @FR-005 @AC-01 @BE @AI
   Scenario: 원가·가격 없이 한 줄 소개만으로 1차 분석을 시작한다
     Given 1차 분석 요청에 한 줄 소개 "트러플 짜장라면"만 있고
     When 1차 분석을 요청하면
@@ -64,7 +64,7 @@ Feature: AI 상품 등록 도우미
 
   # 설계 기법: 정상 흐름
   # 기준: 분류는 backend가 넘긴 서비스 세부 카테고리 목록 안에서만 고른다(ai app/classification/category.py)
-  @TC-AIREG-002 @P1 @FR-006 @AI @todo
+  @TC-AIREG-002 @P1 @FR-006 @AI
   Scenario: 분류 결과는 받은 서비스 세부 카테고리 목록 중 하나다
     Given 서비스 세부 카테고리 목록에 id 9003, 경로 [QA 식품, QA 카테고리, QA 세부 카테고리]인 카테고리가 있고
     And 분류 모델이 id 9003 카테고리를 고르고
@@ -73,7 +73,7 @@ Feature: AI 상품 등록 도우미
 
   # 설계 기법: 동등 분할 (해당 없음 / 목록 밖 값 / 답 거절)
   # 기준: 맞는 카테고리가 없으면 새 카테고리를 만들지 않고 작업을 FAILED(CATEGORY_UNMAPPED)로 끝낸다(ai app/graphs/idea_analysis.py)
-  @TC-AIREG-002 @P1 @FR-006 @AI @todo
+  @TC-AIREG-002 @P1 @FR-006 @AI
   Scenario Outline: 분류 모델이 서비스 카테고리 밖의 답을 내면 새 카테고리를 만들지 않고 분류 불가로 끝낸다
     Given 분류 모델이 <분류 답>을 내고
     When 1차 분석을 요청하면
@@ -88,7 +88,7 @@ Feature: AI 상품 등록 도우미
 
   # 기준: 분류 결과의 카테고리에 외부 분석(네이버 쇼핑인사이트) 조회에 쓸 분야 코드를 함께 싣는다. 값은 qa 시드 카테고리(test-data/seed.sql)
   # 메모: backend V11부터 모든 카테고리에 네이버 코드가 있어(NOT NULL) 코드 없는 카테고리 경우는 쓰지 않았다. RTM FR-010 비고의 NO_CATEGORY_CODE는 어느 레포에도 없다
-  @TC-AIREG-003 @P1 @FR-006 @AI @todo
+  @TC-AIREG-003 @P1 @FR-006 @AI
   Scenario: 분류 결과에 고른 카테고리의 네이버 분야 코드가 함께 온다
     Given 서비스 세부 카테고리 id 9003의 네이버 분야 코드가 "QA-9003"이고
     And 분류 모델이 id 9003 카테고리를 고르고
@@ -98,7 +98,7 @@ Feature: AI 상품 등록 도우미
   # 설계 기법: 동등 분할 (소개 안의 말 / 소개 밖의 말)
   # 기준: 요소 분해 LLM이 낸 말 중 한 줄 소개 안에 있는 말만 키워드로 쓴다(ai app/agents/elements.py check_elements)
   # 메모: 키워드는 최대 5개다(2026-11-10 결정, AI API 명세의 1~3개 대신 구현을 따른다). LLM을 쓸 수 없을 때는 소개 낱말 3개다
-  @TC-AIREG-004 @P1 @FR-009 @AI @todo
+  @TC-AIREG-004 @P1 @FR-009 @AI
   Scenario: 한 줄 소개 안에 있는 말만 1차 분석 키워드로 쓴다
     Given 한 줄 소개가 "트러플 짜장라면"이고
     And 요소 분해 LLM이 "트러플"·"짜장"·"버섯"을 요소로 내고
