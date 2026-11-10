@@ -3,8 +3,8 @@
 backend가 AI 인사이트를 요청할 때 AI 서버에 넘기는 집계·서버 판정의 경로, 필드 이름, 값 규칙, 인증을 정한다.
 
 - 상태: **확정** (2026-11-04). BE 문주현 확인(Jira ROC-94 댓글, ROC-187 기준). 공통 ADR-030의 미정 항목(입력 경로·필드 이름·서비스 간 인증·0명 고객군 표기)을 닫는 초안은 따로 만든다(Confluence는 확인 후 반영).
-- 관련: Jira ROC-94 · 선행 ROC-92(완료), ROC-138(backend PR #115, 2026-11-04 병합) · 함께 보는 일 ROC-93(수치 검사), ROC-95(소표본 검사), ROC-161(카테고리 비교 범위)
-- 근거: 공통 ADR-001·016·025·029·030·037·039·040·042·043, AI 서버 API 명세서 §3·§6·§8, 요구사항 AIR-005·009·010, `docs/metrics/dashboard-metrics.md`(ROC-157, PR #57)
+- 관련: Jira ROC-94 · 선행 ROC-92(완료), ROC-138(backend PR #115, 2026-11-04 병합) · 함께 보는 일 ROC-93(수치 검사), ROC-95(소표본 검사), ROC-161(카테고리 비교 범위) · ROC-239(고객군 비교값 반영, backend ROC-212 PR #152 병합)
+- 근거: 공통 ADR-001·016·025·029·030·037·039·040·042·043·058, AI 서버 API 명세서 §3·§6·§8, 요구사항 AIR-005·009·010, `docs/metrics/dashboard-metrics.md`(ROC-157, PR #57)
 - 기준 코드: backend `develop`(PR #115 병합 후, `ProductMetricsResponse.Proposed`, `docs/adr/2026-11-03-dashboard-judgements.md`)·backend PR #124(AI 서버 호출 클라이언트), ai `develop`(`app/tools/metrics.py`의 `to_agent_input`)
 
 ## 1. 요약
@@ -54,7 +54,8 @@ AI 서버  → input으로 리포트 생성 → 검사 → 작업 결과
 | `smallSample` | boolean | 필수 | 상품 전체가 소표본인지(ADR-039) | `core.smallSample` |
 | `metrics` | object | 필수 | `한국어 지표 이름 → 숫자`. 4절·5절 | `core`·`trend`·`segments`·`proposed` |
 | `smallSampleGroups` | string[] | 필수 | 소표본 고객군 이름(4절 이름 규칙). 없으면 `[]` | `segments.*[].smallSample` |
-| `keyTargetGroups` | string[] | 필수 | 핵심 타깃 후보 고객군 이름(4절 이름 규칙). 없으면 `[]` | `proposed.keyTargetGroups` |
+| `keyTargetGroups` | string[] | 필수 | 핵심 타깃 후보 고객군 이름(4절 이름 규칙). 전환율 높은 순(1위가 맨 앞, 같으면 연령대 → 성별 → 연령대×성별). 없으면 `[]` | `proposed.keyTargetGroups` |
+| `keyTargetGap` | object | 선택 | 핵심 타깃 1·2위 전환율 차이 판정 `{ "code": "close" \| "distinct" }`. `close`는 차이가 기준 1%p 미만(동률 포함), `distinct`는 1%p 이상(공통 ADR-058). 차이 값은 `metrics`의 `핵심 타깃 1·2위 전환율 차이(%p)`다. **후보가 2개 미만이면 키를 넣지 않는다**(`null`이 아니다). AI 서버는 `code`가 두 값이 아니면 400 `INVALID_INPUT`, `null`은 키 없음과 같게 본다(ROC-239) | `proposed.keyTargetGap.code` |
 | `judgements` | object[] | 필수 | 서버 판정 카드. 대시보드 응답과 같은 모양 그대로. 6절 | `proposed.judgements` |
 
 - 개인 단위 데이터(소비자 ID, 개별 이벤트)는 넣지 않는다(AIR-010).
@@ -96,9 +97,11 @@ ai `app/tools/sample_metrics.py`의 고정 예시 수치(고유 조회자 100명
       "연령대 20대 가상 구매 전환율(%)": 20,
       "연령대 20대 가상 구매 전환율 95% 구간 하한(%)": 10.5,
       "연령대 20대 가상 구매 전환율 95% 구간 상한(%)": 34.8,
+      "연령대 20대 전체 대비 배수(배)": 1.33,
       "연령대·성별 20대·여 고유 조회자 수": 24,
       "연령대·성별 20대·여 고유 가상 구매자 수": 6,
-      "연령대·성별 20대·여 가상 구매 전환율(%)": 25
+      "연령대·성별 20대·여 가상 구매 전환율(%)": 25,
+      "연령대·성별 20대·여 전체 대비 배수(배)": 1.67
     },
     "smallSampleGroups": ["연령대 10대", "연령대 40대", "연령대·성별 20대·여"],
     "keyTargetGroups": [],
@@ -126,7 +129,8 @@ ai `app/tools/sample_metrics.py`의 고정 예시 수치(고유 조회자 100명
 }
 ```
 
-- `연령대 10대`는 조회자 0명이라 전환율·구간 키가 없다(5절). 소표본 목록에는 들어간다.
+- `연령대 10대`는 조회자 0명이라 전환율·구간·배수 키가 없다(5절). 소표본 목록에는 들어간다.
+- 후보가 없어 `keyTargetGap`과 `핵심 타깃 1·2위 전환율 차이(%p)`가 없다. 후보가 2개 이상인 입력은 `tests/fixtures/insight/key-target-close-input.json`(close)·`key-target-distinct-input.json`(distinct)에 있다.
 - `judgement.code`·`tone` 값은 backend `ProposedMetricsBuilder`·`JudgementTone`을 따른다. 위 `tone` 값은 예시다.
 
 ## 4. 지표 이름 규칙
@@ -158,9 +162,12 @@ ai `app/tools/sample_metrics.py`의 고정 예시 수치(고유 조회자 100명
 | `카테고리 100{g·ml}당 가격 중앙값(원)`, `… 25% 값(원)`, `… 75% 값(원)` | ○ | | | | `proposed.pricePosition.medianPrice`·`p25Price`·`p75Price` |
 | `카테고리 중앙값 대비 가격 차이(%)` | ○ | | | | `proposed.pricePosition.diffRate` |
 | `같은 카테고리 기존 상품 평균 가상 구매 전환율(%)`, `기존 상품 대비 상대 반응(배)` | ○ | | | | `proposed.categoryBaseline.conversionRate`·`ratio`(공통 ADR-049·050) |
+| `전체 대비 배수(배)` | | | ○ | ○ | `proposed.segmentRatios[].ratio`(공통 ADR-058). 그 칸의 전환율·구간 바로 뒤 |
+| `핵심 타깃 1·2위 전환율 차이(%p)` | ○ | | | | `proposed.keyTargetGap.diff`(공통 ADR-058). 앞말 없음, 마지막 고객군 지표 뒤 |
 
-- **단위는 이름 끝에 둔다.** 비율 `(%)`, 금액 `(원)`, 배수 `(배)`. 사람 수는 `…자 수`, 건수는 `조회 수`·`가상 구매 수`로 끝낸다. AI 수치 검사가 이름으로 단위를 정한다.
+- **단위는 이름 끝에 둔다.** 비율 `(%)`, 퍼센트포인트 `(%p)`, 금액 `(원)`, 배수 `(배)`. 사람 수는 `…자 수`, 건수는 `조회 수`·`가상 구매 수`로 끝낸다. AI 수치 검사가 이름으로 단위를 정한다.
 - 가격 단위(`g`·`ml`)는 `pricePosition.amountUnit`을 따른다(아이스크림은 `ml`).
+- `전체 대비 배수(배)` = 고객군 전환율 ÷ 상품 전체 전환율(backend가 정확한 분수로 계산). 예: `연령대·성별 20대·여 전체 대비 배수(배)`, `연령대 20대 전체 대비 배수(배)`. `핵심 타깃 1·2위 전환율 차이(%p)` = 1위 전환율(%) − 2위 전환율(%)이라 늘 0 이상이다. AI 수치 검사는 `%p`를 `%`와 다른 단위로 보고, 이 지표는 낮다·높다 방향 검사를 하지 않는다(ROC-239).
 - 카테고리 비교는 기존 상품 평균만 넣는다. 다른 기업 테스트 상품 평균(`categoryBaseline.testProducts`)과 두 평균의 95% 구간(`conversionInterval`)은 화면에 보여 주기만 하고 넣지 않는다(공통 ADR-050 결정 9, ADR-057). `category` 판정도 기존 상품 평균하고만 비교한다.
 - 이름을 바꾸거나 지표를 더하면 ai에 알려 준다. AI 코드는 그대로 동작하지만 프롬프트 예시와 평가 사례(ROC-91)를 고쳐야 한다.
 
@@ -170,7 +177,8 @@ ai `app/tools/sample_metrics.py`의 고정 예시 수치(고유 조회자 100명
 | --- | --- | --- |
 | 비율 → 퍼센트 | 대시보드 응답 비율(소수 셋째 자리 HALF_UP, dashboard-metrics 6절) × 100. 다시 반올림하지 않는다 | `0.153` → `15.3`, `0.15` → `15` |
 | 가격 차이 | `diffRate` × 100. 음수·100 초과 가능 | `0.118` → `11.8`, `-0.05` → `-5` |
-| 배수 | 소수 둘째 자리 HALF_UP(ADR-037 `times`) | `1.51` |
+| 배수 | 소수 둘째 자리 HALF_UP(ADR-037 `times`). 고객군 `전체 대비 배수(배)`도 같다 | `1.51` |
+| 퍼센트포인트 | 1·2위 차이 `diff` × 100. 보이는 전환율끼리 뺀 값이라 다시 반올림하지 않는다 | `0.001` → `0.1`, `0.02` → `2` |
 | 개수·금액 | 정수 그대로 | `130`, `1863` |
 | 소수 끝 0 | JSON 숫자라 `15.0`과 `15`는 같은 값이다. AI 검사도 같게 본다 | |
 
@@ -184,6 +192,8 @@ ai `app/tools/sample_metrics.py`의 고정 예시 수치(고유 조회자 100명
 | 카테고리 비교 없음(`proposed.categoryBaseline` null: 세부 카테고리가 아니거나 고른 기간이 운영 기간과 겹치지 않음) | 비교 지표 2개 | |
 | 기존 상품 평균 없음(`categoryBaseline.conversionRate` null: 기존 상품 고유 조회자 합 0) | 비교 지표 2개 | |
 | 기존 상품 평균이 0(`categoryBaseline.ratio` null) | `기존 상품 대비 상대 반응(배)` | `같은 카테고리 기존 상품 평균 가상 구매 전환율(%)` 0 |
+| 고객군 배수 없음(`segmentRatios[].ratio` null: 그 칸 조회자 0명, 또는 상품 전체 전환율이 없거나 0) | 그 칸의 `전체 대비 배수(배)` | |
+| 핵심 타깃 후보 2개 미만(`proposed.keyTargetGap` null) | `핵심 타깃 1·2위 전환율 차이(%p)`, `input.keyTargetGap` | |
 
 - 이유: 값이 없는 지표를 리포트가 인용하지 못하게 한다. `0`은 "전환율 0%"로 읽혀 사실과 달라진다.
 - 0명 고객군도 `smallSampleGroups`에 넣는다(30명 미만).
@@ -211,6 +221,10 @@ ai `app/tools/sample_metrics.py`의 고정 예시 수치(고유 조회자 100명
   | `price` | `insufficient` | neutral | 판정 보류 | 카테고리 판정 보류, 또는 가격 위치를 낼 수 없다 | 카드 없음과 같다. 가격 조정·가격 실험을 권하지 않는다 |
 
 - AI 검사(`judgement`)는 `category`가 없거나 `insufficient`일 때, `price`가 없거나 `check_price`가 아닐 때의 규칙만 본다. 가격을 얼마로 바꾸라고 정한 문장("2,000원 수준으로 낮추세요")은 판정과 상관없이 실패다. `trend`가 `falling`이 아니면(카드 없음 포함) 전환·반응이 하락·감소했다고 읽히는 문장도 실패다(ROC-218, ai ADR [2026-11-06 인사이트 추이 문구·핵심 타깃 후보·보수적 해석](../adr/2026-11-06-insight-trend-target-wording.md)). `higher`·`lower`·`similar`·`check_price`일 때 리포트가 판정과 반대인지는 아직 검사하지 않는다(ai ADR [2026-11-05 카테고리·가격 판정 카드](../adr/2026-11-05-insight-category-price-cards.md)).
+- **핵심 타깃 카드(`target`)와 `keyTargetGap`(ROC-212·239, 공통 ADR-058):** `candidates`의 `label`은 `후보 {k}개`, `basis`는 `{후보 이름(앞말 없음, 전환율 높은 순)}: 조회자 30명 이상, 전체 전환율 대비 1.2배 이상, 95% 구간 하한이 전체 전환율({x}%)보다 높습니다.`이다. 후보가 2개 이상이면 끝에 `상위 두 후보의 전환율 차이가 기준 1%p 미만이라 근소합니다.`(close) 또는 `상위 두 후보의 전환율 차이가 기준 1%p 이상이라 차이가 있습니다.`(distinct)가 붙는다. 기준 숫자는 backend 설정 `key-target-close-gap`에서 만든다. 순위 숫자(1·2위)는 `basis`에 넣지 않는다.
+  - AI는 판정을 `input.keyTargetGap.code`로 읽는다(`basis` 문장을 해석하지 않는다). close면 후보를 함께 쓰고, distinct면 1위(`keyTargetGroups` 맨 앞)를 중심으로 쓰되 "핵심 타깃 후보" 표현은 유지한다. `keyTargetGap`이 없으면 후보를 함께 쓴다(`app/prompts/insight_system.md`, ai ADR [2026-11-06](../adr/2026-11-06-insight-trend-target-wording.md) 결정 2-2).
+  - 리포트는 `핵심 타깃 1·2위 전환율 차이(%p)` 값과 `basis`의 `1%p`를 `%p`로 인용할 수 있다. `0.3%`처럼 `%`로 쓰면 수치 검사에 실패한다. 글에 쓴 순위 표기(`1위`, `1·2위`)는 수치로 대조하지 않는다.
+  - 판정 일치 검사(`judgement`)에 close·distinct 규칙은 넣지 않았다. 후보 밖 고객군 검사(`target`)는 그대로다.
 - AI는 `judgement.code`로 판정을 읽는다. `label`·`basis` 문구가 바뀌어도 AI 코드는 바꾸지 않아도 된다.
 - **`basis`의 숫자:** 리포트는 `basis` 문장의 숫자를 인용할 수 있다. 그래서 `basis`에는 `metrics`에 있는 값이나 설정 기준값(30명·100명·1.2배 등)만 쓴다.
 - **`basis`의 날짜:** `YYYY-MM-DD`로 쓴다. `MM-dd`(예: `10-19`)는 AI 수치 검사가 날짜가 아닌 숫자 두 개로 읽는다. backend #115에서 반영됐다(`2026-10-19 주`).
