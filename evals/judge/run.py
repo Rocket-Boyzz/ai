@@ -24,6 +24,7 @@ for name in [n for n in os.environ if n.startswith(("LANGSMITH_", "LANGCHAIN_"))
     del os.environ[name]
 
 from app import budget, llm, settings
+from app.tools import banned_judge
 from evals.insight.repeat import BudgetGate, OverBudget
 from evals.judge import cases, core, report, summary
 
@@ -55,10 +56,10 @@ def record_usage() -> None:
 async def real_complete(context: str, texts: list[str], run_no: int) -> str | None:
     # 생각 정도(reasoning_effort)는 보내지 않는다(모델 기본값).
     return await llm.complete_json(
-        settings.INSIGHT_MODEL,
-        core.SYSTEM_PROMPT,
-        core.user_prompt(context, texts),
-        core.RESPONSE_FORMAT,
+        settings.BANNED_JUDGE_MODEL,
+        banned_judge.SYSTEM_PROMPT,
+        banned_judge.user_prompt(context, texts),
+        banned_judge.RESPONSE_FORMAT,
     )
 
 
@@ -143,8 +144,8 @@ async def judge_call(target: dict, run_no: int, gate: BudgetGate, complete) -> d
                 content, error, retry = None, None, True
                 try:
                     content = await complete(target["context"], target["texts"], run_no)
-                    parsed = core.parse_judgement(content, len(keys))
-                except core.JudgeFormatError as exc:
+                    parsed = banned_judge.parse_judgement(content, len(keys))
+                except banned_judge.JudgeFormatError as exc:
                     error = str(exc)
                 except Exception as exc:  # noqa: BLE001  호출 하나의 오류로 나머지 호출을 버리지 않는다
                     # 메시지에 프롬프트·응답 원문이 섞일 수 있어 종류만 남긴다.
@@ -336,7 +337,7 @@ async def main(argv: list[str] | None = None) -> None:
     data = {
         "meta": {
             "date": today,
-            "model": settings.INSIGHT_MODEL,
+            "model": settings.BANNED_JUDGE_MODEL,
             "commit": git_commit(),
             "runs": RUNS,
             "maxCostUsd": args.max_cost,

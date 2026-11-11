@@ -45,3 +45,37 @@ AI_MONTHLY_BUDGET_USD = float(os.getenv("AI_MONTHLY_BUDGET_USD") or 20)
 # 달별 누적 비용을 적는 파일(ROC-77, 2026-11-09 사용자 결정: 파일). 서버를 다시 켜도 이어 센다.
 # 컨테이너에서는 볼륨에 두어야 유지된다.
 AI_BUDGET_FILE = os.getenv("AI_BUDGET_FILE") or "var/ai_budget.json"
+
+# 금지 표현 LLM 판정(ROC-253, ai ADR 2026-11-10-banned-phrase-rule-and-llm-warn). 규칙 검사를 통과해 나가는 최종 출력을 한 번 더
+# 문장 뜻으로 본다. 경고(기록)만 하고 출력·작업 상태·재시도는 바꾸지 않는다(2026-11-10 사용자 결정).
+# BANNED_JUDGE_MODE: warn(기본)이면 판정해 로그·실행 추적·메트릭에 기록하고, off면 판정을 부르지 않는다.
+# 그 밖의 값은 off로 보고 기동 때 경고 로그를 남긴다(잘못 적은 값이 비용을 쓰게 두지 않는다).
+BANNED_JUDGE_MODES = ("warn", "off")
+
+
+def banned_judge_mode(raw: str | None) -> str:
+    value = (raw or "").strip().lower()
+    if not value:
+        return "warn"
+    return value if value in BANNED_JUDGE_MODES else "off"
+
+
+BANNED_JUDGE_MODE_RAW = (os.getenv("BANNED_JUDGE_MODE") or "").strip()
+BANNED_JUDGE_MODE = banned_judge_mode(BANNED_JUDGE_MODE_RAW)
+BANNED_JUDGE_MODE_INVALID = BANNED_JUDGE_MODE_RAW.lower() not in (
+    "",
+    *BANNED_JUDGE_MODES,
+)
+BANNED_JUDGE_MODEL = os.getenv("BANNED_JUDGE_MODEL") or DEFAULT_LLM_MODEL
+# 판정 호출 한 번의 시간 상한(초), 종류별(2026-11-10 사용자 결정). 넘으면 건너뛰고 규칙 결과만으로 진행한다. 판정은 작업 결과를 막지 않아야 하고
+# 작업 시간에 그대로 더해지므로 상한을 길게 잡지 않았다. 건너뛴 비율이 높으면 값을 올릴지 본다(ai_banned_judge_total{result="skipped"}).
+# 2026-11-10 측정(docs/eval/judge-2026-11-10.json의 calls 중 출력 1건 판정, 문장 여러 개를 한 번에 보낸 호출)
+# - 인사이트 390건: 중앙값 8.25초, 95% 13.0초, 최대 23.6초. 15초를 넘은 것이 2.6%(10건)라 15초로 둔다.
+# - 트렌드 45건(출력 15개를 3번씩): 중앙값 12.2초, 95% 18.3초, 최대 20.5초. 15초면 약 18%(8건)가 잘려 25초로 둔다.
+# 측정은 동시 5건으로 돌렸다.
+BANNED_JUDGE_INSIGHT_TIMEOUT_SECONDS = float(
+    os.getenv("BANNED_JUDGE_INSIGHT_TIMEOUT_SECONDS") or 15
+)
+BANNED_JUDGE_TREND_TIMEOUT_SECONDS = float(
+    os.getenv("BANNED_JUDGE_TREND_TIMEOUT_SECONDS") or 25
+)

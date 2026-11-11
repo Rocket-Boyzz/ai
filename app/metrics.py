@@ -42,6 +42,10 @@ JOB_DURATION = Histogram(
     ["type"],
     buckets=JOB_DURATION_BUCKETS,
 )
+# 금지 표현 LLM 판정 결과(ROC-253). type은 insight·trend, result는 flagged(위반 문장 있음)·clean·skipped(오류·시간 초과 등으로 건너뜀).
+BANNED_JUDGE = Counter(
+    "ai_banned_judge_total", "금지 표현 LLM 판정 수", ["type", "result"]
+)
 
 
 async def record_http_metrics(

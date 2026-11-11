@@ -217,6 +217,9 @@ def test_english_in_request_names_is_allowed() -> None:
         "출시",
         "판매",
         "매출",
+        "구매 확률",
+        "구매자 비율",
+        "구매력",
         "보장",
         "무조건",
         "반드시",
@@ -225,6 +228,18 @@ def test_english_in_request_names_is_allowed() -> None:
 )
 def test_banned_words(word) -> None:
     assert "banned" in failed(verdict=f"트러플은 {word} 없이 끄는 힘이 있습니다.")
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "가상 쇼핑몰에서 30대의 조회·가상 구매 반응을 확인합니다.",
+        "트러플은 최근 4주 클릭 지수가 올랐습니다.",
+    ],
+)
+def test_banned_does_not_block_virtual_purchase(sentence) -> None:
+    # ROC-253: "구매" 한 낱말을 넣지 않아 서비스 안 "가상 구매"는 막히지 않는다
+    assert "banned" not in failed(verdict=sentence)
 
 
 @pytest.mark.parametrize(
