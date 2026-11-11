@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   test:
-    # 조직 변수 CI_RUNS_ON으로 실행할 곳을 고른다. 비우면 GitHub 서버(ubuntu-latest), 지금은 팀 맥미니 ["self-hosted","macmini"](qa docs/test-env.md "실행할 곳").
+    # 레포 변수 CI_RUNS_ON으로 실행할 곳을 고른다. 비우면 GitHub 서버(ubuntu-latest), 지금은 팀 맥미니 ["self-hosted","macmini"](qa docs/test-env.md "실행할 곳").
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 10
     steps:

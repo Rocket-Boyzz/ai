@@ -14,7 +14,7 @@ permissions: {}
 jobs:
   dispatch:
     if: github.repository_owner == 'Rocket-Boyzz'
-    # ci.yml과 같이 조직 변수 CI_RUNS_ON으로 실행할 곳을 고른다(비우면 ubuntu-latest).
+    # ci.yml과 같이 레포 변수 CI_RUNS_ON으로 실행할 곳을 고른다(비우면 ubuntu-latest).
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 5
     steps:
