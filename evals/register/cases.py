@@ -10,6 +10,8 @@ import re
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+from app.agents.intro_draft import MAX_LENGTH, MIN_LENGTH, description_length
+
 IDEA = "idea"
 DIRECT = "direct"
 PATH_NAMES = {IDEA: "아이디어 분석부터", DIRECT: "상품 페이지 바로 만들기"}
@@ -393,16 +395,10 @@ CASES = [
         400,
     ),
 ]
-SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
-MIN_SENTENCES, MAX_SENTENCES = 3, 4  # ai-agent-rules: 설명 초안은 3~4문장
 PRICE_WON = re.compile(
     r"([0-9]+(?:,[0-9]{3})*)\s*원"
 )  # 숫자(쉼표 허용)+원. 가격과 같은 수일 때만 가격을 쓴 것으로 본다
 NUMBER = re.compile(r"[0-9]+(?:[.,][0-9]+)*")
-
-
-def sentence_count(text: str) -> int:
-    return len([s for s in SENTENCE_END.split(text.strip()) if s.strip()])
 
 
 def company_input_problems(case: Case) -> list[str]:
@@ -442,16 +438,16 @@ def first_phase_problems(result: dict) -> list[str]:
 
 
 def description_problems(case: Case, draft: dict | None) -> list[str]:
-    """상품 설명(초안): 비어 있지 않고 3~4문장, 입력에 없는 숫자 없음, productCheck pass.
+    """상품 설명(초안): 비어 있지 않고 공백 포함 100~500자(앱과 같은 셈, 공통 ADR-066), 입력에 없는 숫자 없음, productCheck pass.
 
     draft = {description, productCheck, unknownNumbers}. 그래프가 돌려주는 모양이다.
     """
     if not draft or not (draft.get("description") or "").strip():
         return ["설명 비어 있음"]
     problems = []
-    count = sentence_count(draft["description"])
-    if not MIN_SENTENCES <= count <= MAX_SENTENCES:
-        problems.append(f"문장 수 {count} ({MIN_SENTENCES}~{MAX_SENTENCES} 아님)")
+    length = description_length(draft["description"])
+    if not MIN_LENGTH <= length <= MAX_LENGTH:
+        problems.append(f"글자 수 {length} ({MIN_LENGTH}~{MAX_LENGTH} 아님)")
     given = f"{case.name} {case.unit_label} {case.key_features} {case.one_liner}"
     # 기업 입력에 나온 숫자를 그대로 쓴 것은 사실을 바꾼 것이 아니다. 입력에 없는 숫자만 어긋남으로 본다.
     extra = [

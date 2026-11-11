@@ -25,6 +25,7 @@ from app import budget, settings
 from app.classification.decisions import Choice, ask_choice
 from app.jobs import jobs
 from app.main import app
+from tests.draft_text import in_range
 from tests.insight_inputs import sample_request
 
 client = TestClient(app)
@@ -53,17 +54,19 @@ def reply(content: str) -> SimpleNamespace:
 
 
 @pytest.fixture
-def fake_llm(monkeypatch) -> None:
-    """초안 호출에는 초안, 검사 호출에는 문제 없음. 호출마다 비용 0.001달러."""
+def fake_llm(monkeypatch) -> SimpleNamespace:
+    """초안 호출에는 초안(draft, 기본은 글자 수 범위 안), 검사 호출에는 문제 없음. 호출마다 비용 0.001달러."""
+    fake = SimpleNamespace(draft=in_range("단호박 찰떡 아이스크림입니다."))
 
     async def fake_acompletion(**kwargs) -> SimpleNamespace:
         name = kwargs["response_format"].get("json_schema", {}).get("name")
         if name == "intro_draft":
-            return reply(json.dumps({"description": "단호박 찰떡 아이스크림입니다."}))
+            return reply(json.dumps({"description": fake.draft}))
         return reply(json.dumps({"hits": []}))
 
     monkeypatch.setattr(litellm, "acompletion", fake_acompletion)
     monkeypatch.setattr(litellm, "completion_cost", lambda **_: 0.001)
+    return fake
 
 
 def month_file() -> dict:
@@ -220,6 +223,16 @@ def test_job_usage_is_summed_logged_and_not_returned(fake_llm, caplog) -> None:
     assert "calls=2 inputTokens=200 outputTokens=40 costUsd=0.002" in done
     assert "usage" not in client.get(f"/ai/v1/jobs/{job_id}").json()
     assert budget.month_usage()["costUsd"] == 0.002
+
+
+def test_rewritten_drafts_are_counted_in_usage(fake_llm) -> None:
+    # ROC-279: 글자 수 범위 밖이라 다시 쓴 초안 호출도 작업 합계와 달 누적에 더한다.
+    fake_llm.draft = "짧은 초안입니다."
+
+    job_id = client.post("/ai/v1/intro-drafts", json=INTRO_REQUEST).json()["jobId"]
+
+    assert jobs[job_id]["usage"]["calls"] == 4  # 초안 3번 + 검사 1번
+    assert budget.month_usage()["costUsd"] == 0.004
 
 
 # ---------- 상한 도달 시 거절 ----------
