@@ -61,7 +61,7 @@ FR-020은 "이미지 생성 도구로 대표 이미지 1장을 생성하고, 기
 | 밀키트 | 50014240 | `combo`: 조리된 음식 앞 + 패키지 뒤 왼쪽 |
 | 냉동/간편조리식품 | 50000026 | `combo` |
 
-- 화면 규칙(ROC-156 프롬프트 package-v2.3·combo-v2.3의 규칙을 옮긴다. 보완(2026-11-12, ROC-302): 사진 없이 상품 정보로만 만드는 새 프롬프트라 버전은 `package-v3`·`combo-v3`로 붙인다. 표기 보완이며 결정 변경이 아니다)
+- 화면 규칙(ROC-156 프롬프트 package-v2.3·combo-v2.3의 규칙을 옮긴다. 보완(2026-11-12, ROC-302): 프롬프트와 버전 표기는 시드 이미지 생성(ROC-305)이 실제 생성으로 검증한 `app/prompts/image_draft_package.md`·`image_draft_combo.md`를 서비스도 그대로 쓴다. 버전은 파일을 바꿀 때 날짜를 고치는 값 `image-package-2026-11-12-1`·`image-combo-2026-11-12-1`이고 시드와 같은 상수(`app/image_prompts.py`)를 쓴다. 표기 보완이며 결정 변경이 아니다)
   - 회색 콘크리트 배경, 소품 없음, 정사각 1024×1024
   - 실제 브랜드명·로고·상표 없음(MVP정의서 조건)
   - 패키지 제목 = `name`, 숫자(중량·칼로리 등) 없음
@@ -71,7 +71,7 @@ FR-020은 "이미지 생성 도구로 대표 이미지 1장을 생성하고, 기
   ```json
   {
     "style": "package",
-    "promptVersion": "package-v3",
+    "promptVersion": "image-package-2026-11-12-1",
     "image": { "mimeType": "image/webp", "base64": "...", "width": 1024, "height": 1024 },
     "check": { "result": "pass", "reasons": [] }
   }
@@ -79,7 +79,7 @@ FR-020은 "이미지 생성 도구로 대표 이미지 1장을 생성하고, 기
   - 이미지는 WebP(품질 90)로 바꿔 보낸다. PNG(1.5~2MB)를 base64로 보내면 작업 응답이 너무 커진다.
   - `check`: 비전 LLM이 생성 이미지를 보고 판정한다.
     - `result`는 `pass` | `warn` | `unchecked`다.
-    - `reasons`는 `brand_trace`(브랜드 흔적), `extra_text`(제목 밖 글자·숫자), `title_mismatch`(제목이 `name`과 다름), `props`(소품) 중 걸린 것이다.
+    - `reasons`는 `brand_trace`(브랜드 흔적), `extra_text`(제목 밖 글자·숫자), `title_mismatch`(제목이 `name`과 다름), `props`(소품) 중 걸린 것이다. 보완(2026-11-12, ROC-302): `combo`에서만 `dish_mismatch`(앞쪽 조리된 음식이 상품 종류·상품명과 맞지 않음)를 더한다. `package`에서는 음식 판정을 묻지 않아 나오지 않는다. 시드 검수(ROC-305)의 음식 판정과 같은 기준이다.
     - 검사 호출이 실패하면 `unchecked`이고, 작업은 실패시키지 않는다.
   - **검사는 경고만 한다.** `warn`이어도 다시 만들거나 결과를 막지 않는다(비용, 검사 오탐). 기업이 보고 적용할지 정하고, 운영자 심사가 마지막으로 거른다.
 - 시간 상한: 이미지 생성 호출은 `IMAGE_TIMEOUT_SECONDS`(기본 180초)를 넘으면 작업을 `FAILED`(`IMAGE_GENERATION_FAILED`)로 끝낸다. LLM 호출 상한(`LLM_TIMEOUT_SECONDS`, 60초)과 따로 둔다. 이미지 생성은 30~90초가 걸린다.
