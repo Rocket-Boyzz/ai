@@ -22,13 +22,12 @@ from app.agents.image_check import PROMPT_VERSION as CHECK_PROMPT_VERSION
 from app.agents.image_check import check_image
 from app.agents.image_draft import (
     ImageGenerationError,
-    build_prompt,
     generate_image,
     image_result,
     sample_webp,
     to_webp,
 )
-from app.image_prompts import PROMPT_VERSIONS, style_of
+from app.image_prompts import PROMPT_VERSIONS, build_prompt, style_of
 from app.jobs import JobFailed
 
 logger = logging.getLogger(__name__)

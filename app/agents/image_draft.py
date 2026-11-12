@@ -1,6 +1,6 @@
 """대표 이미지 생성 에이전트(ROC-302). 상품 정보(상품명·카테고리·특징·키워드)로 카테고리 스타일 이미지 1장을 만든다.
 
-규칙은 ai ADR 2026-11-12-product-image-generation을 따른다.
+규칙은 ai ADR 2026-11-12-product-image-generation과 2026-11-12-image-generation-prompt-and-no-check을 따른다.
 - 이미지 모델은 OpenAI Images API(`images.edit`, 모델 IMAGE_MODEL)를 직접 부른다. 배경 참고 이미지(회색 콘크리트)를 함께 보내
   배경을 맞추고, 그 밖은 프롬프트(app/prompts/image_draft_{스타일}.md)가 정한다. LLM과 달리 LiteLLM을 거치지 않는다.
   프롬프트·버전·스타일 표는 시드 이미지 생성(ROC-305)과 같은 값을 쓴다(app/image_prompts.py).
@@ -26,14 +26,8 @@ from openai import AsyncOpenAI, OpenAIError
 from PIL import Image, UnidentifiedImageError
 
 from app import budget, settings
-from app.image_prompts import (
-    BACKGROUND_NAME,
-    BACKGROUND_PATH,
-    NO_KEYWORDS,
-    TEMPLATES,
-)
+from app.image_prompts import BACKGROUND_NAME, BACKGROUND_PATH
 from app.llm import elapsed_ms
-from app.prompt_tags import strip_prompt_tags as strip_input_tags
 
 logger = logging.getLogger(__name__)
 
@@ -48,22 +42,6 @@ WEBP_MIME_TYPE = "image/webp"
 
 class ImageGenerationError(Exception):
     """이미지 생성·변환 실패(시간 초과, 호출 오류, 응답 형식 오류). 메시지에는 종류만 담는다(프롬프트·응답 원문 없음)."""
-
-
-def build_prompt(
-    style: str,
-    name: str,
-    category_name: str,
-    key_features: str,
-    keywords: list[str],
-) -> str:
-    """기업 입력은 <입력> 밖으로 빠져나가지 못하게 입력 태그를 지운 뒤 넣는다(ADR-017). 가격·용량·설명은 받지 않는다."""
-    return TEMPLATES[style].substitute(
-        name=strip_input_tags(name),
-        category_name=strip_input_tags(category_name),
-        key_features=strip_input_tags(key_features),
-        keywords=", ".join(strip_input_tags(k) for k in keywords) or NO_KEYWORDS,
-    )
 
 
 def image_client() -> AsyncOpenAI:
