@@ -140,6 +140,9 @@ def check(
             problems.append(f"{b}: 브랜드 이름이 기존 상품 이름과 같음")
         if not re.fullmatch(r"\d{10}", brand["bizRegNo"]):
             problems.append(f"{b}: bizRegNo는 숫자 10자리")
+        # backend CompanySignupService.LOGIN_ID와 같은 규칙
+        if not re.fullmatch(r"[a-z0-9_]{4,20}", brand["loginId"]):
+            problems.append(f"{b}: loginId는 영소문자·숫자·밑줄 4~20자")
         if brand["imageStyle"] not in IMAGE_STYLES:
             problems.append(f"{b}: imageStyle은 A·C 중 하나")
         if not 1 <= len(brand["products"]) <= MAX_PRODUCTS_PER_BRAND:
