@@ -5,7 +5,7 @@
     {
       "key": "morakdam",
       "name": "모락담",
-      "loginId": "seed-morakdam",
+      "loginId": "seed_morakdam",
       "bizRegNo": "9990000001",
       "midCategoryCode": "50000026",
       "midCategoryName": "냉동/간편조리식품",
@@ -106,7 +106,7 @@
     {
       "key": "wasakdang",
       "name": "와삭당",
-      "loginId": "seed-wasakdang",
+      "loginId": "seed_wasakdang",
       "bizRegNo": "9990000002",
       "midCategoryCode": "50022619",
       "midCategoryName": "스낵/과자",
@@ -207,7 +207,7 @@
     {
       "key": "myeonoreum",
       "name": "면오름",
-      "loginId": "seed-myeonoreum",
+      "loginId": "seed_myeonoreum",
       "bizRegNo": "9990000003",
       "midCategoryCode": "50013960",
       "midCategoryName": "라면/면류",
@@ -308,7 +308,7 @@
     {
       "key": "jeonyeokdam",
       "name": "저녁담",
-      "loginId": "seed-jeonyeokdam",
+      "loginId": "seed_jeonyeokdam",
       "bizRegNo": "9990000004",
       "midCategoryCode": "50014240",
       "midCategoryName": "밀키트",
@@ -410,7 +410,7 @@
     {
       "key": "siwongyeol",
       "name": "시원결",
-      "loginId": "seed-siwongyeol",
+      "loginId": "seed_siwongyeol",
       "bizRegNo": "9990000005",
       "midCategoryCode": "50023159",
       "midCategoryName": "아이스크림/빙수",

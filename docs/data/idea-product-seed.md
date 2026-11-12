@@ -30,7 +30,7 @@
 - 실제 브랜드·상표·회사 이름과 겹치지 않아야 한다. 2026-11-12 웹 검색에서 다섯 이름 모두 같은 이름의 식품 브랜드를 찾지 못했다(한계는 8절).
 - 금지어 목록에 걸리지 않아야 한다(부분 일치 규칙이라 `삼양`·`팔도비빔면`·`CJ` 같은 말이 이름 안에 들어가도 걸린다).
 - 기업 계정 칸:
-  - `loginId`: `seed-{key}`
+  - `loginId`: `seed_{key}`. 기업 가입 규칙(영소문자·숫자·밑줄 4~20자, backend `CompanySignupService`)에 맞춘다
   - `bizRegNo`: `999000000N`. 가상 번호임을 한눈에 알게 999로 시작한다. 실제 번호 체계(검증 숫자)는 맞추지 않았다.
   - 비밀번호는 시드에 넣지 않는다. 만드는 방식은 ROC-307에서 백엔드와 정한다.
 
@@ -139,7 +139,7 @@ uv run python seed/idea_products/check.py --existing <export>/product.csv --cate
 - **가격 범위는 시점 값**: 기존 상품이 바뀌면 범위가 움직여 범위 밖이 될 수 있다. 시드 가격은 고정이고, 적재 전에 검사를 다시 돌린다.
 - **반려 예시의 표현**: 반려 상품 두 개의 상품명·상세 설명·핵심 특징에는 반려 사유가 된 표현과 표기 불일치가 일부러 들어 있다(4절). 진열되지 않는다.
 - **분류 판단이 들어간 상품**: 청양마요 어묵 김말이·고추 마라 꿔바로우는 튀김 요리라 튀김류(어묵·기타 아님), 말차 프레첼은 일반스낵(쿠키/비스킷 아님), 트러플 버섯 크림 수제비는 기존 수제비 밀키트와 같은 면/파스타, 모찌·모나카는 아이스크림으로 넣었다. 1차 분석 분류기는 돌려 보지 않았다.
-- **ROC-307에서 정할 것**: 기업 계정 비밀번호 만드는 방식, `listedAt`·`submittedAt`·`reviewedAt` 시각, 운영자(`operatorId`), 이미지 연결(9절 결과 파일을 `product-images/{id}`로 복사).
+- **ROC-307에서 정한 것**: 10절.
 
 ## 9. 대표 이미지 (ROC-305)
 
@@ -165,4 +165,29 @@ uv run python seed/idea_products/check.py --existing <export>/product.csv --cate
   - 제목 글자는 모델이 그리므로 다시 만들면 오탈자가 생길 수 있다. 25장은 눈으로 확인했다.
   - 실제 브랜드와 닮았는지는 검수 모델과 눈 검토로만 본다. 상표 검색은 하지 않았다.
   - 컵 상품 두 개(`myeonoreum-03`, `siwongyeol-04`)는 뚜껑과 옆면에 제목이 두 번 나온다. 글자는 상품명뿐이라 그대로 두었다.
+
+## 10. DB·S3 적재 (ROC-307)
+
+`seed/idea_products/load.py`. 서버 의존성과 섞이지 않게 스크립트 전용 환경으로 돈다(파일 머리 PEP 723, `uv run --script`).
+
+```
+AWS_PROFILE=<프로필> SEED_COMPANY_PASSWORD=<비밀번호>   uv run --script seed/idea_products/load.py --images <9절 이미지 폴더> [--backend-env ../backend/.env] [--api-base http://localhost:8080]
+```
+
+| 정한 것 | 내용 |
+| --- | --- |
+| 기업 계정 | backend 가입 API(`POST /api/v1/companies`)로 만든다. 비밀번호가 backend와 같은 방식(scrypt)으로 저장되어 화면에서 바로 로그인된다. 이미 있는 `loginId`는 건너뛴다. 비밀번호는 환경변수로만 받고 저장소에 적지 않는다 |
+| 이미지 | dev S3 `product-images/{imageId}.png`(`image/png`). 같은 크기의 파일이 이미 있으면 건너뛴다. `productImage.imageType`은 기업이 올린 사진과 같은 `upload`, `companyId`는 그 기업(생성 이미지 타입 `generated`는 ROC-303에서 생긴다) |
+| ID | 상품 key로 만든 uuid5(`idea-image:`·`idea-draft:`·`idea-revision:`·`idea-check:`·`idea-review:`·`idea-product:` + key). 다시 넣으면 같은 행을 고친다 |
+| 시각 | `listedAt`·`submittedAt`은 처음 넣은 시각(기본값), `reviewedAt`은 승인·반려만 처음 넣은 시각, 승인 대기는 비움(CHECK) |
+| 운영자 | 심사 행의 `operatorId`는 비운다(운영자 계정 없이 넣은 시드) |
+| 상태 변경 | 진열이던 상품을 대기·반려로 바꿔 다시 넣으면 진열 행을 지운다(행동 데이터가 쌓인 뒤에는 FK로 막힌다) |
+
+- 검사(넣은 뒤 자동): 상품마다 등록 건 상태·최신 수정본, 심사 행 1개와 상태, 반려 사유, 문구 검사 pass 1개, 진열 행 유무와 수정본 연결, S3 파일, 공개 주소(CloudFront) 200, 기존 상품과 이름 겹침 0. 마지막에 **행 지문**(시간 칸을 뺀 시드 행 전체의 해시)을 출력한다.
+- 2026-11-12 검증
+  - 로컬 DB(기존 상품 413개, V14) + dev S3: 문제 0건, 두 번째 실행은 업로드를 건너뛰고 행 수 그대로.
+  - **backend develop Flyway 전체(V1~V14)로 만든 빈 임시 DB**(임시 backend를 붙여 가입 API까지 사용)에 두 번 적재: 두 번 모두 문제 0건, 행 지문 `270ba8ae2c203b92`로 같음(로컬 DB와도 같음). 행 수 기업 5 · 이미지 25 · 등록 건·수정본·검사·심사 각 25 · 진열 20, 심사 승인 20 · 대기 3 · 반려 2.
+  - API: 시드 기업 5곳 로그인 200, 기업 상품 관리(`GET /company/products`) 4개씩, 등록 건(`GET /product-drafts`) 5개씩 상태대로, 대표 이미지 주소 200.
+  - 화면: 소비자 상품 목록(소셜 로그인)·기업 상품 관리·운영자 심사 목록을 로컬 화면에서 사용자가 확인했다. 운영자 계정은 가입 API가 없어(backend ADR 2026-10-29-jwt-auth) 확인용 계정을 로컬 DB에만 따로 넣었고 시드에는 넣지 않는다.
+- dev 환경(RDS) 적재는 ROC-308. 같은 key라 이미지는 이미 올린 파일을 그대로 쓴다.
 
