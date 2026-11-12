@@ -10,6 +10,7 @@ dependencies = [
     "litellm>=1.106.6",
     # 코드가 openai 예외(OpenAIError)를 직접 쓴다. LiteLLM 정식판이 쓰는 2.x로 고정한다(3.x를 허용하면 litellm이 시험판으로 잡힌다).
     "openai>=2.54.0,<3",
+    "pillow>=13.0.0",
     "prometheus-client>=0.26.0",
     "uvicorn>=0.54.0",
 ]
