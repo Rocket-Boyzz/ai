@@ -2,7 +2,8 @@
 
 규칙은 ai ADR 2026-11-12-product-image-generation을 따른다.
 - 이미지 모델은 OpenAI Images API(`images.edit`, 모델 IMAGE_MODEL)를 직접 부른다. 배경 참고 이미지(회색 콘크리트)를 함께 보내
-  배경을 맞추고, 그 밖은 프롬프트(app/prompts/image_{스타일}_v3.md)가 정한다. LLM과 달리 LiteLLM을 거치지 않는다.
+  배경을 맞추고, 그 밖은 프롬프트(app/prompts/image_draft_{스타일}.md)가 정한다. LLM과 달리 LiteLLM을 거치지 않는다.
+  프롬프트·버전·스타일 표는 시드 이미지 생성(ROC-305)과 같은 값을 쓴다(app/image_prompts.py).
 - 스타일은 중분류 네이버 코드가 정한다(표에 없는 코드는 package). 가격·용량·설명·이미지는 받지 않는다.
 - 호출 한 번의 시간 상한은 IMAGE_TIMEOUT_SECONDS다(LLM 상한과 따로). 시간 초과·호출 오류·형식 오류는 ImageGenerationError다.
 - 응답 PNG는 WebP(품질 90, 1024×1024)로 바꿔 돌려준다(작업 응답이 PNG base64로 커지는 것을 막는다).
@@ -19,41 +20,25 @@ import logging
 import time
 from collections.abc import Awaitable
 from pathlib import Path
-from string import Template
 
 from langsmith import trace
 from openai import AsyncOpenAI, OpenAIError
 from PIL import Image, UnidentifiedImageError
 
 from app import budget, settings
+from app.image_prompts import (
+    BACKGROUND_NAME,
+    BACKGROUND_PATH,
+    NO_KEYWORDS,
+    TEMPLATES,
+)
 from app.llm import elapsed_ms
 from app.prompt_tags import strip_prompt_tags as strip_input_tags
 
 logger = logging.getLogger(__name__)
 
-APP_DIR = Path(__file__).resolve().parent.parent
-ASSET_DIR = APP_DIR / "assets"
-PROMPT_DIR = APP_DIR / "prompts"
-# 배경 참고 이미지(회색 콘크리트, 768×768). 시드 이미지 생성 스크립트(seed/idea_products)와 같은 파일이다.
-BACKGROUND_NAME = "image_draft_background.png"
-BACKGROUND_PNG = (PROMPT_DIR / BACKGROUND_NAME).read_bytes()
-
-# 중분류(depth 2) 네이버 카테고리 코드 → 스타일. 표에 없는 코드는 DEFAULT_STYLE이다(ADR 결정 2).
-STYLE_BY_MID_CATEGORY = {
-    "50013960": "package",  # 라면/면류
-    "50022619": "package",  # 스낵/과자
-    "50023159": "package",  # 아이스크림/빙수
-    "50014240": "combo",  # 밀키트
-    "50000026": "combo",  # 냉동/간편조리식품
-}
-DEFAULT_STYLE = "package"
-# 프롬프트 파일(image_{스타일}_v3.md)을 바꾸면 버전 이름도 고친다. 작업 결과의 promptVersion이 된다.
-PROMPT_VERSIONS = {"package": "package-v3", "combo": "combo-v3"}
-PROMPTS = {
-    style: Template((PROMPT_DIR / f"image_{style}_v3.md").read_text(encoding="utf-8"))
-    for style in PROMPT_VERSIONS
-}
-NO_KEYWORDS = "none"
+ASSET_DIR = Path(__file__).resolve().parent.parent / "assets"
+BACKGROUND_PNG = BACKGROUND_PATH.read_bytes()
 
 IMAGE_SIZE = 1024
 IMAGE_SIZE_ARG = f"{IMAGE_SIZE}x{IMAGE_SIZE}"
@@ -65,10 +50,6 @@ class ImageGenerationError(Exception):
     """이미지 생성·변환 실패(시간 초과, 호출 오류, 응답 형식 오류). 메시지에는 종류만 담는다(프롬프트·응답 원문 없음)."""
 
 
-def style_of(mid_category_code: str) -> str:
-    return STYLE_BY_MID_CATEGORY.get(mid_category_code.strip(), DEFAULT_STYLE)
-
-
 def build_prompt(
     style: str,
     name: str,
@@ -77,7 +58,7 @@ def build_prompt(
     keywords: list[str],
 ) -> str:
     """기업 입력은 <입력> 밖으로 빠져나가지 못하게 입력 태그를 지운 뒤 넣는다(ADR-017). 가격·용량·설명은 받지 않는다."""
-    return PROMPTS[style].substitute(
+    return TEMPLATES[style].substitute(
         name=strip_input_tags(name),
         category_name=strip_input_tags(category_name),
         key_features=strip_input_tags(key_features),

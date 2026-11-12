@@ -38,6 +38,7 @@ from string import Template
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
+from app.image_prompts import NO_KEYWORDS, PROMPT_VERSIONS, TEMPLATES, style_of
 from app.prompt_tags import strip_prompt_tags
 
 SEED_FILE = Path(__file__).resolve().parent / "products.json"
@@ -49,21 +50,10 @@ MAX_ATTEMPTS = 3
 IMAGE_COST_USD = (
     0.05  # 가격표에 없는 이미지 모델 1장 추정 단가(ADR §2 IMAGE_COST_USD와 같음)
 )
-NO_KEYWORDS = "없음"
-# 프롬프트 파일(image_draft_*.md, image_check_system.md)을 바꾸면 날짜를 고친다.
-PROMPT_VERSIONS = {
-    "package": "image-package-2026-11-12-1",
-    "combo": "image-combo-2026-11-12-1",
-}
+# 생성 프롬프트 버전·템플릿·스타일 표는 서비스(ROC-302)와 같은 값을 쓴다(app/image_prompts.py).
+# 생성 프롬프트(image_draft_*.md)를 바꾸면 거기 PROMPT_VERSIONS의 날짜를, 검수 프롬프트(image_check_system.md)를 바꾸면 아래 날짜를 고친다.
 # -2: 음식을 담은 그릇을 소품으로 판정하던 오탐을 막음(파일럿에서 김말이 접시 3번 오탐)
 CHECK_PROMPT_VERSION = "image-check-2026-11-12-2"
-COMBO_MID_CODES = {"50014240", "50000026"}  # 밀키트, 냉동/간편조리식품
-TEMPLATES = {
-    style: Template(
-        (PROMPT_DIR / f"image_draft_{style}.md").read_text(encoding="utf-8")
-    )
-    for style in PROMPT_VERSIONS
-}
 CHECK_TEMPLATE = Template(
     (PROMPT_DIR / "image_check_system.md").read_text(encoding="utf-8")
 )
@@ -90,10 +80,6 @@ CHECK_SCHEMA = {
     ],
     "additionalProperties": False,
 }
-
-
-def style_of(mid_category_code: str) -> str:
-    return "combo" if mid_category_code in COMBO_MID_CODES else "package"
 
 
 def load_products() -> dict[str, dict]:
