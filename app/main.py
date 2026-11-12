@@ -17,6 +17,7 @@ from pydantic import (
     Field,
     StringConstraints,
     ValidationError,
+    field_validator,
 )
 from starlette._utils import get_route_path
 from starlette.exceptions import HTTPException
@@ -28,7 +29,14 @@ from app.graphs.insight import insight_graph
 from app.graphs.intro_draft import intro_draft_graph
 from app.graphs.ping import ping_graph
 from app.insight_input import InsightInput
-from app.jobs import expire_if_due, jobs, resume_job, start_job, thread_config
+from app.jobs import (
+    IMAGE_JOB_TYPE,
+    expire_if_due,
+    jobs,
+    resume_job,
+    start_job,
+    thread_config,
+)
 from app.log_context import install as install_job_logging
 from app.metrics import metrics_response, record_http_metrics
 from app.trends.schemas import NaverResults, TrendRequest
@@ -86,6 +94,8 @@ INTRO_KEY_FEATURES_MAX_LENGTH = 500
 INTRO_KEYWORDS_MAX_COUNT = 10  # 백엔드 DB check(cardinality(keywords) <= 10)와 같다
 INTRO_KEYWORD_MAX_LENGTH = 20  # 백엔드 네이버 검색어 상한(TERM_MAX_LENGTH)과 같다
 # 1차 분석 카테고리 목록 상한. 지금은 세부 카테고리 43개, 경로 3단계, 이름 50자 이하(백엔드 CATEGORY_NAME_MAX_LENGTH)다.
+# 대표 이미지 중분류 코드 모양(네이버 카테고리 코드, 지금 값은 8자리)
+MID_CATEGORY_CODE_PATTERN = re.compile(r"\d{8,10}")
 CATEGORIES_MAX_COUNT = 200
 CATEGORY_PATH_MAX_DEPTH = 5
 CATEGORY_NAME_MAX_LENGTH = 50
@@ -260,7 +270,9 @@ class ImageDraftRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     name: str | None = Field(default=None, max_length=INTRO_NAME_MAX_LENGTH)
-    category_name: str | None = Field(default=None, alias="categoryName")
+    category_name: str | None = Field(
+        default=None, alias="categoryName", max_length=CATEGORY_NAME_MAX_LENGTH
+    )
     mid_category_code: str | int | None = Field(default=None, alias="midCategoryCode")
     key_features: str | None = Field(
         default=None, alias="keyFeatures", max_length=INTRO_KEY_FEATURES_MAX_LENGTH
@@ -269,6 +281,22 @@ class ImageDraftRequest(BaseModel):
         list[Annotated[str, StringConstraints(max_length=INTRO_KEYWORD_MAX_LENGTH)]]
         | None
     ) = Field(default=None, max_length=INTRO_KEYWORDS_MAX_COUNT)
+
+    @field_validator("mid_category_code", mode="before")
+    @classmethod
+    def check_mid_category_code(cls, value: object) -> str | None:
+        return mid_category_code_format(value)
+
+
+def mid_category_code_format(value: object) -> str | None:
+    """중분류 코드는 네이버 카테고리 코드(숫자 8~10자리)다. 빈 값은 통과시켜 REQUIRED_FIELD_MISSING으로 돌려주고,
+    다른 모양이면 거절한다(로그에 찍히는 값이 숫자 코드로 제한된다). 거절 사유에 입력 값은 넣지 않는다."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    if text and not MID_CATEGORY_CODE_PATTERN.fullmatch(text):
+        raise ValueError("숫자 8~10자리여야 합니다")
+    return text
 
 
 def missing_image_fields(body: ImageDraftRequest) -> list[str]:
@@ -420,7 +448,7 @@ async def create_image_draft(
         return rejected
     return start_job(
         background_tasks,
-        "image_draft",
+        IMAGE_JOB_TYPE,
         image_draft_graph,
         graph_input,
         request_id_of(request),

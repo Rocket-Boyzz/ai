@@ -28,7 +28,7 @@ from app import budget, llm, settings
 from app import jobs as jobs_module
 from app.agents import image_check, image_draft
 from app.main import app
-from app.redaction import MASK, langsmith_anonymizer, mask_image_data, redact
+from app.redaction import MASK, langsmith_anonymizer, redact
 from tests import image_fakes
 from tests.llm_errors import CONFIG_ERRORS, TRANSIENT_ERRORS
 
@@ -135,7 +135,7 @@ def test_image_model_is_called_with_reference_background_and_square_size(
     assert call["model"] == settings.IMAGE_MODEL == "gpt-image-2"
     assert call["size"] == "1024x1024"
     (name, data, mime) = call["image"][0]
-    assert (name, mime) == ("image_bg_concrete.png", "image/png")
+    assert (name, mime) == ("image_draft_background.png", "image/png")
     assert data == image_draft.BACKGROUND_PNG
     with Image.open(io.BytesIO(data)) as reference:
         assert reference.size == (768, 768)
@@ -242,6 +242,85 @@ def test_ten_keywords_are_accepted(world) -> None:
     assert job["status"] == "COMPLETED"
 
 
+@pytest.mark.parametrize(
+    ("field", "limit"),
+    [
+        ("name", 50),
+        ("categoryName", 50),
+        ("keyFeatures", 500),
+    ],
+)
+def test_text_length_limits_are_inclusive(world, field, limit) -> None:
+    ok = client.post("/ai/v1/image-drafts", json={**REQUEST, field: "가" * limit})
+    too_long = client.post(
+        "/ai/v1/image-drafts", json={**REQUEST, field: "가" * (limit + 1)}
+    )
+
+    assert ok.status_code == 202
+    assert too_long.status_code == 400
+    assert too_long.json()["error"]["code"] == "INVALID_INPUT"
+    assert too_long.json()["error"]["details"]["fields"][0]["field"] == field
+
+
+def test_length_limit_ignores_surrounding_spaces(world) -> None:
+    response = client.post(
+        "/ai/v1/image-drafts", json={**REQUEST, "name": " " + "가" * 50 + " "}
+    )
+
+    assert response.status_code == 202
+
+
+def test_keyword_length_limit_is_inclusive(world) -> None:
+    ok = client.post("/ai/v1/image-drafts", json={**REQUEST, "keywords": ["가" * 20]})
+    too_long = client.post(
+        "/ai/v1/image-drafts", json={**REQUEST, "keywords": ["가" * 21]}
+    )
+
+    assert ok.status_code == 202
+    assert too_long.status_code == 400
+    assert too_long.json()["error"]["code"] == "INVALID_INPUT"
+
+
+@pytest.mark.parametrize("code", ["50013960", "5001396012", "123456789", 50013960])
+def test_mid_category_code_accepts_8_to_10_digits(world, code) -> None:
+    assert (
+        client.post(
+            "/ai/v1/image-drafts", json={**REQUEST, "midCategoryCode": code}
+        ).status_code
+        == 202
+    )
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "5001396",
+        "50013960123",
+        "5001396a",
+        "50-013960",
+        "<입력>",
+        "50013960" + chr(10) + "로그",
+        True,
+    ],
+)
+def test_mid_category_code_with_other_shape_is_invalid_input(
+    world, code, caplog
+) -> None:
+    with caplog.at_level(logging.DEBUG):
+        response = client.post(
+            "/ai/v1/image-drafts", json={**REQUEST, "midCategoryCode": code}
+        )
+
+    error = response.json()["error"]
+    assert response.status_code == 400
+    assert error["code"] == "INVALID_INPUT"
+    assert error["details"]["fields"][0]["field"] == "midCategoryCode"
+    assert str(code) not in json.dumps(
+        error, ensure_ascii=False
+    )  # 입력 값은 응답에 없다
+    assert world.image_calls == []
+
+
 def test_budget_exceeded_is_rejected_at_accept_time(world, monkeypatch) -> None:
     monkeypatch.setattr(settings, "AI_MONTHLY_BUDGET_USD", 1)
     budget.record({"total_cost": 1})
@@ -338,6 +417,25 @@ def test_image_call_error_fails_job_without_retry(world, error, caplog) -> None:
     assert len(world.image_calls) == 1  # 다시 부르지 않는다
     assert world.llm_calls == []  # 이미지가 없으니 검사도 하지 않는다
     assert "ZZZ" not in caplog.text  # 오류 메시지 원문은 로그에 없다
+
+
+def test_cost_record_failure_keeps_the_image(world, monkeypatch, caplog) -> None:
+    def broken(usage: dict) -> None:
+        raise RuntimeError("월 누적 파일 오류 ZZZ-SECRET")
+
+    monkeypatch.setattr(budget, "record", broken)
+
+    with caplog.at_level(logging.WARNING, logger="app"):
+        job = run()
+
+    assert job["status"] == "COMPLETED"
+    assert job["result"]["image"]["mimeType"] == "image/webp"
+    assert "이미지 비용 기록 실패 error=RuntimeError" in caplog.text
+    assert "ZZZ-SECRET" not in caplog.text  # 오류 원문은 남기지 않는다
+
+
+def test_job_type_constant_is_shared(world) -> None:
+    assert run()["type"] == jobs_module.IMAGE_JOB_TYPE == "image_draft"
 
 
 def test_failed_generation_costs_nothing(world) -> None:
@@ -749,8 +847,7 @@ def test_log_filter_masks_base64_even_if_logged_by_mistake(caplog) -> None:
 
 def test_mask_image_data_keeps_ordinary_text() -> None:
     text = "트러플 짜장라면 " * 100 + "a" * 150
-    assert mask_image_data(text) == text
-    assert (
-        redact("data:image/png;base64,AAAA") == "data:image/png;base64,AAAA"
-    )  # 짧으면 그대로
+    assert redact(text) == text
+    # data URL은 길이와 상관없이 가린다.
+    assert redact("data:image/png;base64,AAAA") == "[이미지 데이터 26자]"
     assert MASK not in redact("긴 상품 설명입니다 " * 50)

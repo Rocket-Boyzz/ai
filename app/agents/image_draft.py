@@ -146,7 +146,7 @@ async def generate_image(prompt: str) -> str:
         # 응답을 받았으면 비용이 나갔으므로 형식을 보기 전에 센다(작업 합계·월 누적).
         usage = {"total_cost": settings.IMAGE_COST_USD}
         run.set(usage_metadata=usage)
-        budget.record(usage)
+        record_cost(usage)
         raw = extract_b64(response)
         run.add_outputs({"image": {"format": "png", "base64Length": len(raw)}})
         logger.info(
@@ -157,6 +157,14 @@ async def generate_image(prompt: str) -> str:
             elapsed_ms(started),
         )
     return raw
+
+
+def record_cost(usage: dict) -> None:
+    """비용 기록(작업 합계·월 누적 파일)이 실패해도 이미 받은 이미지는 살린다. 오류 원문 없이 종류만 경고로 남긴다."""
+    try:
+        budget.record(usage)
+    except Exception as exc:  # noqa: BLE001  기록 실패가 이미 비용이 나간 이미지를 버리게 하지 않는다
+        logger.warning("이미지 비용 기록 실패 error=%s", type(exc).__name__)
 
 
 def extract_b64(response: object) -> str:
