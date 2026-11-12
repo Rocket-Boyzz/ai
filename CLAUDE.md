@@ -48,7 +48,7 @@
 - 실행마다 `traceId`를 남기고, 로그에 API 키와 개인정보 원문을 넣지 않는다.
 
 ## LLM mock (테스트 환경 전용)
-- `LLM_MODE=mock`이면 LLM·결정 모델(OPENAI_API_KEY)을 부르지 않고 검증을 통과하는 고정 모양 응답을 쓴다. 기동 때 경고 로그가 한 줄 남는다. 대상은 인사이트·분류·요소 분해·설명 초안·초안 검사이고 트렌드 해석은 mock이 아니다(네이버 결과가 모두 failed·no_data면 LLM 없이 끝난다).
+- `LLM_MODE=mock`이면 LLM·결정 모델(OPENAI_API_KEY)을 부르지 않고 검증을 통과하는 고정 모양 응답을 쓴다. 기동 때 경고 로그가 한 줄 남는다. 대상은 인사이트·분류·요소 분해·설명 초안·초안 검사·대표 이미지(생성·검사)이고 트렌드 해석은 mock이 아니다(네이버 결과가 모두 failed·no_data면 LLM 없이 끝난다).
 - 기본(없음)은 실제 호출이다. 운영·dev 배포 설정에는 넣지 않는다. QA Test env(qa 레포)만 쓴다(`app/settings.py` LLM_MOCK).
 - 금지 표현 LLM 판정(아래 절)도 mock이면 LLM을 부르지 않고 `skipped`(이유 `mock`)로 기록한다.
 
@@ -66,6 +66,17 @@
 - 판정은 결과가 나가기 전에 기다리므로 작업 시간에 더해진다(측정 중앙값: 인사이트 8.25초·트렌드 12.2초, 상한은 각각 15초·25초). 시간 초과·LLM 오류·형식 오류·예산 초과, 판정 단계의 내부 오류(기록·메트릭 등)는 재시도 없이 건너뛰고 작업은 그대로 `COMPLETED`다.
 - 비용은 월 예산 누적과 작업 사용량에 들어가지만, 시간 초과로 취소된 호출은 응답을 못 받아 잡히지 않을 수 있다.
 - 설정: `BANNED_JUDGE_MODE`(`warn` 기본·`off`, 그 밖의 값은 off로 보고 기동 때 경고 로그), `BANNED_JUDGE_MODEL`(기본 `DEFAULT_LLM_MODEL`), `BANNED_JUDGE_INSIGHT_TIMEOUT_SECONDS`(기본 15)·`BANNED_JUDGE_TREND_TIMEOUT_SECONDS`(기본 25). 프롬프트는 `app/prompts/banned_judge_*.md`이고 측정(`evals/judge/`)과 같은 파일이다. 바꾸면 측정을 다시 돌려 확인한다.
+
+## 대표 이미지 생성 (ROC-302)
+- `POST /ai/v1/image-drafts`(ai ADR `2026-11-12-product-image-generation`). 상품명·카테고리·특징·키워드로 카테고리(중분류 코드) 스타일 1장을 만든다. `package`(라면 50013960·스낵 50022619·아이스크림 50023159와 표에 없는 코드)와 `combo`(밀키트 50014240·냉동/간편조리 50000026). 가격·용량·설명·이미지는 받지 않는다. 그래프는 `app/graphs/image_draft.py`(생성 → WebP 변환 → 검사), 프롬프트는 `app/prompts/image_*_v3.md`(결과 `promptVersion`은 `package-v3`·`combo-v3`, 바꾸면 버전을 올린다).
+- 이미지 모델은 OpenAI Images API(`images.edit`)를 직접 부르고 배경 참고 이미지(`app/assets/image_bg_concrete.png`)를 함께 보낸다. 응답은 WebP(품질 90, 1024×1024)로 바꿔 `result.image.base64`에 담는다. 비전 검사는 `complete_json`의 이미지 입력(`image_data_url`)으로 부른다(`app/agents/image_check.py`).
+- 검사는 경고만 한다. `check.result`는 `pass`·`warn`·`unchecked`이고 이유는 `brand_trace`·`extra_text`·`title_mismatch`·`props`다. `warn`이어도 다시 만들지 않고, 검사 호출 실패·형식 오류는 `unchecked`(작업은 `COMPLETED`)다.
+- 이미지 생성 실패·시간 초과(`IMAGE_TIMEOUT_SECONDS`)는 작업 `FAILED`(`IMAGE_GENERATION_FAILED`)이고 다시 시도하지 않는다. LLM 상한(`LLM_TIMEOUT_SECONDS`)과 따로다.
+- 보관: 끝난 뒤 `IMAGE_RESULT_TTL_SECONDS`가 지나면 `result`의 이미지를 지우고 `FAILED`(`RESULT_EXPIRED`)로 바꾼다. 작업 조회와 새 작업 접수 때 확인한다(`app/jobs.py`). 작업이 프로세스 메모리에 쌓여 이미지가 메모리를 키우지 않게 하려는 것이다.
+- 비용: 이미지 모델은 LiteLLM 가격표에 없어 1장당 `IMAGE_COST_USD`(기본 0.05)를 작업 사용량·월 예산 누적에 더하고, 검사 호출은 LLM 비용으로 더한다. 응답을 못 받은 시간 초과 호출은 잡히지 않을 수 있다.
+- mock(`LLM_MODE=mock`): 이미지 모델·검사 LLM을 부르지 않고 스타일별 고정 샘플(`app/assets/image_sample_{package,combo}.webp`)과 `check: pass`를 돌려준다. 비용은 더하지 않는다.
+- base64는 로그·LangSmith에 남기지 않는다. 비전 검사의 LangSmith 입력은 `[이미지 image/webp N자]`로 바꾸고, 그래프 상태·결과에 실린 base64는 `app/redaction.py`가 `[이미지 데이터 N자]`로 가린다(로그도 같은 규칙).
+- 설정: `IMAGE_MODEL`(기본 `gpt-image-2`), `IMAGE_CHECK_MODEL`(기본 `DEFAULT_LLM_MODEL`, 이미지 입력·구조화 출력 지원 모델), `IMAGE_TIMEOUT_SECONDS`(180), `IMAGE_RESULT_TTL_SECONDS`(900), `IMAGE_COST_USD`(0.05).
 
 ## 메트릭 (Prometheus)
 - 경로: `GET /metrics`(Prometheus 텍스트 형식). API와 같은 포트(8000)이고 인증은 없다. 내부망에서만 열려 있어야 한다(`app/metrics.py`).
