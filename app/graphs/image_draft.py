@@ -1,7 +1,7 @@
 """대표 이미지 생성 그래프(2차 상품 등록, ROC-302). 입력 확인(스타일 결정) → 이미지 생성 → WebP 변환 → 검사 순서로 실행한다.
 
 규칙은 ai ADR 2026-11-12-product-image-generation을 따른다.
-- 스타일은 중분류 코드로 정한다(package·combo). 이미지는 한 장만 만들고, 검사에 걸려도 다시 만들지 않는다(재시도 없음).
+- 스타일은 중분류 코드로 정한다(package·combo). 프롬프트·버전은 시드와 같은 값이다(app/image_prompts.py). 이미지는 한 장만 만들고, 검사에 걸려도 다시 만들지 않는다(재시도 없음).
 - 이미지 생성 호출 실패·시간 초과·형식 오류는 작업을 FAILED(IMAGE_GENERATION_FAILED)로 끝낸다.
 - 검사는 경고만 한다. 검사 호출 실패·형식 오류는 unchecked이고 작업은 COMPLETED다.
 - 결과 이미지는 끝난 뒤 IMAGE_RESULT_TTL_SECONDS가 지나면 jobs.py가 지운다(RESULT_EXPIRED).
@@ -21,15 +21,14 @@ from app import settings
 from app.agents.image_check import PROMPT_VERSION as CHECK_PROMPT_VERSION
 from app.agents.image_check import check_image
 from app.agents.image_draft import (
-    PROMPT_VERSIONS,
     ImageGenerationError,
     build_prompt,
     generate_image,
     image_result,
     sample_webp,
-    style_of,
     to_webp,
 )
+from app.image_prompts import PROMPT_VERSIONS, style_of
 from app.jobs import JobFailed
 
 logger = logging.getLogger(__name__)
@@ -154,7 +153,14 @@ async def check_draft(state: ImageDraftState) -> dict:
         settings.IMAGE_CHECK_MODEL,
         CHECK_PROMPT_VERSION,
     )
-    return {"check": await check_image(state["name"], state["image"]["base64"])}
+    return {
+        "check": await check_image(
+            state["name"],
+            state["category_name"],
+            state["style"],
+            state["image"]["base64"],
+        )
+    }
 
 
 builder = StateGraph(

@@ -2,4 +2,5 @@
 
 <입력>
 상품명: $name
+상품 종류: $category_name
 </입력>
