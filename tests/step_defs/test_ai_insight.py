@@ -419,11 +419,6 @@ def set_raw_metric(agent_input: dict, metric: str, value: str) -> None:
     agent_input["metrics"][metric] = json.loads(value)
 
 
-@then(parsers.parse("오류 코드는 {code}다"))
-def response_error_code(outcome: SimpleNamespace, code: str) -> None:
-    assert outcome.response.json()["error"]["code"] == code
-
-
 @then(
     parsers.re(
         r"인사이트 LLM에 넘긴 지표는 (?P<metrics>.+) (?P<count>한|두|세) 개뿐이다"
@@ -558,11 +553,6 @@ def trace_records(
 @then(parsers.parse("인사이트 작업 상태는 {status}다"))
 def job_status(job: dict, status: str) -> None:
     assert job["status"] == status, job.get("error")
-
-
-@then(parsers.parse("작업 오류 코드는 {code}다"))
-def job_error_code(job: dict, code: str) -> None:
-    assert job["error"]["code"] == code
 
 
 @then(parsers.parse("인사이트 생성 시도는 {attempts:d}번이다"))
@@ -702,18 +692,6 @@ def item_result(validation, name: str, result: str) -> None:
 
 
 # ── AI 비용 기록과 월 예산 상한(TC-AI-018). 상한 비교는 app/budget.py에 있다. ──
-
-
-@given(parsers.parse("월 AI 예산 상한이 {limit:g}달러이고"))
-def set_monthly_budget(monkeypatch, limit: float) -> None:
-    monkeypatch.setattr(settings, "AI_MONTHLY_BUDGET_USD", limit)
-
-
-@given(parsers.parse("이번 달 누적 AI 비용이 {spent:g}달러이고"))
-def set_month_cost(spent: float) -> None:
-    """예산 파일은 테스트마다 비어 있다(tests/conftest.py). LLM 호출 한 번으로 그만큼 쓴 것으로 둔다."""
-    budget.record({"input_tokens": 0, "output_tokens": 0, "total_cost": spent})
-    assert budget.month_usage()["costUsd"] == spent
 
 
 @given(

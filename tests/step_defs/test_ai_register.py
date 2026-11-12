@@ -1,6 +1,7 @@
 """ai-register.feature 연결 코드. 준비(요청 본문·가짜 LLM 응답)와 확인만 한다.
 
-2차 설명 초안(TC-AIREG-011~015, ROC-89)과 1차 분석(TC-AIREG-001~010·017·018·020, ROC-260)을 연결했다.
+2차 설명 초안(TC-AIREG-011~015, ROC-89), 1차 분석(TC-AIREG-001~010·017·018·020, ROC-260),
+대표 이미지 생성(TC-AIREG-021·024~027·029·036, ROC-302)을 연결했다. 대표 이미지는 이 파일 맨 아래 절이다.
 
 단계 사이의 값은 target_fixture로 넘긴다.
 - 설명 초안 Given: body(요청 본문), draft_reply(초안 LLM 응답), check_reply(문구 검사 LLM 응답 또는 오류)
@@ -12,27 +13,35 @@ LLM·결정 모델은 부르지 않는다. 설명 초안은 litellm.acompletion�
 tests/test_idea_analysis.py, tests/test_trend_*.py에 있다.
 """
 
+import base64
+import io
 import json
 import re
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 
 import litellm
+import openai
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 from pytest_bdd import given, parsers, scenarios, then, when
 
+from app import budget, settings
 from app import jobs as jobs_module
 from app.agents import elements as elements_module
+from app.agents import image_draft
 from app.agents import trend as trend_agent
 from app.agents.intro_draft import SYSTEM_PROMPT
 from app.classification import category as category_module
 from app.graphs.trend import known_names
 from app.main import app
 from app.trends.validate import validate_reply
+from tests import image_fakes
 from tests.draft_text import in_range
 from tests.llm_errors import TRANSIENT_ERRORS
+from tests.llm_errors import response as http_response
 from tests.trend_helpers import (
     FULL,
     PhaseOneDecisions,
@@ -951,3 +960,293 @@ def click_shares(outcome: SimpleNamespace, term: str, kind: str, shares: str) ->
 @then(parsers.parse('"{term}" 카드의 클릭 비중이 큰 연령은 {labels}이다'))
 def top_ages(outcome: SimpleNamespace, term: str, labels: str) -> None:
     assert card(outcome, term)["facts"]["ageTop"] == labels.split("·")
+
+
+# ========== 대표 이미지 생성 (TC-AIREG-021·024~027·029·036, ROC-302) ==========
+# 이미지 모델·검사 LLM은 tests/image_fakes.py의 가짜를 쓴다. 세부 규칙 단위 테스트는 tests/test_image_drafts.py에 있다.
+# 단계 사이의 값: image_body(요청 본문), world(가짜 모델의 호출 기록·응답), named_jobs(이름 → jobId)
+# When: outcome(접수 응답, 작업 조회 결과, 검사 LLM 호출 기록, 요청 전 월 누적 비용)
+
+IMAGE_REQUIRED_FIELDS = ("name", "categoryName", "midCategoryCode", "keyFeatures")
+# 검사 이유별로 검사 LLM이 돌려줄 판정(판정 자체는 LLM 몫이라 여기서는 결과 처리만 본다).
+CHECK_FINDINGS = {
+    "brand_trace": {"brand_left": True},
+    "extra_text": {"extra_text": True},
+    "title_mismatch": {"title_exact": False},
+    "props": {"props_found": True},
+}
+
+
+@pytest.fixture
+def image_body() -> dict:
+    return {
+        "name": "트러플 짜장라면",
+        "categoryName": "봉지라면",
+        "midCategoryCode": "50013960",
+        "keyFeatures": "트러플 향을 더한 짜장 소스, 쫄깃한 면",
+        "keywords": ["트러플", "짜장"],
+    }
+
+
+@pytest.fixture
+def world(monkeypatch) -> SimpleNamespace:
+    return image_fakes.install(monkeypatch)
+
+
+@given("필수 입력이 모두 있는 대표 이미지 생성 요청이 있고")
+def full_image_request(image_body: dict) -> None:
+    for field in IMAGE_REQUIRED_FIELDS:
+        assert image_body.get(field) not in (None, "")
+
+
+@given(
+    parsers.parse("대표 이미지 생성 요청에서 {field}이 비어 있고"),
+    target_fixture="image_body",
+)
+def blank_image_field(image_body: dict, field: str) -> dict:
+    return {k: v for k, v in image_body.items() if k != field}
+
+
+@given(
+    parsers.re(
+        r'상품명이 "(?P<name>.+)"인 대표 이미지 생성 요청에 가격 (?P<price>\d+)원과 총량 (?P<amount>\d+)g이 함께 있고'
+    ),
+    target_fixture="image_body",
+)
+def image_request_with_facts(
+    image_body: dict, name: str, price: str, amount: str
+) -> dict:
+    return {
+        **image_body,
+        "name": name,
+        "price": int(price),
+        "unitLabel": "1봉",
+        "totalAmount": int(amount),
+        "amountUnit": "g",
+    }
+
+
+@given(
+    parsers.parse("대표 이미지 생성 요청의 중분류 코드가 {code}이고"),
+    target_fixture="image_body",
+)
+def image_mid_category(image_body: dict, code: str) -> dict:
+    return {**image_body, "midCategoryCode": code}
+
+
+@given(parsers.parse("이미지 검사 LLM이 생성 이미지에서 {reason}를 찾고"))
+def check_finds(world: SimpleNamespace, reason: str) -> None:
+    world.check_reply = {**image_fakes.CLEAN_CHECK, **CHECK_FINDINGS[reason]}
+
+
+@given("이미지 검사 LLM 호출이 실패하고")
+def check_call_fails(world: SimpleNamespace) -> None:
+    world.check_error = TRANSIENT_ERRORS["timeout"]()
+
+
+@given("이미지 생성 모델 호출이 실패하고")
+def image_call_fails(world: SimpleNamespace) -> None:
+    world.image_error = openai.APIConnectionError(request=http_response(500).request)
+
+
+@given(parsers.parse("이미지 생성 시간 상한이 {seconds:g}초이고"))
+def image_timeout_limit(monkeypatch, seconds: float) -> None:
+    monkeypatch.setattr(settings, "IMAGE_TIMEOUT_SECONDS", seconds)
+
+
+@given(parsers.parse("이미지 생성 모델이 {seconds:d}초 뒤에 이미지를 돌려주고"))
+def image_takes(world: SimpleNamespace, seconds: int) -> None:
+    world.delay_seconds = seconds
+
+
+@given(
+    parsers.parse("이미지 생성 모델이 {seconds:d}초가 지나도 이미지를 돌려주지 않고")
+)
+def image_never_returns(world: SimpleNamespace, seconds: int) -> None:
+    world.delay_seconds = seconds
+
+
+@given(parsers.parse("이미지 생성 단가가 {cost:g}달러로 설정돼 있고"))
+def image_unit_cost(monkeypatch, cost: float) -> None:
+    monkeypatch.setattr(settings, "IMAGE_COST_USD", cost)
+
+
+@given("AI 서버가 LLM_MODE=mock으로 떠 있고")
+def server_in_mock_mode(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "LLM_MOCK", True)
+
+
+@given(
+    parsers.re(
+        r"대표 이미지 생성 작업 (?P<name>J\d+)이 COMPLETED로 끝난 지 (?P<seconds>\d+)초가 지났고"
+    ),
+    target_fixture="named_jobs",
+)
+def finished_image_job(
+    world: SimpleNamespace, image_body: dict, monkeypatch, name: str, seconds: str
+) -> dict[str, str]:
+    client = TestClient(app)
+    accepted = client.post("/ai/v1/image-drafts", json=image_body)
+    assert accepted.status_code == 202, accepted.text
+    job_id = accepted.json()["jobId"]
+    assert client.get(f"/ai/v1/jobs/{job_id}").json()["status"] == "COMPLETED"
+    elapsed = timedelta(seconds=int(seconds))
+    real_now = datetime.now
+
+    class Later(datetime):
+        """작업이 끝난 뒤 elapsed가 지난 것처럼 보이는 시계."""
+
+        @classmethod
+        def now(cls, tz=None):
+            return real_now(tz) + elapsed
+
+    monkeypatch.setattr(jobs_module, "datetime", Later)
+    return {name: job_id}
+
+
+@when("대표 이미지 생성을 요청하면", target_fixture="outcome")
+def request_image(world: SimpleNamespace, image_body: dict) -> SimpleNamespace:
+    month_cost_before = budget.month_usage()["costUsd"]
+    client = TestClient(app)
+    accepted = client.post("/ai/v1/image-drafts", json=image_body)
+    job = None
+    if accepted.status_code == 202:
+        # TestClient는 응답 전에 백그라운드 작업을 끝내므로 바로 조회하면 끝난 상태다.
+        job = client.get(f"/ai/v1/jobs/{accepted.json()['jobId']}").json()
+    return SimpleNamespace(
+        response=accepted,
+        job=job,
+        calls=world.llm_calls,
+        month_cost_before=month_cost_before,
+    )
+
+
+@when(parsers.re(r"(?P<name>J\d+)을 조회하면"), target_fixture="outcome")
+def query_image_job(
+    world: SimpleNamespace, named_jobs: dict[str, str], name: str
+) -> SimpleNamespace:
+    queried = TestClient(app).get(f"/ai/v1/jobs/{named_jobs[name]}")
+    return SimpleNamespace(response=queried, job=queried.json(), calls=[])
+
+
+# ---------- Then ----------
+
+
+def image_prompt(world: SimpleNamespace) -> str:
+    (call,) = world.image_calls
+    return call["prompt"]
+
+
+@then("작업이 끝나면 결과에 style·promptVersion·image·check가 있다")
+def image_result_shape(outcome: SimpleNamespace) -> None:
+    assert outcome.job["status"] == "COMPLETED", outcome.job
+    result = outcome.job["result"]
+    assert set(result) == {"style", "promptVersion", "image", "check"}
+    assert result["check"]["result"] in ("pass", "warn", "unchecked")
+
+
+@then("결과 이미지는 image/webp 형식의 1024×1024 1장이다")
+def image_is_webp_1024(outcome: SimpleNamespace) -> None:
+    image = outcome.job["result"]["image"]
+    assert image["mimeType"] == "image/webp"
+    assert (image["width"], image["height"]) == (1024, 1024)
+    raw = base64.b64decode(image["base64"], validate=True)
+    with Image.open(io.BytesIO(raw)) as decoded:
+        assert decoded.format == "WEBP"
+        assert decoded.size == (1024, 1024)
+
+
+@then(parsers.re(r'이미지 생성 모델에 넘긴 지시문에 패키지 제목 "(?P<name>.+)"이 있다'))
+def prompt_has_title(world: SimpleNamespace, name: str) -> None:
+    assert f'"{name}"' in image_prompt(world)
+
+
+@then(
+    parsers.re(
+        r"이미지 생성 모델에 넘긴 지시문에 (?P<price>\d+)과 (?P<amount>\d+g)이 없다"
+    )
+)
+def prompt_has_no_facts(world: SimpleNamespace, price: str, amount: str) -> None:
+    prompt = image_prompt(world)
+    assert price not in prompt and amount not in prompt
+
+
+@then(parsers.re(r"작업이 끝나면 결과 스타일은 (?P<style>\w+)이고"))
+def result_style(outcome: SimpleNamespace, style: str) -> None:
+    assert outcome.job["status"] == "COMPLETED", outcome.job
+    assert outcome.job["result"]["style"] == style
+
+
+@then(parsers.parse("결과 프롬프트 버전은 {version}이다"))
+def result_prompt_version(outcome: SimpleNamespace, version: str) -> None:
+    assert outcome.job["result"]["promptVersion"] == version
+
+
+@then(parsers.parse("대표 이미지 생성 작업 상태는 {status}다"))
+def image_job_status(outcome: SimpleNamespace, status: str) -> None:
+    assert outcome.job["status"] == status, outcome.job
+
+
+@then(parsers.parse("결과의 이미지 검사는 warn이고 이유는 {reason}다"))
+def check_is_warn(outcome: SimpleNamespace, reason: str) -> None:
+    assert outcome.job["result"]["check"] == {"result": "warn", "reasons": [reason]}
+
+
+@then("결과의 이미지 검사는 unchecked다")
+def check_is_unchecked(outcome: SimpleNamespace) -> None:
+    assert outcome.job["result"]["check"]["result"] == "unchecked"
+
+
+@then("결과의 이미지 검사는 pass이고 이유는 없다")
+def check_is_pass(outcome: SimpleNamespace) -> None:
+    assert outcome.job["result"]["check"] == {"result": "pass", "reasons": []}
+
+
+@then(parsers.parse("이미지 생성 시도는 {count:d}번이다"))
+def image_attempts(world: SimpleNamespace, count: int) -> None:
+    # 검사에 걸려도 이미지 모델을 다시 부르지 않았다.
+    assert len(world.image_calls) == count
+
+
+@then(parsers.parse("이미지 생성 모델 호출은 {count:d}번이다"))
+def image_model_calls(world: SimpleNamespace, count: int) -> None:
+    assert len(world.image_calls) == count
+
+
+@then(parsers.parse("이미지 생성 모델과 이미지 검사 LLM 호출은 {count:d}번이다"))
+def no_model_calls(world: SimpleNamespace, count: int) -> None:
+    assert len(world.image_calls) + len(world.llm_calls) == count
+
+
+@then(parsers.re(r"작업 결과에 이미지가 (?P<state>있|없)다"))
+def result_has_image(outcome: SimpleNamespace, state: str) -> None:
+    result = outcome.job.get("result") or {}
+    assert ("image" in result) == (state == "있"), outcome.job
+    if state == "없":
+        # 실패·만료한 작업은 base64가 어디에도 남지 않는다.
+        assert "base64" not in json.dumps(outcome.job)
+
+
+@then(parsers.parse("결과 이미지는 {style} 샘플 파일과 같다"))
+def image_is_sample(outcome: SimpleNamespace, style: str) -> None:
+    image = outcome.job["result"]["image"]
+    assert base64.b64decode(image["base64"]) == image_draft.sample_webp(style)
+
+
+@then(
+    "그 작업의 비용 기록에 이미지 생성 비용 0.05달러와 이미지 검사 LLM 호출의 비용이 있다"
+)
+def image_job_usage(outcome: SimpleNamespace, world: SimpleNamespace) -> None:
+    """작업 합계(작업 보관소의 usage)는 작업 조회 응답에 넣지 않으므로 보관소에서 읽는다."""
+    assert settings.IMAGE_COST_USD == 0.05
+    (check_cost,) = world.llm_costs
+    usage = jobs_module.jobs[outcome.job["jobId"]]["usage"]
+    assert usage["calls"] == 2  # 이미지 생성 1번 + 검사 LLM 1번
+    assert usage["costUsd"] == pytest.approx(0.05 + check_cost)
+
+
+@then("이번 달 누적 AI 비용은 두 비용의 합만큼 늘어난다")
+def month_cost_grew_by_both(outcome: SimpleNamespace, world: SimpleNamespace) -> None:
+    (check_cost,) = world.llm_costs
+    increase = budget.month_usage()["costUsd"] - outcome.month_cost_before
+    assert increase == pytest.approx(0.05 + check_cost)

@@ -378,7 +378,7 @@ Feature: AI 상품 등록 도우미
 
   # 설계 기법: 정상 흐름
   # 기준: AI 서버는 202로 접수하고, 작업 조회 결과에 style·promptVersion·image(WebP 1024×1024 base64)·check를 담는다(ai ADR 결정 2)
-  @TC-AIREG-021 @P2 @FR-020 @AI @todo
+  @TC-AIREG-021 @P2 @FR-020 @AI
   Scenario: 대표 이미지 생성 요청은 바로 접수하고 작업 조회로 WebP 이미지 1장을 돌려준다
     Given 필수 입력이 모두 있는 대표 이미지 생성 요청이 있고
     When 대표 이미지 생성을 요청하면
@@ -389,7 +389,7 @@ Feature: AI 상품 등록 도우미
 
   # 설계 기법: 동등 분할 (필수 4칸 중 하나씩 빈 경우)
   # 기준: 필수 누락은 400 REQUIRED_FIELD_MISSING(details.fields)(ai ADR 결정 2 오류). keywords는 선택이다
-  @TC-AIREG-021 @P2 @FR-020 @AI @todo
+  @TC-AIREG-021 @P2 @FR-020 @AI
   Scenario Outline: 대표 이미지 생성 필수 입력이 비어 있으면 만들지 않고 빠진 칸을 알려 준다
     Given 대표 이미지 생성 요청에서 <필수 칸>이 비어 있고
     When 대표 이미지 생성을 요청하면
@@ -407,7 +407,7 @@ Feature: AI 상품 등록 도우미
   # 설계 기법: 결정 표 (생성 모델에 넘기는 입력 / 넘기지 않는 입력)
   # 기준: 가격·용량(unitLabel·totalAmount)·설명은 받지 않는다. 이미지에 숫자를 넣지 않기 위해서다. 패키지 제목은 name 그대로다(ai ADR 결정 2, ROC-156)
   # 메모: 요청에 받지 않는 칸(price 등)이 오면 무시할지 400으로 막을지 ADR에 없다. 여기서는 생성 모델에 넘어가지 않는지만 본다
-  @TC-AIREG-021 @P2 @FR-020 @AI @todo
+  @TC-AIREG-021 @P2 @FR-020 @AI
   Scenario: 이미지 생성 모델에는 상품명을 패키지 제목으로 넘기고 가격·총량 숫자는 넘기지 않는다
     Given 상품명이 "트러플 짜장라면"인 대표 이미지 생성 요청에 가격 3900원과 총량 500g이 함께 있고
     When 대표 이미지 생성을 요청하면
@@ -438,7 +438,7 @@ Feature: AI 상품 등록 도우미
   # 설계 기법: 동등 분할 (검사 이유 4종) + 상태 변화 (warn → 다시 만들지 않음)
   # 기준: 비전 검사 result는 pass·warn·unchecked, reasons는 brand_trace·extra_text·title_mismatch·props다.
   #   검사는 경고만 하고 warn이어도 다시 만들거나 결과를 막지 않는다(ai ADR 결정 2 check, ADR-072 결정 5)
-  @TC-AIREG-024 @P1 @FR-020 @AIR-004 @AI @todo
+  @TC-AIREG-024 @P1 @FR-020 @AIR-004 @AI
   Scenario Outline: 생성 이미지가 검사에 걸려도 다시 만들지 않고 경고와 이유를 붙여 끝낸다
     Given 이미지 검사 LLM이 생성 이미지에서 <이유>를 찾고
     When 대표 이미지 생성을 요청하면
@@ -455,7 +455,7 @@ Feature: AI 상품 등록 도우미
 
   # 설계 기법: 예외 흐름 (검사 불가)
   # 기준: 검사 호출이 실패하면 unchecked이고 작업은 실패시키지 않는다(ai ADR 결정 2 check). 설명 초안(TC-AIREG-014, 검사 불가 → FAILED)과 다르게 정했다
-  @TC-AIREG-024 @P1 @FR-020 @AIR-004 @AI @todo
+  @TC-AIREG-024 @P1 @FR-020 @AIR-004 @AI
   Scenario: 이미지 검사 호출이 실패하면 작업을 실패시키지 않고 검사 안 됨으로 끝낸다
     Given 이미지 검사 LLM 호출이 실패하고
     When 대표 이미지 생성을 요청하면
@@ -465,7 +465,7 @@ Feature: AI 상품 등록 도우미
 
   # 설계 기법: 예외 흐름 (생성 호출 실패)
   # 기준: 생성 호출 실패는 작업 FAILED + IMAGE_GENERATION_FAILED(ai ADR 결정 2 오류)
-  @TC-AIREG-025 @P2 @FR-020 @AI @todo
+  @TC-AIREG-025 @P2 @FR-020 @AI
   Scenario: 이미지 생성 모델 호출이 실패하면 작업을 실패로 끝내고 결과에 이미지가 없다
     Given 이미지 생성 모델 호출이 실패하고
     When 대표 이미지 생성을 요청하면
@@ -476,7 +476,7 @@ Feature: AI 상품 등록 도우미
   # 설계 기법: 경계값 (이미지 생성 시간 상한 180초, LLM 상한 60초와 따로)
   # 기준: 이미지 생성 호출이 IMAGE_TIMEOUT_SECONDS(기본 180초)를 넘으면 FAILED(IMAGE_GENERATION_FAILED). LLM 호출 상한(LLM_TIMEOUT_SECONDS 60초)과 따로 둔다(ai ADR 결정 2)
   # 메모: "넘으면"이라 정확히 180초인 경우는 뺐다. 61초는 LLM 상한 60초가 이미지 생성에 걸리지 않는지 본다
-  @TC-AIREG-026 @P2 @FR-020 @AI @todo
+  @TC-AIREG-026 @P2 @FR-020 @AI
   Scenario Outline: 이미지 생성이 시간 상한 안에 끝나면 작업을 끝낸다
     Given 이미지 생성 시간 상한이 180초이고
     And 이미지 생성 모델이 <걸린 시간>초 뒤에 이미지를 돌려주고
@@ -488,7 +488,7 @@ Feature: AI 상품 등록 도우미
       | 61        |
       | 179       |
 
-  @TC-AIREG-026 @P2 @FR-020 @AI @todo
+  @TC-AIREG-026 @P2 @FR-020 @AI
   Scenario: 이미지 생성이 시간 상한을 넘으면 작업을 실패로 끝낸다
     Given 이미지 생성 시간 상한이 180초이고
     And 이미지 생성 모델이 181초가 지나도 이미지를 돌려주지 않고
@@ -500,14 +500,14 @@ Feature: AI 상품 등록 도우미
   # 설계 기법: 경계값 (결과 보관 15분 = 900초) + 상태 변화 (COMPLETED → FAILED)
   # 기준: 끝난 뒤 IMAGE_RESULT_TTL_SECONDS(기본 900초)가 지나면 result의 이미지를 지우고 작업을 FAILED(RESULT_EXPIRED)로 바꾼다(ai ADR 결정 2)
   # 메모: 정확히 900초일 때 어느 쪽인지 ADR에 없어 899초·901초만 썼다
-  @TC-AIREG-027 @P2 @FR-020 @AI @todo
+  @TC-AIREG-027 @P2 @FR-020 @AI
   Scenario: 보관 시간 안에 조회한 끝난 작업은 이미지를 그대로 돌려준다
     Given 대표 이미지 생성 작업 J1이 COMPLETED로 끝난 지 899초가 지났고
     When J1을 조회하면
     Then 대표 이미지 생성 작업 상태는 COMPLETED다
     And 작업 결과에 이미지가 있다
 
-  @TC-AIREG-027 @P2 @FR-020 @AI @todo
+  @TC-AIREG-027 @P2 @FR-020 @AI
   Scenario: 보관 시간이 지난 끝난 작업은 이미지를 지우고 RESULT_EXPIRED로 실패시킨다
     Given 대표 이미지 생성 작업 J1이 COMPLETED로 끝난 지 901초가 지났고
     When J1을 조회하면
@@ -520,7 +520,7 @@ Feature: AI 상품 등록 도우미
   # 메모: backend가 AI의 503을 바꾸지 않고 전달하는지는 backend ROC-185 테스트가 확인해 @BE를 두지 않았다(TC-AI-018 메모).
   #   다만 AI 접수에 실패한 요청을 그룹 횟수·하루 상한에 넣는지는 ADR에 없다. 확인 필요
   # 메모: 화면에서 예산 초과를 어떻게 안내할지 ADR에 없다(요구사항정의서 8장은 AI 인사이트 화면만 정함)
-  @TC-AIREG-029 @P2 @FR-020 @NFR-009 @AI @todo
+  @TC-AIREG-029 @P2 @FR-020 @NFR-009 @AI
   Scenario Outline: 이번 달 누적 AI 비용이 월 예산 상한 이상이면 대표 이미지를 만들지 않는다
     Given 월 AI 예산 상한이 20달러이고
     And 이번 달 누적 AI 비용이 <누적 비용>달러이고
@@ -534,7 +534,7 @@ Feature: AI 상품 등록 도우미
       | 20        |
       | 20.01     |
 
-  @TC-AIREG-029 @P2 @FR-020 @NFR-009 @AI @todo
+  @TC-AIREG-029 @P2 @FR-020 @NFR-009 @AI
   Scenario: 이번 달 누적 AI 비용이 월 예산 상한보다 적으면 대표 이미지 생성 요청을 받는다
     Given 월 AI 예산 상한이 20달러이고
     And 이번 달 누적 AI 비용이 19.99달러이고
@@ -542,7 +542,7 @@ Feature: AI 상품 등록 도우미
     Then 응답 상태 코드는 202이다
 
   # 기준: 생성·검사 비용을 작업 사용량과 월 누적에 더한다. 가격표에 없는 이미지 모델은 설정 단가 IMAGE_COST_USD(기본 0.05달러)로 센다(ai ADR 결정 2 예산)
-  @TC-AIREG-029 @P2 @FR-020 @NFR-009 @AI @todo
+  @TC-AIREG-029 @P2 @FR-020 @NFR-009 @AI
   Scenario: 대표 이미지 생성 1번의 비용은 이미지 단가와 검사 LLM 비용으로 기록한다
     Given 이미지 생성 단가가 0.05달러로 설정돼 있고
     When 대표 이미지 생성을 요청하면
@@ -553,7 +553,7 @@ Feature: AI 상품 등록 도우미
   # 기준: LLM_MODE=mock(QA 환경 전용)에서는 이미지 모델과 검사 LLM을 부르지 않고 스타일별 고정 샘플 WebP(package·combo)와
   #   check { result: pass, reasons: [] }를 돌려준다. 샘플 파일은 ai 저장소에 둔다(ai ADR 결정 2 mock)
   # 메모: 샘플 파일 경로는 ai(ROC-302) 구현 뒤 기준에 단다. qa Test env(LLM_MODE=mock)에서 생성 → 적용을 @API·@E2E로 확인할 때 이 샘플을 쓴다
-  @TC-AIREG-036 @P2 @FR-020 @AI @todo
+  @TC-AIREG-036 @P2 @FR-020 @AI
   Scenario Outline: mock 모드에서는 스타일별 고정 샘플 이미지를 돌려준다
     Given AI 서버가 LLM_MODE=mock으로 떠 있고
     And 대표 이미지 생성 요청의 중분류 코드가 <중분류 코드>이고
