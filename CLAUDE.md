@@ -69,7 +69,7 @@
 
 ## 대표 이미지 생성 (ROC-302)
 - `POST /ai/v1/image-drafts`(ai ADR `2026-11-12-product-image-generation`). 상품명·카테고리·특징·키워드로 카테고리(중분류 코드) 스타일 1장을 만든다. `package`(라면 50013960·스낵 50022619·아이스크림 50023159와 표에 없는 코드)와 `combo`(밀키트 50014240·냉동/간편조리 50000026). 가격·용량·설명·이미지는 받지 않는다. 그래프는 `app/graphs/image_draft.py`(생성 → WebP 변환 → 검사), 프롬프트는 `app/prompts/image_*_v3.md`(결과 `promptVersion`은 `package-v3`·`combo-v3`, 바꾸면 버전을 올린다).
-- 이미지 모델은 OpenAI Images API(`images.edit`)를 직접 부르고 배경 참고 이미지(`app/assets/image_bg_concrete.png`)를 함께 보낸다. 응답은 WebP(품질 90, 1024×1024)로 바꿔 `result.image.base64`에 담는다. 비전 검사는 `complete_json`의 이미지 입력(`image_data_url`)으로 부른다(`app/agents/image_check.py`).
+- 이미지 모델은 OpenAI Images API(`images.edit`)를 직접 부르고 배경 참고 이미지(`app/prompts/image_draft_background.png`(시드 이미지 생성과 같은 파일))를 함께 보낸다. 응답은 WebP(품질 90, 1024×1024)로 바꿔 `result.image.base64`에 담는다. 비전 검사는 `complete_json`의 이미지 입력(`image_data_url`)으로 부른다(`app/agents/image_check.py`).
 - 검사는 경고만 한다. `check.result`는 `pass`·`warn`·`unchecked`이고 이유는 `brand_trace`·`extra_text`·`title_mismatch`·`props`다. `warn`이어도 다시 만들지 않고, 검사 호출 실패·형식 오류는 `unchecked`(작업은 `COMPLETED`)다.
 - 이미지 생성 실패·시간 초과(`IMAGE_TIMEOUT_SECONDS`)는 작업 `FAILED`(`IMAGE_GENERATION_FAILED`)이고 다시 시도하지 않는다. LLM 상한(`LLM_TIMEOUT_SECONDS`)과 따로다.
 - 보관: 끝난 뒤 `IMAGE_RESULT_TTL_SECONDS`가 지나면 `result`의 이미지를 지우고 `FAILED`(`RESULT_EXPIRED`)로 바꾼다. 작업 조회와 새 작업 접수 때 확인한다(`app/jobs.py`). 작업이 프로세스 메모리에 쌓여 이미지가 메모리를 키우지 않게 하려는 것이다.
