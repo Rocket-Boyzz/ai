@@ -675,6 +675,8 @@ Feature: AI 인사이트 검증
   #   (ai app/budget.py·main.py budget_exceeded, ai #100, ROC-77 결정 2026-11-09)
   # 메모: qa는 2026-11-09 15:39에 NFR-009를 범위에서 제외했지만, 같은 날 16:33 ROC-77이 상한 20달러로 결정했고 2026-11-10 병합·Jira 완료됐다.
   #   최신 결정을 따라 시나리오를 되살렸다(project-context 11-1). 생성 접수 네 곳은 같은 검사를 거치므로 인사이트 접수로 대표한다
+  # 메모: backend가 AI의 503 AI_BUDGET_EXCEEDED를 바꾸지 않고 전달하는지는 backend ROC-185 테스트(ForwardedErrorApiTests·AiServerClientTests)가
+  #   이미 확인하므로 @BE 시나리오를 두지 않는다(2026-11-10)
   @TC-AI-018 @P2 @NFR-009 @AI
   Scenario: 인사이트 요청마다 다시 만든 호출까지 LLM 비용을 기록한다
     Given LLM이 첫 번째 응답에서 가상 구매 전환율을 20%로 인용하고
