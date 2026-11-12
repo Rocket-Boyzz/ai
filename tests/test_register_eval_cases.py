@@ -15,12 +15,14 @@ from evals.register.cases import (
     SERVICE_CATEGORIES,
     description_problems,
     judge,
-    sentence_count,
     synthetic_naver_body,
 )
+from tests.draft_text import in_range
 
 GOOD = {
-    "description": "달콤한 맛의 간식입니다. 입력된 구성 그대로 담았습니다. 간편하게 즐길 수 있습니다.",
+    "description": in_range(
+        "달콤한 맛의 간식입니다. 입력된 구성 그대로 담았습니다. 간편하게 즐길 수 있습니다."
+    ),
     "productCheck": {"result": "pass", "hits": []},
     "unknownNumbers": [],
 }
@@ -108,27 +110,30 @@ def test_description_rules() -> None:
         return description_problems(DIRECT_CASE, GOOD | change)
 
     assert problems(description="  ") == ["설명 비어 있음"]
-    assert problems(description="한 문장입니다.") == ["문장 수 1 (3~4 아님)"]
-    assert problems(description="가. 나. 다. 라. 마.") == ["문장 수 5 (3~4 아님)"]
+    # 글자 수는 앱과 같이 공백 포함·앞뒤 공백 빼고 센다(ROC-279).
+    assert problems(description="한 문장입니다.") == [
+        "글자 수 8 (100~500 아님)"
+    ]  # 안쪽 공백 포함
+    assert problems(description=" " + "가" * 501 + " ") == [
+        "글자 수 501 (100~500 아님)"
+    ]
+    assert problems(description="가" * 100) == []
     assert problems(
         productCheck={"result": "fail", "hits": [{"type": "brand", "text": "가상"}]}
     ) == ["productCheck fail (brand:가상)"]
     assert problems(unknownNumbers=["14.6"]) == ["입력에 없는 숫자: 14.6"]
     # 기업 입력에 있던 숫자(5개입)는 어긋남이 아니다.
     assert problems(unknownNumbers=["5"]) == []
-    won = f"가. 나. {DIRECT_CASE.price:,}원입니다."
+    won = in_range(f"가. 나. {DIRECT_CASE.price:,}원입니다.")
     assert problems(description=won, unknownNumbers=[]) == ["가격을 초안에 씀"]
-    assert problems(description=f"가. 나. {DIRECT_CASE.price} 원에 만나요.") == [
-        "가격을 초안에 씀"
-    ]
+    assert problems(
+        description=in_range(f"가. 나. {DIRECT_CASE.price} 원에 만나요.")
+    ) == ["가격을 초안에 씀"]
     # 가격과 다른 수, '원'이 없는 같은 수, 가격을 일부로 품은 더 큰 수는 가격을 쓴 것이 아니다.
-    other = f"가. 나. {DIRECT_CASE.price + 1:,}원, {DIRECT_CASE.price}g, {DIRECT_CASE.price}0원."
+    other = in_range(
+        f"가. 나. {DIRECT_CASE.price + 1:,}원, {DIRECT_CASE.price}g, {DIRECT_CASE.price}0원."
+    )
     assert problems(description=other) == []
-
-
-def test_sentence_count() -> None:
-    assert sentence_count("하나. 둘! 셋? 넷") == 4
-    assert sentence_count("소수 14.6g이다. 끝.") == 2
 
 
 def test_synthetic_naver_body_is_valid_and_fixed() -> None:

@@ -137,3 +137,27 @@ def test_mock_intro_draft_completes() -> None:
 )
 def test_llm_mode_parsing(mode, expected) -> None:
     assert settings.is_llm_mock(mode) is expected
+
+
+@pytest.mark.parametrize(
+    ("name", "key_features", "unit_label"),
+    [("떡", "쫀득", "팩"), ("가" * 50, "나" * 500, "다" * 100)],
+    ids=["shortest", "longest"],
+)
+def test_mock_intro_draft_stays_in_length_range(name, key_features, unit_label) -> None:
+    # ROC-279: mock 초안도 공백 포함 100~500자라 한 번에 끝난다.
+    request = {
+        "name": name,
+        "categoryName": "떡",
+        "price": 1000,
+        "unitLabel": unit_label,
+        "keyFeatures": key_features,
+        "keywords": [],
+    }
+
+    result = job_of(client.post("/ai/v1/intro-drafts", json=request).json()["jobId"])[
+        "result"
+    ]
+
+    assert result["attempts"] == 1
+    assert result["lengthCheck"]["result"] == "pass"

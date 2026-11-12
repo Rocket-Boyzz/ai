@@ -26,10 +26,12 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from app import jobs as jobs_module
 from app.agents import elements as elements_module
 from app.agents import trend as trend_agent
+from app.agents.intro_draft import SYSTEM_PROMPT
 from app.classification import category as category_module
 from app.graphs.trend import known_names
 from app.main import app
 from app.trends.validate import validate_reply
+from tests.draft_text import in_range
 from tests.llm_errors import TRANSIENT_ERRORS
 from tests.trend_helpers import (
     FULL,
@@ -69,7 +71,9 @@ def body() -> dict:
 
 @pytest.fixture
 def draft_reply() -> str:
-    return "단호박을 갈아 넣은 찰떡 아이스크림입니다. 쫀득한 식감이 특징입니다."
+    return in_range(
+        "단호박을 갈아 넣은 찰떡 아이스크림입니다. 쫀득한 식감이 특징입니다."
+    )
 
 
 @pytest.fixture
@@ -137,7 +141,9 @@ def company_facts(
     target_fixture="draft_reply",
 )
 def given_draft_reply(draft: str) -> str:
-    return draft
+    # 설명 초안은 공백 포함 100~500자다(ROC-279). 시나리오의 짧은 초안은 브랜드·숫자가 없는 문장을 붙여
+    # 범위 안으로 채운다. 이 시나리오들은 글자 수가 아니라 숫자·브랜드 처리를 보므로 결과가 바뀌지 않는다.
+    return in_range(draft)
 
 
 @given(
@@ -239,7 +245,10 @@ def allowed_facts_sent(body: dict, outcome: SimpleNamespace) -> None:
 
 @then("초안 LLM에 넘긴 입력에 가격·총량·기업 설명이 없다")
 def withheld_facts_not_sent(body: dict, outcome: SimpleNamespace) -> None:
-    sent = "".join(draft_messages(outcome))
+    system, sent = draft_messages(outcome)
+    # 시스템 지시는 서버가 고정한 문장이라 기업 값이 들어갈 수 없다. 글자 수 범위("100~500자", ROC-279)가
+    # 총량 500g과 겹치므로 고정 문장 그대로인지만 보고, 기업 값은 사용자 프롬프트에서 찾는다.
+    assert system == SYSTEM_PROMPT
     amount = body["totalAmount"]
     for text in (
         str(body["price"]),
