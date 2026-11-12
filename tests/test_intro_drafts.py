@@ -351,7 +351,7 @@ def test_count_length_includes_inner_spaces_and_ignores_outer() -> None:
 
 
 @pytest.mark.parametrize(
-    ("text", "in_range"),
+    ("text", "expected_pass"),
     [
         ("가" * 100, True),
         ("가" * 500, True),
@@ -361,13 +361,21 @@ def test_count_length_includes_inner_spaces_and_ignores_outer() -> None:
     ],
     ids=["100", "500", "100-with-spaces", "99", "501"],
 )
-def test_length_boundaries(llm, text, in_range) -> None:
-    llm.replies += [raw_reply(text), *([] if in_range else [raw_reply(DRAFT)]), CLEAN]
+def test_length_boundaries(llm, text, expected_pass) -> None:
+    llm.replies += [
+        raw_reply(text),
+        *([] if expected_pass else [raw_reply(DRAFT)]),
+        CLEAN,
+    ]
 
     job = run()
 
     assert job["status"] == "COMPLETED"
-    assert len(draft_calls(llm)) == job["result"]["attempts"] == (1 if in_range else 2)
+    assert (
+        len(draft_calls(llm))
+        == job["result"]["attempts"]
+        == (1 if expected_pass else 2)
+    )
 
 
 @pytest.mark.parametrize("first", [SHORT, LONG], ids=["short", "long"])
@@ -454,14 +462,16 @@ def test_previous_draft_tags_are_removed_in_retry_prompt(llm) -> None:
     assert retry_user.count("<이전 초안>") == 1
 
 
-def test_retry_llm_error_fails_job_with_attempt_count(llm) -> None:
+def test_llm_error_while_rewriting_fails_job(llm) -> None:
     llm.replies += [raw_reply(SHORT), TRANSIENT_ERRORS["timeout"]()]
 
     job = run()
 
     assert job["status"] == "FAILED"
     assert job["error"]["code"] == "AI_UNAVAILABLE"
-    assert job["error"]["details"] == {"attempts": 2}
+    # details.attempts는 실패한 호출의 시도 횟수다. 글자 수로 다시 쓴 횟수와 섞지 않는다.
+    assert job["error"]["details"] == {"attempts": 1}
+    assert len(draft_calls(llm)) == 2
 
 
 # ---------- LLM 오류 ----------

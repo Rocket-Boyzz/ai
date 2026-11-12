@@ -87,8 +87,9 @@ def logged(name: str, node: Node) -> Node:
     return run
 
 
-def ai_unavailable(message: str, attempts: int = 1) -> JobFailed:
-    return JobFailed("AI_UNAVAILABLE", message, {"attempts": attempts})
+def ai_unavailable(message: str) -> JobFailed:
+    # details.attempts는 실패한 LLM 호출의 시도 횟수다(재시도는 ROC-97). 글자 수로 다시 쓴 횟수는 노드 로그(attempt)에 남긴다.
+    return JobFailed("AI_UNAVAILABLE", message, {"attempts": 1})
 
 
 async def check_input(state: IntroDraftState) -> dict:
@@ -120,7 +121,7 @@ async def write_draft(state: IntroDraftState) -> dict:
     except IntroDraftOutputError as exc:
         logger.warning("설명 초안 출력 형식 오류 %s", exc)
         raise ai_unavailable(
-            "AI 응답 형식 오류로 설명 초안을 만들지 못했습니다.", attempt
+            "AI 응답 형식 오류로 설명 초안을 만들지 못했습니다."
         ) from None
     except OpenAIError as exc:
         # LiteLLM 오류는 모두 openai 예외를 이어받는다. 메시지에 키 일부·요청 원문이 섞일 수 있어 종류만 남긴다.
@@ -129,9 +130,7 @@ async def write_draft(state: IntroDraftState) -> dict:
             is_config_error(exc),
             type(exc).__name__,
         )
-        raise ai_unavailable(
-            "AI 호출 오류로 설명 초안을 만들지 못했습니다.", attempt
-        ) from None
+        raise ai_unavailable("AI 호출 오류로 설명 초안을 만들지 못했습니다.") from None
     return {"attempts": attempt, "description": description}
 
 
