@@ -6,6 +6,8 @@
   설정된 키·토큰의 실제 값(OPENAI_API_KEY·LANGSMITH_API_KEY·AI_SERVICE_TOKEN).
 - 개인정보(2026-11-09 사용자 결정): 이메일, 휴대전화 번호. 기업이 상품 정보에 적은 연락처도 가린다.
   소비자 개인정보는 애초에 프롬프트에 넣지 않는다(ROC-96).
+- 이미지 데이터(ROC-302): 대표 이미지의 base64(data URL 포함). 크기만 남기고 본문은 지운다. 작업 결과·그래프 상태·
+  비전 검사 입력에 실리는 값이 로그와 LangSmith에 그대로 나가지 않게 한다.
 
 LLM에 보내는 실제 프롬프트는 바꾸지 않는다. 기록(로그·추적)에 남는 값만 가린다.
 """
@@ -30,6 +32,10 @@ EXTRA_RULES = [
         r"(?<![\w+])(?:\+?82[-.\s]?1[016789]|01[016789])[-.\s]?\d{3,4}[-.\s]?\d{4}(?!\d)"
     ),
 ]
+# 이미지 base64: data URL 전체, 또는 공백 없이 이어지는 base64 글자가 길게(200자 이상) 이어진 구간.
+# 일반 글에는 공백이 있어 이 길이로 이어지지 않는다. 내용 없이 길이만 남긴다.
+IMAGE_DATA_URL = re.compile(r"data:image/[A-Za-z0-9.+-]+;base64,[A-Za-z0-9+/_=-]*")
+LONG_BASE64 = re.compile(r"[A-Za-z0-9+/_-]{200,}={0,2}")
 # 가릴 것이 있을 수 있는 문자열인지 빠르게 거른다(로그마다 규칙 전부를 돌리지 않으려고).
 # 기본 비밀값 규칙·추가 규칙이 잡는 모양의 공통 조각이다. 놓치면 가리지 않으므로 넓게 둔다.
 MAYBE_SENSITIVE = re.compile(
@@ -59,10 +65,22 @@ def _sorted_secrets(values: tuple[str, ...]) -> tuple[str, ...]:
     )
 
 
+def _image_mask(match: re.Match[str]) -> str:
+    return f"[이미지 데이터 {len(match.group(0))}자]"
+
+
+def mask_image_data(text: str) -> str:
+    """이미지 base64(data URL 포함)를 `[이미지 데이터 N자]`로 바꾼다. 짧은 글은 검사 없이 지나간다."""
+    if len(text) < 200:
+        return text
+    return LONG_BASE64.sub(_image_mask, IMAGE_DATA_URL.sub(_image_mask, text))
+
+
 def redact(text: str) -> str:
-    """문자열 안의 비밀값·이메일·휴대전화를 가린다."""
+    """문자열 안의 비밀값·이메일·휴대전화·이미지 base64를 가린다."""
     if not text:
         return text
+    text = mask_image_data(text)
     # 실제 키 값은 규칙보다 먼저 지운다(규칙이 키의 일부만 가리면 나머지가 남을 수 있다).
     secrets = _secret_values()
     for value in secrets:
