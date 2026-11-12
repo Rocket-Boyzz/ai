@@ -1,7 +1,8 @@
 """아이디어 상품 시드(products.json)의 대표 이미지를 서비스와 같은 프롬프트로 만든다(ROC-305).
 
 기업이 상품 정보를 입력해 "AI로 만들기"를 누르는 흐름(ROC-300 ADR `docs/adr/2026-11-12-product-image-generation.md`)과
-같은 입력·같은 프롬프트 파일을 쓴다. 프롬프트는 서비스 구현(ROC-302)과 함께 쓰려고 `app/prompts/`에 둔다.
+같은 입력·같은 프롬프트 파일·같은 세부 카테고리별 포장 형태 표를 쓴다. 프롬프트는 서비스 구현(ROC-302)과 함께 쓰려고 `app/prompts/`에 둔다.
+(2026-11-12 프롬프트 교체: 이미 만든 시드 이미지는 그대로 두고, 다시 만들 때부터 새 프롬프트를 쓴다.)
 
 실행(ai 저장소 루트에서, OPENAI_API_KEY가 환경에 있어야 한다):
     uv run python seed/idea_products/generate_images.py --out <폴더> --keys morakdam-01,wasakdang-01
@@ -19,7 +20,7 @@
 
 검수: CHECK_MODEL이 결과를 보고 제목·다른 글자·실제 브랜드 흔적·음식·배경을 판정한다(app/prompts/image_check_system.md).
 시드는 통과하지 못하면 다시 만든다(상품당 생성 최대 MAX_ATTEMPTS번 = 처음 1 + 다시 2, Jira ROC-305).
-서비스는 다시 만들지 않고 경고만 보인다(ADR §2). 버린 이미지는 지우지 않고 <out>/unselected/로 옮긴다.
+서비스는 자동 검사·재생성을 하지 않는다(ai ADR 2026-11-12-image-generation-prompt-and-no-check). 버린 이미지는 지우지 않고 <out>/unselected/로 옮긴다.
 
 출력: <out>/<상품 key>.png, <out>/manifest.jsonl(시도마다 프롬프트 버전·검수·사용량), <out>/review_list.csv
 """
@@ -38,6 +39,8 @@ from string import Template
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
+from app import image_prompts
+from app.image_prompts import PROMPT_VERSIONS, style_of
 from app.prompt_tags import strip_prompt_tags
 
 SEED_FILE = Path(__file__).resolve().parent / "products.json"
@@ -49,21 +52,10 @@ MAX_ATTEMPTS = 3
 IMAGE_COST_USD = (
     0.05  # 가격표에 없는 이미지 모델 1장 추정 단가(ADR §2 IMAGE_COST_USD와 같음)
 )
-NO_KEYWORDS = "없음"
-# 프롬프트 파일(image_draft_*.md, image_check_system.md)을 바꾸면 날짜를 고친다.
-PROMPT_VERSIONS = {
-    "package": "image-package-2026-11-12-1",
-    "combo": "image-combo-2026-11-12-1",
-}
+# 생성 프롬프트 버전·템플릿·스타일 표는 서비스(ROC-302)와 같은 값을 쓴다(app/image_prompts.py).
+# 생성 프롬프트(image_draft_*.md)를 바꾸면 거기 PROMPT_VERSIONS의 날짜를, 검수 프롬프트(image_check_system.md)를 바꾸면 아래 날짜를 고친다.
 # -2: 음식을 담은 그릇을 소품으로 판정하던 오탐을 막음(파일럿에서 김말이 접시 3번 오탐)
 CHECK_PROMPT_VERSION = "image-check-2026-11-12-2"
-COMBO_MID_CODES = {"50014240", "50000026"}  # 밀키트, 냉동/간편조리식품
-TEMPLATES = {
-    style: Template(
-        (PROMPT_DIR / f"image_draft_{style}.md").read_text(encoding="utf-8")
-    )
-    for style in PROMPT_VERSIONS
-}
 CHECK_TEMPLATE = Template(
     (PROMPT_DIR / "image_check_system.md").read_text(encoding="utf-8")
 )
@@ -92,10 +84,6 @@ CHECK_SCHEMA = {
 }
 
 
-def style_of(mid_category_code: str) -> str:
-    return "combo" if mid_category_code in COMBO_MID_CODES else "package"
-
-
 def load_products() -> dict[str, dict]:
     """시드 상품을 서비스 요청 모양(name·categoryName·midCategoryCode·keyFeatures·keywords)으로 꺼낸다."""
     seed = json.loads(SEED_FILE.read_text(encoding="utf-8"))
@@ -113,14 +101,15 @@ def load_products() -> dict[str, dict]:
 
 
 def build_prompt(request: dict) -> tuple[str, str]:
-    """기업 입력은 <입력> 밖으로 빠져나가지 못하게 태그를 지운 뒤 넣는다(ADR-017)."""
+    """서비스와 같은 함수로 프롬프트를 채운다(app/image_prompts.py). 포장 형태·접시류는 categoryName 표에서 고른다."""
     style = style_of(request["midCategoryCode"])
     keywords = [strip_prompt_tags(k).strip() for k in request.get("keywords", [])]
-    prompt = TEMPLATES[style].substitute(
-        name=strip_prompt_tags(request["name"]),
-        category_name=strip_prompt_tags(request["categoryName"]),
-        key_features=strip_prompt_tags(request["keyFeatures"]),
-        keywords=", ".join(k for k in keywords if k) or NO_KEYWORDS,
+    prompt = image_prompts.build_prompt(
+        style,
+        request["name"],
+        request["categoryName"],
+        request["keyFeatures"],
+        [k for k in keywords if k],
     )
     return style, prompt
 

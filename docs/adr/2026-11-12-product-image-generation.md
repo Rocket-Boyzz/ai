@@ -1,6 +1,6 @@
 # 대표 이미지 생성: 상품 정보로만 카테고리별 스타일 1장 생성, 재시도 2회(입력이 바뀔 때만), 올린 사진은 AI 처리 없이 운영자가 확인, 적용하지 않은 생성 이미지 정리
 
-- 상태: 확정 (§3 기업 하루 상한을 세는 방식은 대체됨 → [2026-11-12-image-generation-daily-limit-counting.md](2026-11-12-image-generation-daily-limit-counting.md))
+- 상태: 확정 (§3 기업 하루 상한을 세는 방식은 대체됨 → [2026-11-12-image-generation-daily-limit-counting.md](2026-11-12-image-generation-daily-limit-counting.md) · §2 생성 프롬프트와 자동 검사(`check`)·§6 경고 칸은 대체됨 → [2026-11-12-image-generation-prompt-and-no-check.md](2026-11-12-image-generation-prompt-and-no-check.md))
 - 날짜: 2026-11-12
 - 범위: ai · backend · frontend (흐름·API 계약)
 - 결정한 사람: 조승현
@@ -29,7 +29,7 @@ FR-020은 "이미지 생성 도구로 대표 이미지 1장을 생성하고, 기
    - `result.image.base64`를 풀어 형식을 내용으로 다시 검사한다(`ImageFormat`, 업로드와 같은 규칙).
    - 저장소에 `product-images/{imageId}.webp`로 올린다.
    - `productImage`(`imageType = generated`, `companyId` = 요청 기업)를 저장하고 생성 기록(§4)을 완료로 바꾼다.
-   - 작업 결과를 `{ image: { id, url, mimeType }, style, check, attemptNo, remainingRetries }`로 바꿔 보관한다. **base64는 FE에 보내지 않고 BE 보관소에도 남기지 않는다.**
+   - 작업 결과를 `{ image: { id, url, mimeType }, style, attemptNo, remainingRetries }`로 바꿔 보관한다. **base64는 FE에 보내지 않고 BE 보관소에도 남기지 않는다.**
    - 저장에 실패하면 작업을 `FAILED`(`UPLOAD_FAILED`)로 보이고, 실패한 시도이므로 횟수에 넣지 않는다(§3).
 4. 적용: 기업이 결과의 `image.id`를 수정본 저장(`mainProductImageId`)에 넣는다. 새 "적용" API는 만들지 않는다. 생성 이미지는 `companyId`가 요청 기업이라 기존 소유 검사를 그대로 통과한다.
 5. 기업이 올린 사진(`imageType = upload`)은 이 흐름과 관계없다. 지금처럼 업로드 → 수정본 저장 → 진열 요청 → 운영자 심사로 가고, AI 처리·검사를 하지 않는다.
@@ -45,6 +45,10 @@ FR-020은 "이미지 생성 도구로 대표 이미지 1장을 생성하고, 기
 | `keyFeatures` | 필수 | 기업이 쓴 특징(문자열) |
 | `keywords` | 선택 | 문자열 목록, 10개 이하 |
 
+- 보완(2026-11-12, ROC-302): AI 서버는 입력 크기·형식 상한을 검사하고 넘으면 400 `INVALID_INPUT`으로 돌려준다(앞뒤 공백을 뺀 길이). 설명 초안과 같은 상한이다. 결정 변경이 아니라 구현 기준의 보완이다.
+  - `name` 50자, `categoryName` 50자, `keyFeatures` 500자, `keywords` 10개 × 키워드당 20자
+  - `midCategoryCode`는 숫자 8~10자리(네이버 카테고리 코드). 숫자로 와도 문자열로 본다
+
 - 가격·용량(`unitLabel`·`totalAmount`)·설명은 받지 않는다. 이미지에 숫자를 넣지 않기 위해서다(ROC-156에서 모델이 중량·칼로리 숫자를 틀리게 그린 문제).
 - 이미지 입력은 받지 않는다. AI 서버는 저장소·DB·외부 URL에 접근하지 않는다(데이터 경계).
 - 스타일(중분류 코드 → 구도). 표에 없는 코드는 `package`.
@@ -57,27 +61,22 @@ FR-020은 "이미지 생성 도구로 대표 이미지 1장을 생성하고, 기
 | 밀키트 | 50014240 | `combo`: 조리된 음식 앞 + 패키지 뒤 왼쪽 |
 | 냉동/간편조리식품 | 50000026 | `combo` |
 
-- 화면 규칙(ROC-156 프롬프트 package-v2.3·combo-v2.3을 옮겨 버전을 붙인다)
+- 화면 규칙(ROC-156 프롬프트 package-v2.3·combo-v2.3의 규칙을 옮긴다) (대체됨 → 새 ADR) 생성 프롬프트 문구·버전(`image-package-2026-11-12-2`·`image-combo-2026-11-12-2`)과 세부 카테고리별 포장 형태 표는 새 ADR 결정 1·2를 따른다. 아래 항목은 그 프롬프트에도 그대로 들어 있다.
   - 회색 콘크리트 배경, 소품 없음, 정사각 1024×1024
   - 실제 브랜드명·로고·상표 없음(MVP정의서 조건)
   - 패키지 제목 = `name`, 숫자(중량·칼로리 등) 없음
   - 마스코트가 필요하면 다른 캐릭터로 새로 그리고, 원래 없으면 넣지 않는다
   - 모델은 `gpt-image-2`(ROC-156과 같다)
-- 결과(`GET /ai/v1/jobs/{jobId}`의 `result`):
+- 결과(`GET /ai/v1/jobs/{jobId}`의 `result`). (대체됨 → 새 ADR) `check`는 없앴다. 결과는 `{ style, promptVersion, image }`다:
   ```json
   {
     "style": "package",
-    "promptVersion": "package-v2.3",
-    "image": { "mimeType": "image/webp", "base64": "...", "width": 1024, "height": 1024 },
-    "check": { "result": "pass", "reasons": [] }
+    "promptVersion": "image-package-2026-11-12-2",
+    "image": { "mimeType": "image/webp", "base64": "...", "width": 1024, "height": 1024 }
   }
   ```
   - 이미지는 WebP(품질 90)로 바꿔 보낸다. PNG(1.5~2MB)를 base64로 보내면 작업 응답이 너무 커진다.
-  - `check`: 비전 LLM이 생성 이미지를 보고 판정한다.
-    - `result`는 `pass` | `warn` | `unchecked`다.
-    - `reasons`는 `brand_trace`(브랜드 흔적), `extra_text`(제목 밖 글자·숫자), `title_mismatch`(제목이 `name`과 다름), `props`(소품) 중 걸린 것이다.
-    - 검사 호출이 실패하면 `unchecked`이고, 작업은 실패시키지 않는다.
-  - **검사는 경고만 한다.** `warn`이어도 다시 만들거나 결과를 막지 않는다(비용, 검사 오탐). 기업이 보고 적용할지 정하고, 운영자 심사가 마지막으로 거른다.
+  - (대체됨 → 새 ADR) `check`(비전 LLM 판정 `pass`·`warn`·`unchecked`, 이유 `brand_trace`·`extra_text`·`title_mismatch`·`props`·`dish_mismatch`)는 없앴다. 생성 이미지는 자동으로 검사하지 않고, 기업이 직접 보고 적용하며 운영자 심사가 마지막으로 거른다.
 - 시간 상한: 이미지 생성 호출은 `IMAGE_TIMEOUT_SECONDS`(기본 180초)를 넘으면 작업을 `FAILED`(`IMAGE_GENERATION_FAILED`)로 끝낸다. LLM 호출 상한(`LLM_TIMEOUT_SECONDS`, 60초)과 따로 둔다. 이미지 생성은 30~90초가 걸린다.
 - 결과 보관: 이 작업의 결과 이미지는 끝난 뒤 15분만 보관한다(`IMAGE_RESULT_TTL_SECONDS`, 기본 900). 지나면 `result`의 이미지를 지우고 작업을 `FAILED`(`RESULT_EXPIRED`)로 바꾼다.
   - 이유: AI 작업은 프로세스 메모리에만 있고 끝난 작업을 지우지 않는다. 이미지 base64가 쌓이면 메모리가 커진다.
@@ -86,9 +85,9 @@ FR-020은 "이미지 생성 도구로 대표 이미지 1장을 생성하고, 기
   - 필수 누락: 400 `REQUIRED_FIELD_MISSING`(`details.fields`)
   - 예산 초과: 503 `AI_BUDGET_EXCEEDED`(접수 때)
   - 생성 호출 실패·시간 초과: 작업 `FAILED` + `IMAGE_GENERATION_FAILED`
-- 예산: 생성·검사 비용을 작업 사용량과 월 누적에 더한다. 가격표에 없는 이미지 모델은 설정 단가(`IMAGE_COST_USD`, 기본 0.05)로 센다. 1회 약 $0.04~0.05 + 검사 비용이다.
+- 예산: 생성 비용을 작업 사용량과 월 누적에 더한다((대체됨 → 새 ADR) 검사 호출이 없어 검사 비용은 없다). 가격표에 없는 이미지 모델은 설정 단가(`IMAGE_COST_USD`, 기본 0.05)로 센다. 1회 약 $0.04~0.05다.
 - 추적: LangSmith·로그에 base64를 남기지 않는다(길이·형식만).
-- mock(`LLM_MODE=mock`, QA 환경 전용): 이미지 모델과 검사 LLM을 부르지 않는다. 스타일별 고정 샘플 WebP(`package`·`combo`)와 `check: { result: "pass", reasons: [] }`를 돌려준다. 샘플 파일은 저장소에 넣어 둔다.
+- mock(`LLM_MODE=mock`, QA 환경 전용): 이미지 모델을 부르지 않는다. 스타일별 고정 샘플 WebP(`package`·`combo`)를 돌려준다. 샘플 파일은 저장소에 넣어 둔다.
 
 ### 3. 백엔드 `POST /api/v1/product-image-generations`
 요청:
@@ -127,7 +126,7 @@ FR-020은 "이미지 생성 도구로 대표 이미지 1장을 생성하고, 기
   5. 같은 그룹에 진행 중(10분 안의 `requested`) 시도가 있음: 409 `IMAGE_GENERATION_IN_PROGRESS`. 두 번 눌러 횟수를 두 번 쓰는 것을 막는다.
   6. 보관소 자리 없음: 503 `AI_UNAVAILABLE`. 이후 AI 접수 오류는 설명 초안과 같이 그대로 전달한다.
 - 202 응답: `{ jobId, type: "image_draft", status, statusUrl, attemptNo, remainingRetries }`.
-- 작업 조회 완료 결과: `{ image: { id, url, mimeType }, style, check, attemptNo, remainingRetries }`.
+- 작업 조회 완료 결과: `{ image: { id, url, mimeType }, style, attemptNo, remainingRetries }`. ((대체됨 → 새 ADR) `check` 제거)
 
 ### 4. 저장
 - `productImage.imageType`에 `generated`를 더한다(Flyway). `companyId`는 요청 기업이다.
@@ -147,7 +146,6 @@ FR-020은 "이미지 생성 도구로 대표 이미지 1장을 생성하고, 기
   - 인덱스: (`generationGroupId`, `createdAt`), (`companyId`, `createdAt`).
   - 이 표는 AI가 만든 글·판정을 저장하지 않는다. 요청 사실(횟수·입력 지문)과 저장된 파일 연결만 둔다.
   - 이미지 파일은 기업이 쓰는 자산으로 업로드 이미지와 같이 저장한다. 그래서 ADR-007(AI 결과를 DB에 저장하지 않음)과 부딪히지 않는다고 본다.
-  - 자동 검사 결과(`check`)는 작업 결과로만 전달하고 DB에 저장하지 않는다.
 
 ### 5. 정리
 - 1시간마다 도는 정리 작업이 아래 조건을 모두 만족하는 이미지를 저장소에서 지우고 행을 지운다.
@@ -164,9 +162,9 @@ FR-020은 "이미지 생성 도구로 대표 이미지 1장을 생성하고, 기
   - "AI로 만들기"는 사진이 있든 없든 상품 정보로만 새로 만든다. 적용하면 지금 대표 이미지를 바꾼다.
   - 버튼 안내: "상품 정보(상품명·카테고리·특징·키워드)로 대표 이미지를 만듭니다."
   - 필수값(상품명·카테고리·특징)이 비어 있으면 "AI로 만들기"를 막는다.
-- 결과 카드: 이미지, 경고 칸(있을 때만), "적용", "다시 만들기(남은 횟수)". 생성 중에는 진행 표시(설명 초안과 같은 방식)를 보인다.
+- 결과 카드: 이미지, "적용", "다시 만들기(남은 횟수)". (대체됨 → 새 ADR) 경고 칸은 없앴다. 생성 중에는 진행 표시(설명 초안과 같은 방식)를 보인다.
 - 마지막으로 생성한 때의 입력(상품명·카테고리·특징·키워드)과 지금 입력이 같으면 "다시 만들기"를 막고 "입력을 바꾸면 다시 만들 수 있습니다"라고 안내한다. 최종 판단은 BE가 한다(409 `IMAGE_INPUT_UNCHANGED`).
-- `check.result = warn`이면 경고 칸에 이유를 보이고, 적용할 때 한 번 더 확인을 받는다.
+- (대체됨 → 새 ADR) `check.result = warn`이면 경고 칸에 이유를 보이고 적용할 때 한 번 더 확인을 받던 규칙은 없앴다. 적용 확인 창도 없다.
 
 ## 고려한 대안
 - 3장(패키지만·음식만·음식+패키지)을 보여 주고 고르기: 비용이 3배이고, 음식만 구도는 과자·아이스크림처럼 조리하지 않는 상품에 맞지 않다(사용자 결정으로 1장).
@@ -185,12 +183,12 @@ FR-020은 "이미지 생성 도구로 대표 이미지 1장을 생성하고, 기
 - AI가 저장소에 직접 저장: AI 서버에 저장소 권한과 DB 기록이 필요해 경계를 넘는다. 저장은 업로드와 같이 BE가 한다.
 - 끝나지 않은 시도를 BE가 따로 돌며 AI에 물어 정리: 백그라운드 작업이 하나 더 필요하다. 10분 지난 기록을 실패로 보는 것으로 충분하다.
 - 새로 생성할 때 이전 생성 이미지를 바로 삭제: 앞 결과로 돌아갈 수 없다.
-- 자동 검사에 걸리면 AI가 다시 생성: 비용이 늘고 검사 오탐(ROC-156에서 공백·접시를 소품으로 판정)이 있어, 경고만 보이고 기업·운영자가 판단한다.
+- 자동 검사에 걸리면 AI가 다시 생성: 비용이 늘고 검사 오탐(ROC-156에서 공백·접시를 소품으로 판정)이 있다. (대체됨 → 새 ADR) 이후 자동 검사 자체를 없앴다.
 - PNG 그대로 전달: 1.5~2MB가 base64로 더 커져 작업 응답과 BE 보관소 메모리를 키운다.
 
 ## 영향
 - ai(ROC-302)
-  - `POST /ai/v1/image-drafts`, 이미지 프롬프트(package·combo), 비전 검사, WebP 변환(Pillow 의존성 추가)
+  - `POST /ai/v1/image-drafts`, 이미지 프롬프트(package·combo), WebP 변환(Pillow 의존성 추가). (대체됨 → 새 ADR) 비전 검사는 없앴다
   - 시간 상한(`IMAGE_TIMEOUT_SECONDS`)과 결과 보관(`IMAGE_RESULT_TTL_SECONDS`)
   - mock 샘플 이미지, 예산 설정 단가(`IMAGE_COST_USD`), 로그·추적에서 base64 가리기
 - backend(ROC-303)
@@ -209,5 +207,4 @@ FR-020은 "이미지 생성 도구로 대표 이미지 1장을 생성하고, 기
 ## 확인 필요
 - 운영자 심사 상세에 이미지 출처(업로드·생성)를 보여 줄지.
 - 저장해 둔 등록 건을 나중에 다시 열면 FE가 새 그룹을 만든다. 이때 횟수가 다시 3회가 된다(하루 상한이 막는다). 등록 건에 그룹을 이어 붙일지는 실제 사용을 보고 정한다.
-- 자동 검사 `warn` 비율과 오탐을 ROC-302 실측 후 기준을 조정한다.
 - 하루 상한 20회는 비용 기준으로 정한 잠정값이다.
