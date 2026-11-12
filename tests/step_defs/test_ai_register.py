@@ -26,6 +26,7 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from app import jobs as jobs_module
 from app.agents import elements as elements_module
 from app.agents import trend as trend_agent
+from app.agents.intro_draft import SYSTEM_PROMPT
 from app.classification import category as category_module
 from app.graphs.trend import known_names
 from app.main import app
@@ -244,9 +245,10 @@ def allowed_facts_sent(body: dict, outcome: SimpleNamespace) -> None:
 
 @then("초안 LLM에 넘긴 입력에 가격·총량·기업 설명이 없다")
 def withheld_facts_not_sent(body: dict, outcome: SimpleNamespace) -> None:
-    # 기업 입력은 사용자 프롬프트로만 간다. 시스템 지시는 서버가 고정한 문장이고 글자 수 범위("100~500자",
-    # ROC-279)처럼 숫자가 있어 총량 500g과 겹치므로 보지 않는다.
-    sent = "".join(c["messages"][1]["content"] for c in draft_calls(outcome))
+    system, sent = draft_messages(outcome)
+    # 시스템 지시는 서버가 고정한 문장이라 기업 값이 들어갈 수 없다. 글자 수 범위("100~500자", ROC-279)가
+    # 총량 500g과 겹치므로 고정 문장 그대로인지만 보고, 기업 값은 사용자 프롬프트에서 찾는다.
+    assert system == SYSTEM_PROMPT
     amount = body["totalAmount"]
     for text in (
         str(body["price"]),
