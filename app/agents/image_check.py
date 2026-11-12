@@ -19,7 +19,9 @@ logger = logging.getLogger(__name__)
 
 PROMPT_DIR = Path(__file__).resolve().parent.parent / "prompts"
 SYSTEM_PROMPT = (PROMPT_DIR / "image_draft_check_system.md").read_text(encoding="utf-8")
-USER_PROMPT = Template((PROMPT_DIR / "image_draft_check_user.md").read_text(encoding="utf-8"))
+USER_PROMPT = Template(
+    (PROMPT_DIR / "image_draft_check_user.md").read_text(encoding="utf-8")
+)
 # 프롬프트 파일(image_draft_check_*.md)을 바꾸면 날짜를 고친다. 로그에 남는다(ai-agent-rules).
 PROMPT_VERSION = "image-check-2026-11-12"
 SCHEMA_NAME = "image_check"
