@@ -1,11 +1,11 @@
-"""대표 이미지 생성 그래프(2차 상품 등록, ROC-302). 입력 확인(스타일 결정) → 이미지 생성 → WebP 변환 → 검사 순서로 실행한다.
+"""대표 이미지 생성 그래프(2차 상품 등록, ROC-302). 입력 확인(스타일 결정) → 이미지 생성 → WebP 변환 순서로 실행한다.
 
-규칙은 ai ADR 2026-11-12-product-image-generation을 따른다.
-- 스타일은 중분류 코드로 정한다(package·combo). 프롬프트·버전은 시드와 같은 값이다(app/image_prompts.py). 이미지는 한 장만 만들고, 검사에 걸려도 다시 만들지 않는다(재시도 없음).
+규칙은 ai ADR 2026-11-12-product-image-generation과 2026-11-12-image-generation-prompt-and-no-check을 따른다.
+- 스타일은 중분류 코드로 정한다(package·combo). 프롬프트·버전은 시드와 같은 값이다(app/image_prompts.py). 이미지는 한 장만 만들고
+  자동 검사·재생성은 하지 않는다(재생성은 기업이 입력을 바꿔 다시 요청한다).
 - 이미지 생성 호출 실패·시간 초과·형식 오류는 작업을 FAILED(IMAGE_GENERATION_FAILED)로 끝낸다.
-- 검사는 경고만 한다. 검사 호출 실패·형식 오류는 unchecked이고 작업은 COMPLETED다.
 - 결과 이미지는 끝난 뒤 IMAGE_RESULT_TTL_SECONDS가 지나면 jobs.py가 지운다(RESULT_EXPIRED).
-- LLM_MODE=mock이면 이미지 모델·검사 LLM을 부르지 않고 스타일별 고정 샘플과 pass를 돌려준다.
+- LLM_MODE=mock이면 이미지 모델을 부르지 않고 스타일별 고정 샘플을 돌려준다.
 - 이미지 base64는 로그에 남기지 않는다. LangSmith로 가는 노드 입출력에서는 app/redaction.py가 base64를 가린다.
 """
 
@@ -18,8 +18,6 @@ from typing import TypedDict
 from langgraph.graph import END, START, StateGraph
 
 from app import settings
-from app.agents.image_check import PROMPT_VERSION as CHECK_PROMPT_VERSION
-from app.agents.image_check import check_image
 from app.agents.image_draft import (
     ImageGenerationError,
     generate_image,
@@ -48,7 +46,6 @@ class ImageDraftOutput(TypedDict):
     style: str
     promptVersion: str
     image: dict
-    check: dict
 
 
 class ImageDraftState(ImageDraftInput, ImageDraftOutput, total=False):
@@ -146,32 +143,14 @@ async def convert_webp(state: ImageDraftState) -> dict:
     return {"image": image}
 
 
-async def check_draft(state: ImageDraftState) -> dict:
-    logger.info(
-        "이미지 검사 호출 model=%s promptVersion=%s",
-        settings.IMAGE_CHECK_MODEL,
-        CHECK_PROMPT_VERSION,
-    )
-    return {
-        "check": await check_image(
-            state["name"],
-            state["category_name"],
-            state["style"],
-            state["image"]["base64"],
-        )
-    }
-
-
 builder = StateGraph(
     ImageDraftState, input_schema=ImageDraftInput, output_schema=ImageDraftOutput
 )
 builder.add_node("check_input", logged("check_input", check_input))
 builder.add_node("make_image", logged("make_image", make_image))
 builder.add_node("convert_webp", logged("convert_webp", convert_webp))
-builder.add_node("check_draft", logged("check_draft", check_draft))
 builder.add_edge(START, "check_input")
 builder.add_edge("check_input", "make_image")
 builder.add_edge("make_image", "convert_webp")
-builder.add_edge("convert_webp", "check_draft")
-builder.add_edge("check_draft", END)
+builder.add_edge("convert_webp", END)
 image_draft_graph = builder.compile()

@@ -48,19 +48,16 @@ async def complete_json(
     user_prompt: str,
     response_format: dict | None = None,
     reasoning_effort: str | None = None,
-    image_data_url: str | None = None,
 ) -> str | None:
     """JSON 출력으로 한 번 호출하고 응답 본문(JSON 문자열)을 돌려준다.
 
     response_format이 없으면 JSON 객체 모드, json_schema_format()으로 만든 값을 주면 구조화 출력이다.
     reasoning_effort를 주면 추론 모델의 생각 정도로 넘기고, 없으면 보내지 않는다(모델 기본값).
-    image_data_url(`data:image/webp;base64,…`)을 주면 사용자 메시지에 이미지를 함께 보낸다(대표 이미지 검사, ROC-302).
-    이미지 본문은 LangSmith 입력과 로그에 남기지 않고 형식과 길이만 남긴다.
     """
     extra = {"reasoning_effort": reasoning_effort} if reasoning_effort else {}
     messages = [
         {"role": "system", "content": system_prompt},
-        {"role": "user", "content": user_content(user_prompt, image_data_url)},
+        {"role": "user", "content": user_prompt},
     ]
     response_format = response_format or JSON_OBJECT_FORMAT
     # 'openai/gpt-6-luna' → 공급자 openai, 모델 gpt-6-luna. 공급자가 없으면 LiteLLM 기본(openai)이다.
@@ -74,10 +71,7 @@ async def complete_json(
     async with trace(
         name=f"LLM {model_name}",
         run_type="llm",
-        inputs={
-            "messages": trace_messages(messages),
-            "response_format": format_name(response_format),
-        },
+        inputs={"messages": messages, "response_format": format_name(response_format)},
         metadata={
             "ls_provider": provider,
             "ls_model_name": model_name,
@@ -130,41 +124,6 @@ async def complete_json(
             elapsed_ms(started),
         )
     return content
-
-
-def user_content(text: str, image_data_url: str | None) -> str | list[dict]:
-    """이미지가 없으면 글 그대로, 있으면 글 + 이미지 조각 목록(OpenAI 비전 메시지 모양)."""
-    if image_data_url is None:
-        return text
-    return [
-        {"type": "text", "text": text},
-        {"type": "image_url", "image_url": {"url": image_data_url}},
-    ]
-
-
-def image_placeholder(url: str) -> str:
-    """data URL 대신 LangSmith에 남기는 설명. 본문(base64)은 넣지 않는다(ROC-302)."""
-    media_type = url.partition(";")[0].removeprefix("data:") or "unknown"
-    return f"[이미지 {media_type} {len(url)}자]"
-
-
-def trace_messages(messages: list[dict]) -> list[dict]:
-    """LangSmith 입력에 남길 메시지. 이미지 조각의 URL(data URL)을 길이·형식 설명으로 바꾼다. 실제 호출에는 원본을 쓴다."""
-    traced = []
-    for message in messages:
-        content = message["content"]
-        if isinstance(content, list):
-            content = [
-                {
-                    **part,
-                    "image_url": {"url": image_placeholder(part["image_url"]["url"])},
-                }
-                if part.get("type") == "image_url"
-                else part
-                for part in content
-            ]
-        traced.append({**message, "content": content})
-    return traced
 
 
 def format_name(response_format: dict) -> str:
