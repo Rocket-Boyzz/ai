@@ -970,7 +970,7 @@ def top_ages(outcome: SimpleNamespace, term: str, labels: str) -> None:
 IMAGE_REQUIRED_FIELDS = ("name", "categoryName", "midCategoryCode", "keyFeatures")
 # 검사 이유별로 검사 LLM이 돌려줄 판정(판정 자체는 LLM 몫이라 여기서는 결과 처리만 본다).
 CHECK_FINDINGS = {
-    "brand_trace": {"brand_left": True},
+    "brand_trace": {"brand_trace": True},
     "extra_text": {"extra_text": True},
     "title_mismatch": {"title_exact": False},
     "props": {"props_found": True},
@@ -1158,7 +1158,8 @@ def image_is_webp_1024(outcome: SimpleNamespace) -> None:
 
 @then(parsers.re(r'이미지 생성 모델에 넘긴 지시문에 패키지 제목 "(?P<name>.+)"이 있다'))
 def prompt_has_title(world: SimpleNamespace, name: str) -> None:
-    assert f'"{name}"' in image_prompt(world)
+    # 제목은 <입력> 칸 안에 상품명으로 들어간다.
+    assert f"Product name (Korean): {name}" in image_prompt(world)
 
 
 @then(

@@ -25,8 +25,9 @@ CHECK_COST_USD = 0.002
 CLEAN_CHECK = {
     "text_found": "트러플 짜장라면",
     "title_exact": True,
-    "brand_left": False,
     "extra_text": False,
+    "brand_trace": False,
+    "dish_ok": True,
     "props_found": False,
     "problems": [],
 }
