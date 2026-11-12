@@ -378,7 +378,7 @@ Feature: AI 상품 등록 도우미
 
   # 설계 기법: 정상 흐름
   # 기준: AI 서버는 202로 접수하고, 작업 조회 결과에 style·promptVersion·image(WebP 1024×1024 base64)·check를 담는다(ai ADR 결정 2)
-  @TC-AIREG-021 @P2 @FR-020 @AI
+  @TC-AIREG-021 @P2 @FR-020 @AI @todo
   Scenario: 대표 이미지 생성 요청은 바로 접수하고 작업 조회로 WebP 이미지 1장을 돌려준다
     Given 필수 입력이 모두 있는 대표 이미지 생성 요청이 있고
     When 대표 이미지 생성을 요청하면
@@ -415,7 +415,7 @@ Feature: AI 상품 등록 도우미
     And 이미지 생성 모델에 넘긴 지시문에 3900과 500g이 없다
 
   # 설계 기법: 동등 분할 (package 중분류 / combo 중분류 / 표에 없는 코드)
-  # 기준: 중분류 네이버 코드로 스타일을 정하고 표에 없는 코드는 package다. 프롬프트 버전은 image-package-2026-11-12-1·image-combo-2026-11-12-1(ai ADR 결정 2, ROC-302 보완: 시드 이미지 생성(ROC-305)과 같은 프롬프트·버전 값)
+  # 기준: 중분류 네이버 코드로 스타일을 정하고 표에 없는 코드는 package다. 프롬프트 버전은 image-package-2026-11-12-2·image-combo-2026-11-12-2(ai ADR 결정 2, ROC-302 보완: 시드 이미지 생성(ROC-305)과 같은 프롬프트·버전 값)
   # 메모: Jira ROC-304의 "A안·C안"은 처음 검토한 세 구도(패키지만·음식만·음식+패키지) 순서로 보고
   #   A안 = package(패키지만), C안 = combo(조리된 음식 앞 + 패키지 뒤)로 썼다. 맞는지 확인 필요
   # 메모: 표에 없는 코드 00000000은 예시 값이다
@@ -428,17 +428,17 @@ Feature: AI 상품 등록 도우미
 
     Examples:
       | 중분류 코드 | 중분류            | 스타일  | 프롬프트 버전              |
-      | 50013960    | 라면/면류         | package | image-package-2026-11-12-1 |
-      | 50022619    | 스낵/과자         | package | image-package-2026-11-12-1 |
-      | 50023159    | 아이스크림/빙수   | package | image-package-2026-11-12-1 |
-      | 50014240    | 밀키트            | combo   | image-combo-2026-11-12-1   |
-      | 50000026    | 냉동/간편조리식품 | combo   | image-combo-2026-11-12-1   |
-      | 00000000    | 표에 없는 코드    | package | image-package-2026-11-12-1 |
+      | 50013960    | 라면/면류         | package | image-package-2026-11-12-2 |
+      | 50022619    | 스낵/과자         | package | image-package-2026-11-12-2 |
+      | 50023159    | 아이스크림/빙수   | package | image-package-2026-11-12-2 |
+      | 50014240    | 밀키트            | combo   | image-combo-2026-11-12-2   |
+      | 50000026    | 냉동/간편조리식품 | combo   | image-combo-2026-11-12-2   |
+      | 00000000    | 표에 없는 코드    | package | image-package-2026-11-12-2 |
 
   # 설계 기법: 동등 분할 (검사 이유 4종) + 상태 변화 (warn → 다시 만들지 않음)
   # 기준: 비전 검사 result는 pass·warn·unchecked, reasons는 brand_trace·extra_text·title_mismatch·props다.
   #   검사는 경고만 하고 warn이어도 다시 만들거나 결과를 막지 않는다(ai ADR 결정 2 check, ADR-072 결정 5)
-  @TC-AIREG-024 @P1 @FR-020 @AIR-004 @AI
+  @TC-AIREG-024 @P1 @FR-020 @AIR-004 @AI @todo
   Scenario Outline: 생성 이미지가 검사에 걸려도 다시 만들지 않고 경고와 이유를 붙여 끝낸다
     Given 이미지 검사 LLM이 생성 이미지에서 <이유>를 찾고
     When 대표 이미지 생성을 요청하면
@@ -455,7 +455,7 @@ Feature: AI 상품 등록 도우미
 
   # 설계 기법: 예외 흐름 (검사 불가)
   # 기준: 검사 호출이 실패하면 unchecked이고 작업은 실패시키지 않는다(ai ADR 결정 2 check). 설명 초안(TC-AIREG-014, 검사 불가 → FAILED)과 다르게 정했다
-  @TC-AIREG-024 @P1 @FR-020 @AIR-004 @AI
+  @TC-AIREG-024 @P1 @FR-020 @AIR-004 @AI @todo
   Scenario: 이미지 검사 호출이 실패하면 작업을 실패시키지 않고 검사 안 됨으로 끝낸다
     Given 이미지 검사 LLM 호출이 실패하고
     When 대표 이미지 생성을 요청하면
@@ -542,7 +542,7 @@ Feature: AI 상품 등록 도우미
     Then 응답 상태 코드는 202이다
 
   # 기준: 생성·검사 비용을 작업 사용량과 월 누적에 더한다. 가격표에 없는 이미지 모델은 설정 단가 IMAGE_COST_USD(기본 0.05달러)로 센다(ai ADR 결정 2 예산)
-  @TC-AIREG-029 @P2 @FR-020 @NFR-009 @AI
+  @TC-AIREG-029 @P2 @FR-020 @NFR-009 @AI @todo
   Scenario: 대표 이미지 생성 1번의 비용은 이미지 단가와 검사 LLM 비용으로 기록한다
     Given 이미지 생성 단가가 0.05달러로 설정돼 있고
     When 대표 이미지 생성을 요청하면
@@ -553,7 +553,7 @@ Feature: AI 상품 등록 도우미
   # 기준: LLM_MODE=mock(QA 환경 전용)에서는 이미지 모델과 검사 LLM을 부르지 않고 스타일별 고정 샘플 WebP(package·combo)와
   #   check { result: pass, reasons: [] }를 돌려준다. 샘플 파일은 ai 저장소에 둔다(ai ADR 결정 2 mock)
   # 메모: 샘플 파일 경로는 ai(ROC-302) 구현 뒤 기준에 단다. qa Test env(LLM_MODE=mock)에서 생성 → 적용을 @API·@E2E로 확인할 때 이 샘플을 쓴다
-  @TC-AIREG-036 @P2 @FR-020 @AI
+  @TC-AIREG-036 @P2 @FR-020 @AI @todo
   Scenario Outline: mock 모드에서는 스타일별 고정 샘플 이미지를 돌려준다
     Given AI 서버가 LLM_MODE=mock으로 떠 있고
     And 대표 이미지 생성 요청의 중분류 코드가 <중분류 코드>이고
