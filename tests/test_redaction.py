@@ -81,6 +81,42 @@ def test_configured_secret_values_are_masked_even_without_known_shape(
     assert redact("token plain-service-token-value end") == f"token {MASK} end"
 
 
+# 긴 payload(200자 이상)를 가진 JWT. 이미지 base64 규칙이 payload만 먼저 가리고 header·signature를 남기면 안 된다(ROC-302 리뷰).
+JWT_HEADER = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
+JWT_PAYLOAD = "eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6" + "QUJDREVGR0hJSktMTU5PUA" * 14
+JWT_SIGNATURE = "SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJVadQssw5c"
+LONG_JWT = f"{JWT_HEADER}.{JWT_PAYLOAD}.{JWT_SIGNATURE}"
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        "{jwt}",
+        "Authorization: Bearer {jwt}",
+        "요청 token={jwt} 끝",
+        "access_token: {jwt}",
+    ],
+)
+def test_long_jwt_is_masked_whole_without_leaving_header_or_signature(template) -> None:
+    assert len(JWT_PAYLOAD) > 200
+
+    masked = redact(template.format(jwt=LONG_JWT))
+
+    for part in (JWT_HEADER, JWT_PAYLOAD[:40], JWT_SIGNATURE):
+        assert part not in masked
+    assert (
+        "이미지 데이터" not in masked
+    )  # JWT는 비밀값으로 가려지고 이미지 base64로 취급되지 않는다
+
+
+def test_image_base64_is_still_masked_after_secret_rules() -> None:
+    blob = "QUJD" * 200
+    masked = redact(f"결과 {blob} 끝")
+
+    assert blob[:100] not in masked
+    assert masked == f"결과 [이미지 데이터 {len(blob)}자] 끝"
+
+
 @pytest.mark.parametrize(
     "text",
     [

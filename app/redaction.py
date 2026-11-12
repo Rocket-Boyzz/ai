@@ -32,8 +32,9 @@ EXTRA_RULES = [
         r"(?<![\w+])(?:\+?82[-.\s]?1[016789]|01[016789])[-.\s]?\d{3,4}[-.\s]?\d{4}(?!\d)"
     ),
 ]
-# 이미지 base64: data URL 전체, 또는 공백 없이 이어지는 base64 글자가 길게(200자 이상) 이어진 구간.
-# 일반 글에는 공백이 있어 이 길이로 이어지지 않는다. 내용 없이 길이만 남긴다.
+# 이미지 base64: data URL 전체, 또는 공백 없이 이어지는 base64 글자가 길게(200자 이상) 이어진 구간. 내용 없이 길이만 남긴다.
+# 한계: 공백 없는 200자 이상 URL·식별자도 가려질 수 있고, 줄바꿈으로 끊긴 base64는 가려지지 않는다(길이 200자 미만 조각).
+# LONG_BASE64는 비밀값·이메일·전화 규칙을 모두 적용한 뒤에 쓴다. 먼저 쓰면 긴 JWT payload만 가려지고 header·signature가 남는다.
 IMAGE_DATA_URL = re.compile(r"data:image/[A-Za-z0-9.+-]+;base64,[A-Za-z0-9+/_=-]*")
 LONG_BASE64 = re.compile(r"[A-Za-z0-9+/_-]{200,}={0,2}")
 # 가릴 것이 있을 수 있는 문자열인지 빠르게 거른다(로그마다 규칙 전부를 돌리지 않으려고).
@@ -69,30 +70,33 @@ def _image_mask(match: re.Match[str]) -> str:
     return f"[이미지 데이터 {len(match.group(0))}자]"
 
 
-def mask_image_data(text: str) -> str:
-    """이미지 base64(data URL 포함)를 `[이미지 데이터 N자]`로 바꾼다. 짧은 글은 검사 없이 지나간다."""
-    if len(text) < 200:
-        return text
-    return LONG_BASE64.sub(_image_mask, IMAGE_DATA_URL.sub(_image_mask, text))
+def mask_data_url(text: str) -> str:
+    """`data:image/…;base64,…` 전체를 `[이미지 데이터 N자]`로 바꾼다. 모양이 정해져 있어 다른 규칙보다 먼저 써도 된다."""
+    return IMAGE_DATA_URL.sub(_image_mask, text) if "data:image/" in text else text
+
+
+def mask_long_base64(text: str) -> str:
+    """공백 없이 이어진 base64 글자 200자 이상 구간을 가린다. 다른 비밀값 규칙을 모두 적용한 뒤에 부른다."""
+    return LONG_BASE64.sub(_image_mask, text) if len(text) >= 200 else text
 
 
 def redact(text: str) -> str:
     """문자열 안의 비밀값·이메일·휴대전화·이미지 base64를 가린다."""
     if not text:
         return text
-    text = mask_image_data(text)
+    text = mask_data_url(text)
     # 실제 키 값은 규칙보다 먼저 지운다(규칙이 키의 일부만 가리면 나머지가 남을 수 있다).
     secrets = _secret_values()
     for value in secrets:
         text = text.replace(value, MASK)
-    if not MAYBE_SENSITIVE.search(text):
-        return text
-    for rule in DEFAULT_SECRET_RULES:
-        replace = (rule.get("replace") or MASK).replace("[SECRET_DETECTED]", MASK)
-        text = rule["pattern"].sub(replace, text)
-    for pattern in EXTRA_RULES:
-        text = pattern.sub(MASK, text)
-    return text
+    if MAYBE_SENSITIVE.search(text):
+        for rule in DEFAULT_SECRET_RULES:
+            replace = (rule.get("replace") or MASK).replace("[SECRET_DETECTED]", MASK)
+            text = rule["pattern"].sub(replace, text)
+        for pattern in EXTRA_RULES:
+            text = pattern.sub(MASK, text)
+    # 이미지 base64는 마지막에 가린다(위 규칙이 긴 JWT 등을 통째로 먼저 가리도록).
+    return mask_long_base64(text)
 
 
 def redact_node(text: str, path: list[str | int]) -> str:
