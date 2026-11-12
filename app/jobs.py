@@ -6,6 +6,9 @@
   멈춘 곳부터 다시 실행한다.
 - WAITING은 IDEA_WAIT_TTL_SECONDS가 지나면 FAILED(WAIT_EXPIRED)가 된다. 작업 조회·이어 가기·새 작업 접수 때 확인한다.
 - 끝난(COMPLETED·FAILED) 작업의 그래프 상태(체크포인트)는 지운다. 작업 결과는 jobs에 남는다.
+- 이미지 작업(image_draft, ROC-302)은 결과에 이미지 base64가 실려 jobs에 쌓이면 메모리가 커지므로, 끝난 뒤
+  IMAGE_RESULT_TTL_SECONDS가 지나면 result를 지우고 FAILED(RESULT_EXPIRED)로 바꾼다. WAITING 만료와 같은 자리
+  (작업 조회·새 작업 접수 때, expire_if_due)에서 확인한다. 지금 몇 초 뒤인지는 resultExpiresAt에 적고 응답에는 넣지 않는다.
 - FAILED 작업에는 다른 작업처럼 error만 둔다. 이어 간 뒤 실패해도 1차 결과(result)는 지운다(백엔드는 WAITING 때 받았다).
 """
 
@@ -37,6 +40,12 @@ WAIT_EXPIRED = (
     "WAIT_EXPIRED",
     "네이버 조회 결과를 기다리는 시간이 지났습니다. 1차 분석부터 다시 요청해 주세요.",
 )
+RESULT_EXPIRED = (
+    "RESULT_EXPIRED",
+    "결과 보관 시간이 지나 이미지를 지웠습니다.",
+)
+# 결과에 이미지가 실려 보관 시간(IMAGE_RESULT_TTL_SECONDS)이 있는 작업 종류
+IMAGE_JOB_TYPE = "image_draft"
 
 
 class JobFailed(Exception):
@@ -155,6 +164,11 @@ async def run_job(
             return
         job["result"] = output
         job["status"] = "COMPLETED"
+        if job["type"] == IMAGE_JOB_TYPE:
+            expires = datetime.now(UTC) + timedelta(
+                seconds=settings.IMAGE_RESULT_TTL_SECONDS
+            )
+            job["resultExpiresAt"] = expires.isoformat(timespec="milliseconds")
         logger.info("작업 완료 %s %s", job_ids(job), budget.usage_text(job))
     except JobFailed as exc:
         # details 전체는 남기지 않는다. failedAttempts 사유에 LLM 응답 조각이 섞인다(ai-agent-rules).
@@ -186,8 +200,27 @@ async def run_job(
             checkpointer.delete_thread(job["jobId"])
 
 
+def expire_result_if_due(job: dict) -> bool:
+    """보관 시간이 지난 이미지 작업의 결과를 지우고 FAILED(RESULT_EXPIRED)로 바꾼다. 바꿨으면 True."""
+    expires_at = job.get("resultExpiresAt")
+    if expires_at is None or datetime.now(UTC) < datetime.fromisoformat(expires_at):
+        return False
+    code, message = RESULT_EXPIRED
+    job["status"] = "FAILED"
+    job["error"] = {"code": code, "message": message, "details": {}}
+    job.pop("result", None)
+    job.pop("resultExpiresAt", None)
+    logger.warning(
+        "작업 결과 보관 시간 지남 jobId=%s type=%s", job["jobId"], job["type"]
+    )
+    return True
+
+
 def expire_if_due(job: dict) -> bool:
-    """기다리는 시간이 지난 WAITING 작업을 FAILED(WAIT_EXPIRED)로 바꾸고 그래프 상태를 지운다. 바꿨으면 True."""
+    """기다리는 시간이 지난 WAITING 작업을 FAILED(WAIT_EXPIRED)로 바꾸고 그래프 상태를 지운다.
+    끝난 이미지 작업은 보관 시간이 지났으면 결과를 지우고 FAILED(RESULT_EXPIRED)로 바꾼다. 바꿨으면 True."""
+    if job["status"] == "COMPLETED":
+        return expire_result_if_due(job)
     if job["status"] != "WAITING":
         return False
     if datetime.now(UTC) < datetime.fromisoformat(job["expiresAt"]):

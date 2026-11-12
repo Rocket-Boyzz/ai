@@ -79,3 +79,15 @@ BANNED_JUDGE_INSIGHT_TIMEOUT_SECONDS = float(
 BANNED_JUDGE_TREND_TIMEOUT_SECONDS = float(
     os.getenv("BANNED_JUDGE_TREND_TIMEOUT_SECONDS") or 25
 )
+
+# 대표 이미지 생성(ROC-302, ai ADR 2026-11-12-product-image-generation). 이미지 모델은 OpenAI Images API를 직접 부른다(LiteLLM을 거치지 않는다).
+# 공급자 접두어 없는 모델 이름이다(OpenAI 이미지 모델 gpt-image-2, ROC-156과 같다).
+IMAGE_MODEL = os.getenv("IMAGE_MODEL") or "gpt-image-2"
+# 생성 이미지를 보고 브랜드·글자·소품을 검사하는 비전 LLM. 이미지 입력과 JSON 스키마 strict 구조화 출력을 지원하는 모델이어야 한다.
+IMAGE_CHECK_MODEL = os.getenv("IMAGE_CHECK_MODEL") or DEFAULT_LLM_MODEL
+# 이미지 생성 호출 한 번의 시간 상한(초). 넘으면 작업이 FAILED(IMAGE_GENERATION_FAILED)다. 이미지 생성은 30~90초가 걸려 LLM 상한(LLM_TIMEOUT_SECONDS)과 따로 둔다.
+IMAGE_TIMEOUT_SECONDS = float(os.getenv("IMAGE_TIMEOUT_SECONDS") or 180)
+# 끝난 이미지 작업의 결과 보관 시간(초). 지나면 result의 이미지를 지우고 작업을 FAILED(RESULT_EXPIRED)로 바꾼다(작업은 프로세스 메모리에 쌓이므로).
+IMAGE_RESULT_TTL_SECONDS = float(os.getenv("IMAGE_RESULT_TTL_SECONDS") or 900)
+# 이미지 1장 생성 비용(USD). 이미지 모델은 LiteLLM 가격표로 셀 수 없어 설정 단가로 월 예산·작업 사용량에 더한다. 1회 약 $0.04~0.05.
+IMAGE_COST_USD = float(os.getenv("IMAGE_COST_USD") or 0.05)

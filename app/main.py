@@ -23,6 +23,7 @@ from starlette.exceptions import HTTPException
 
 from app import budget, settings
 from app.graphs.idea_analysis import idea_analysis_graph
+from app.graphs.image_draft import image_draft_graph
 from app.graphs.insight import insight_graph
 from app.graphs.intro_draft import intro_draft_graph
 from app.graphs.ping import ping_graph
@@ -48,7 +49,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         logger.warning("AI_SERVICE_TOKEN이 비어 있어 서비스 토큰 검증을 하지 않습니다")
     if settings.LLM_MOCK:
         logger.warning(
-            "LLM_MODE=mock: LLM을 부르지 않고 고정 모양 응답을 씁니다(테스트 환경 전용)"
+            "LLM_MODE=mock: LLM·이미지 모델을 부르지 않고 고정 모양 응답(대표 이미지는 샘플)을 씁니다(테스트 환경 전용)"
         )
     if settings.BANNED_JUDGE_MODE_INVALID:
         logger.warning(
@@ -248,6 +249,41 @@ def missing_intro_fields(body: IntroDraftRequest) -> list[str]:
     return sorted(missing, key=order.index)
 
 
+class ImageDraftRequest(BaseModel):
+    """백엔드가 보내는 대표 이미지 생성 본문(ROC-302, ai ADR 2026-11-12-product-image-generation 결정 2).
+
+    필수값은 비었는지 직접 검사해 REQUIRED_FIELD_MISSING으로 돌려주려고 선택으로 받는다. 글자 수 상한은 설명 초안과 같다.
+    가격·용량·설명·이미지는 받지 않는다. 모르는 필드는 거절하지 않고 무시한다(백엔드 접수가 400으로 실패하지 않게).
+    midCategoryCode는 스타일을 정하는 중분류의 네이버 카테고리 코드다(숫자로 와도 문자열로 본다).
+    """
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    name: str | None = Field(default=None, max_length=INTRO_NAME_MAX_LENGTH)
+    category_name: str | None = Field(default=None, alias="categoryName")
+    mid_category_code: str | int | None = Field(default=None, alias="midCategoryCode")
+    key_features: str | None = Field(
+        default=None, alias="keyFeatures", max_length=INTRO_KEY_FEATURES_MAX_LENGTH
+    )
+    keywords: (
+        list[Annotated[str, StringConstraints(max_length=INTRO_KEYWORD_MAX_LENGTH)]]
+        | None
+    ) = Field(default=None, max_length=INTRO_KEYWORDS_MAX_COUNT)
+
+
+def missing_image_fields(body: ImageDraftRequest) -> list[str]:
+    """빠졌거나 공백뿐인 필수 항목 이름(검사 순서: name, categoryName, midCategoryCode, keyFeatures)."""
+    texts = {
+        "name": body.name,
+        "categoryName": body.category_name,
+        "midCategoryCode": (
+            None if body.mid_category_code is None else str(body.mid_category_code)
+        ),
+        "keyFeatures": body.key_features,
+    }
+    return [name for name, value in texts.items() if not (value or "").strip()]
+
+
 class ServiceCategory(BaseModel):
     id: int
     path: list[
@@ -363,6 +399,34 @@ async def create_intro_draft(
     )
 
 
+@app.post("/ai/v1/image-drafts", status_code=202, response_model=None)
+async def create_image_draft(
+    body: ImageDraftRequest, request: Request, background_tasks: BackgroundTasks
+) -> dict | JSONResponse:
+    missing = missing_image_fields(body)
+    if missing:
+        return error_response(
+            request, 400, *REQUIRED_FIELD_MISSING, {"fields": missing}
+        )
+    # 그래프에는 이미지에 쓰는 항목만 넘긴다.
+    graph_input = {
+        "name": body.name,
+        "category_name": body.category_name,
+        "mid_category_code": str(body.mid_category_code),
+        "key_features": body.key_features,
+        "keywords": body.keywords or [],
+    }
+    if rejected := budget_exceeded(request):
+        return rejected
+    return start_job(
+        background_tasks,
+        "image_draft",
+        image_draft_graph,
+        graph_input,
+        request_id_of(request),
+    )
+
+
 @app.post(
     "/ai/v1/idea-analyses/{job_id}/naver-results", status_code=202, response_model=None
 )
@@ -410,7 +474,9 @@ async def submit_naver_results(
     )
 
 
-INTERNAL_JOB_FIELDS = frozenset({"requestId", "resumeRequestId", "usage"})
+INTERNAL_JOB_FIELDS = frozenset(
+    {"requestId", "resumeRequestId", "usage", "resultExpiresAt"}
+)
 
 
 @app.get("/ai/v1/jobs/{job_id}", response_model=None)
