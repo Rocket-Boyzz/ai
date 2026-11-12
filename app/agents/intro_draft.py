@@ -23,7 +23,7 @@ RETRY_PROMPT = Template(
     (PROMPT_DIR / "intro_draft_retry.md").read_text(encoding="utf-8")
 )
 # 프롬프트 파일(intro_draft_*.md)을 바꾸면 날짜를 고친다. 노드 로그에 남는다(ai-agent-rules).
-PROMPT_VERSION = "intro-draft-2026-11-11-1"
+PROMPT_VERSION = "intro-draft-2026-11-12"
 # 설명 초안 글자 수 범위(공통 ADR-066). 시스템 프롬프트 intro_draft_system.md에도 같은 값이 있다.
 MIN_LENGTH = 100
 MAX_LENGTH = 500
@@ -82,6 +82,7 @@ def build_user_prompt(
     if previous_draft is not None:
         prompt += "\n" + RETRY_PROMPT.substitute(
             previous=strip_input_tags(previous_draft.strip()),
+            # 글자 수는 태그를 지우기 전 초안으로 센다. 결과의 lengthCheck와 같은 값이다.
             length=description_length(previous_draft),
             min=MIN_LENGTH,
             max=MAX_LENGTH,
