@@ -189,5 +189,56 @@ AWS_PROFILE=<프로필> SEED_COMPANY_PASSWORD=<비밀번호>   uv run --script s
   - **backend develop Flyway 전체(V1~V14)로 만든 빈 임시 DB**(임시 backend를 붙여 가입 API까지 사용)에 두 번 적재: 두 번 모두 문제 0건, 행 지문 `270ba8ae2c203b92`로 같음(로컬 DB와도 같음). 행 수 기업 5 · 이미지 25 · 등록 건·수정본·검사·심사 각 25 · 진열 20, 심사 승인 20 · 대기 3 · 반려 2.
   - API: 시드 기업 5곳 로그인 200, 기업 상품 관리(`GET /company/products`) 4개씩, 등록 건(`GET /product-drafts`) 5개씩 상태대로, 대표 이미지 주소 200.
   - 화면: 소비자 상품 목록(소셜 로그인)·기업 상품 관리·운영자 심사 목록을 로컬 화면에서 사용자가 확인했다. 운영자 계정은 가입 API가 없어(backend ADR 2026-10-29-jwt-auth) 확인용 계정을 로컬 DB에만 따로 넣었고 시드에는 넣지 않는다.
-- dev 환경(RDS) 적재는 ROC-308. 같은 key라 이미지는 이미 올린 파일을 그대로 쓴다.
+- dev 환경(RDS) 적재는 11절(ROC-308). 같은 key라 이미지는 이미 올린 파일을 그대로 쓴다.
+
+## 11. dev 환경 적재 (ROC-308)
+
+dev RDS는 프라이빗 서브넷에 있고 backend 서버만 접속한다(infra `docs/deploy-dev.md`). 내 PC에서 SSM 포트 포워딩으로 backend 서버를 거쳐 접속해 10절 스크립트를 그대로 돌린다. dev DB를 초기화한 뒤 다시 넣을 때도 같은 순서다.
+
+### 준비
+- AWS 자격 증명: `ssm:StartSession`, `rds:DescribeDBInstances`·`rds:CreateDBSnapshot`, 이미지 버킷 `product-images/*`의 S3 `HeadObject`·`GetObject`·`PutObject`
+- AWS CLI용 Session Manager 플러그인
+- dev DB 이름·계정·비밀번호: infra `terraform/dev`의 `terraform output -raw db_url`·`db_username`·`db_password`(상태 파일을 가진 infra 담당에게 받는다)
+- 시드 기업 비밀번호(팀에 따로 공유, 저장소에 적지 않음)
+- 팀(BE·infra·QA)에 적재 시각을 알린다. 넣는 즉시 dev 화면에 보인다
+
+### 순서
+1. 대상 찾기
+   ```
+   aws rds describe-db-instances --region ap-northeast-2 --query "DBInstances[].[DBInstanceIdentifier,Endpoint.Address]" --output text
+   aws ec2 describe-instances --region ap-northeast-2 --filters Name=tag:Name,Values=naeil-dev-backend --query "Reservations[].Instances[].InstanceId" --output text
+   ```
+2. 백업: 수동 스냅샷을 만들고 `available`까지 기다린다(dev RDS는 자동 백업 1일·삭제 보호 꺼짐).
+   ```
+   aws rds create-db-snapshot --region ap-northeast-2 --db-instance-identifier <DB 인스턴스> --db-snapshot-identifier <이름>
+   aws rds wait db-snapshot-available --region ap-northeast-2 --db-snapshot-identifier <이름>
+   ```
+3. 터널(별도 터미널, 끝날 때까지 열어 둠)
+   ```
+   aws ssm start-session --region ap-northeast-2 --target <backend 인스턴스> --document-name AWS-StartPortForwardingSessionToRemoteHost --parameters host=<RDS 엔드포인트>,portNumber=5432,localPortNumber=55440
+   ```
+4. 설정 파일(저장소 밖). `DB_URL`의 호스트·포트는 RDS 주소가 아니라 **터널 입구 `localhost:55440`**으로 바꾸고 DB 이름은 그대로 둔다.
+   ```
+   DB_URL=jdbc:postgresql://localhost:55440/<DB 이름>
+   DB_USERNAME=<계정>
+   DB_PASSWORD=<비밀번호>
+   S3_BUCKET=naeil-dev-images-775f66c004ef736927d9019a30
+   S3_REGION=ap-northeast-2
+   IMAGE_PUBLIC_BASE_URL=https://naeil-market.kro.kr
+   ```
+5. 사전 점검(읽기 전용): Flyway 버전, 시드 `loginId`·사업자번호가 이미 있는지, 기존 상품과 이름 겹침, 시드 세부 카테고리 11개가 있는지.
+6. `--dry-run` → 적재(`--api-base https://naeil-market.kro.kr`, 기업 계정은 dev 가입 API로 생김) → 한 번 더 실행해 행 지문이 같은지 본다.
+7. dev 화면 확인: 기업 로그인 후 상품 관리·등록 건, 소비자 목록·상품 상세, 운영자 심사 목록(승인 대기). 이미지가 모두 열리는지.
+8. 터널을 닫고, 임시로 넣은 자격 증명과 설정 파일을 지운다. Jira에 실행 시각·행 수·검사 결과·지문을 남긴다.
+
+### 되돌리기
+- 2번 스냅샷으로 복원하는 것이 가장 확실하다(복원은 새 인스턴스로 만들어지므로 backend 접속 정보를 바꾸는 작업이 따른다. infra와 함께 한다).
+- 배포 뒤 조회·가상 주문이 쌓이면 진열 상품 행은 FK 때문에 지울 수 없다.
+
+### 2026-11-12 실행 결과
+- 스냅샷 `naeil-dev-before-roc308-20261112`(17:04 KST) 뒤 17:13 KST에 적재.
+- 사전 점검: Flyway V14, 시드 `loginId`·사업자번호 중복 0, 기존 상품(11/10 데이터 406개)과 이름 겹침 0, 시드 카테고리 11개 모두 있음(ID가 로컬과 같음).
+- 두 번 실행 모두 검사 문제 0건, 행 지문 `270ba8ae2c203b92`(로컬·임시 DB 검증과 같음). 기업 5 · 등록 건·수정본·검사·심사 각 25 · 진열 20, 심사 승인 20 · 대기 3 · 반려 2. 이미지는 이미 있어 업로드 없음.
+- dev API: 시드 기업 5곳 로그인 200, 상품 관리 4개씩, 등록 건 5개씩 상태대로, 대표 이미지 20장 200. 소비자 목록·상품 상세·운영자 심사 목록은 dev 화면에서 사용자가 확인했다.
+- 적재하는 동안 QA `Test dev` 워크플로(dev 대상 api-tests·e2e)가 `qa_*` 기업과 `[QA]` 상품을 만들고 진열 상품을 내렸다. QA 방침(qa `docs/test-env.md` "dev 서버 대상")대로 남는 데이터이고 시드와 무관하다. 운영자 심사 목록에 남은 QA 진열 요청 정리는 QA와 따로 정한다.
 
