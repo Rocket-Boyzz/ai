@@ -78,7 +78,7 @@ def test_accepted_body_and_full_result_match_contract(world) -> None:
     result = job["result"]
     assert set(result) == {"style", "promptVersion", "image"}
     assert result["style"] == "package"
-    assert result["promptVersion"] == "image-package-2026-11-12-2"
+    assert result["promptVersion"] == "image-package-2026-11-13-1"
     assert {k: v for k, v in result["image"].items() if k != "base64"} == {
         "mimeType": "image/webp",
         "width": 1024,
@@ -93,20 +93,20 @@ def test_accepted_body_and_full_result_match_contract(world) -> None:
 @pytest.mark.parametrize(
     ("code", "style", "version"),
     [
-        ("50013960", "package", "image-package-2026-11-12-2"),
-        ("50022619", "package", "image-package-2026-11-12-2"),
-        ("50023159", "package", "image-package-2026-11-12-2"),
-        ("50014240", "combo", "image-combo-2026-11-12-2"),
-        ("50000026", "combo", "image-combo-2026-11-12-2"),
-        ("00000000", "package", "image-package-2026-11-12-2"),
-        (" 50014240 ", "combo", "image-combo-2026-11-12-2"),
+        ("50013960", "package", "image-package-2026-11-13-1"),
+        ("50022619", "package", "image-package-2026-11-13-1"),
+        ("50023159", "package", "image-package-2026-11-13-1"),
+        ("50014240", "combo", "image-combo-2026-11-13-1"),
+        ("50000026", "combo", "image-combo-2026-11-13-1"),
+        ("00000000", "package", "image-package-2026-11-13-1"),
+        (" 50014240 ", "combo", "image-combo-2026-11-13-1"),
     ],
 )
 def test_style_follows_mid_category_code(world, code, style, version) -> None:
     job = run({**REQUEST, "midCategoryCode": code})
 
     assert (job["result"]["style"], job["result"]["promptVersion"]) == (style, version)
-    assert world.image_calls[0]["prompt"].startswith("Create a photorealistic")
+    assert world.image_calls[0]["prompt"].startswith("A real photograph of")
 
 
 def test_numeric_mid_category_code_is_accepted(world) -> None:
@@ -120,10 +120,14 @@ def test_combo_and_package_use_different_prompts(world) -> None:
     run({**REQUEST, "midCategoryCode": "50014240", "categoryName": "찌개/국"})
 
     package, combo = (call["prompt"] for call in world.image_calls)
-    assert "Package form: a single-serving ramen pouch" in package
+    assert (
+        "Usual package form for this product type: a single-serving ramen pouch"
+        in package
+    )
     assert "Tableware" not in package and "The dish (main subject)" not in package
-    assert "Package form: a rectangular meal-kit box" in combo
-    assert "Tableware:" in combo and "upper left, tilted" in combo
+    assert "Usual package form: a rectangular meal-kit box" in combo
+    assert "Tableware:" in combo
+    assert "Package behind it at the upper left" in combo
 
 
 # ---------- 프롬프트 파일·시드와 공유 ----------
@@ -141,7 +145,12 @@ def test_prompt_files_load_with_the_expected_placeholders() -> None:
             tableware="T1",
         )
         assert "$" not in prompt and "Product name (Korean): N1" in prompt, style
-        assert "Package form: P1" in prompt, style
+        form_line = (
+            "Usual package form for this product type: P1"
+            if style == "package"
+            else "Usual package form: P1"
+        )
+        assert form_line in prompt, style
         assert ("Tableware: T1" in prompt) == (style == "combo"), style
         assert prompt.count("</입력>") == 1
     assert image_prompts.BACKGROUND_PATH.read_bytes() == image_draft.BACKGROUND_PNG
@@ -149,8 +158,8 @@ def test_prompt_files_load_with_the_expected_placeholders() -> None:
 
 def test_prompt_versions_show_the_style() -> None:
     assert image_prompts.PROMPT_VERSIONS == {
-        "package": "image-package-2026-11-12-2",
-        "combo": "image-combo-2026-11-12-2",
+        "package": "image-package-2026-11-13-1",
+        "combo": "image-combo-2026-11-13-1",
     }
 
 
@@ -166,6 +175,7 @@ def test_service_and_seed_script_share_prompts_versions_and_styles() -> None:
     spec.loader.exec_module(seed)
 
     assert seed.PROMPT_VERSIONS is image_prompts.PROMPT_VERSIONS
+    assert seed.IMAGE_MODEL == settings.IMAGE_MODEL  # 이미지 모델도 서비스 설정 한 곳
     assert (
         seed.image_prompts is image_prompts
     )  # 프롬프트 채우기·포장 형태 표도 같은 모듈
@@ -298,11 +308,14 @@ def test_prompt_is_filled_from_the_category_name_table(world) -> None:
     run({**REQUEST, "categoryName": "낯선 분류", "midCategoryCode": "50014240"})
 
     cup, stew, unknown = (call["prompt"] for call in world.image_calls)
-    assert "Package form: a paper cup with a peel-off lid" in cup
-    assert "Package form: a rectangular meal-kit box" in stew
+    assert (
+        "Usual package form for this product type: a paper cup with a peel-off lid"
+        in cup
+    )
+    assert "Usual package form: a rectangular meal-kit box" in stew
     assert "Tableware: a wide shallow hot-pot (jeongol pot)" in stew
     assert "Product type: 찌개/국" in stew
-    assert "Package form: the package form most common" in unknown
+    assert "Usual package form: the package form most common" in unknown
     assert "Tableware: tableware that suits this dish" in unknown
     assert all("$" not in prompt for prompt in (cup, stew, unknown))
 
@@ -339,7 +352,7 @@ def test_image_model_is_called_with_reference_background_and_square_size(
     run()
 
     (call,) = world.image_calls
-    assert call["model"] == settings.IMAGE_MODEL == "gpt-image-2"
+    assert call["model"] == settings.IMAGE_MODEL == "gpt-image-2.5-flare"
     assert call["size"] == "1024x1024"
     (name, data, mime) = call["image"][0]
     assert (name, mime) == ("image_draft_background.png", "image/png")
@@ -375,13 +388,26 @@ def test_company_input_is_data_inside_input_tag_without_facts(world) -> None:
         assert text not in prompt
 
 
-def test_prompt_names_the_title_and_forbids_brand_numbers_and_props(world) -> None:
-    run()
+@pytest.mark.parametrize(
+    ("code", "category_name"),
+    [("50013960", "봉지라면"), ("50014240", "찌개/국")],
+    ids=["package", "combo"],
+)
+def test_prompt_names_the_title_and_forbids_brand_numbers_and_props(
+    world, code, category_name
+) -> None:
+    run({**REQUEST, "midCategoryCode": code, "categoryName": category_name})
 
     prompt = world.image_calls[0]["prompt"]
     assert "Product name (Korean): 트러플 짜장라면" in prompt
-    assert "Product type: 봉지라면" in prompt
-    for rule in ("no brand or company name", "nothing else written", "no props"):
+    assert f"Product type: {category_name}" in prompt
+    # package·combo 프롬프트에 공통으로 있는 규칙만 본다.
+    for rule in (
+        "the only text is the product name in korean",
+        "no brand or company name",
+        "numbers",
+        "no props",
+    ):
         assert rule in prompt.lower()
     assert "No characters or mascots" in prompt
 
@@ -726,7 +752,7 @@ def test_settings_defaults(monkeypatch) -> None:
 
     reloaded = importlib.reload(settings)
     try:
-        assert reloaded.IMAGE_MODEL == "gpt-image-2"
+        assert reloaded.IMAGE_MODEL == "gpt-image-2.5-flare"
         assert not hasattr(reloaded, "IMAGE_CHECK_MODEL")
         assert reloaded.IMAGE_TIMEOUT_SECONDS == 180
         assert reloaded.IMAGE_RESULT_TTL_SECONDS == 900
@@ -865,7 +891,7 @@ def test_image_generation_run_has_prompt_and_length_but_no_base64(
         raw = asyncio.run(image_draft.generate_image("테스트 프롬프트"))
 
     run_ = parent.child_runs[0]
-    assert run_.run_type == "llm" and run_.name == "Image gpt-image-2"
+    assert run_.run_type == "llm" and run_.name == "Image gpt-image-2.5-flare"
     assert run_.inputs["prompt"] == "테스트 프롬프트"
     assert run_.outputs == {"image": {"format": "png", "base64Length": len(raw)}}
     assert run_.extra["metadata"]["usage_metadata"] == {"total_cost": 0.05}
@@ -909,7 +935,7 @@ def test_whole_job_logs_have_no_image_data(world, caplog) -> None:
 
     b64 = job["result"]["image"]["base64"]
     assert b64[:200] not in caplog.text and "data:image" not in caplog.text
-    assert "이미지 생성 model=gpt-image-2" in caplog.text  # 길이·형식은 남는다
+    assert "이미지 생성 model=gpt-image-2.5-flare" in caplog.text  # 길이·형식은 남는다
 
 
 def test_log_filter_masks_base64_even_if_logged_by_mistake(caplog) -> None:

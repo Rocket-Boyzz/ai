@@ -417,7 +417,7 @@ Feature: AI 상품 등록 도우미
     And 이미지 생성 모델에 넘긴 지시문에 3900과 500g이 없다
 
   # 설계 기법: 동등 분할 (package 중분류 / combo 중분류 / 표에 없는 코드)
-  # 기준: 중분류 네이버 코드로 스타일을 정하고 표에 없는 코드는 package다. 프롬프트 버전은 image-package-2026-11-12-2·image-combo-2026-11-12-2(검사 제거 ADR 결정 1, ai app/image_prompts.py)
+  # 기준: 중분류 네이버 코드로 스타일을 정하고 표에 없는 코드는 package다. 프롬프트 버전은 image-package-2026-11-13-1·image-combo-2026-11-13-1(검사 제거 ADR 결정 1, 2026-11-13 모델·프롬프트 교체 ADR, ai app/image_prompts.py)
   # 메모: Jira ROC-304의 "A안·C안"은 처음 검토한 세 구도(패키지만·음식만·음식+패키지) 순서로 보고
   #   A안 = package(패키지만), C안 = combo(조리된 음식 앞 + 패키지 뒤)로 썼다. 맞는지 확인 필요
   # 메모: 표에 없는 코드 00000000은 예시 값이다
@@ -430,12 +430,12 @@ Feature: AI 상품 등록 도우미
 
     Examples:
       | 중분류 코드 | 중분류            | 스타일  | 프롬프트 버전              |
-      | 50013960    | 라면/면류         | package | image-package-2026-11-12-2 |
-      | 50022619    | 스낵/과자         | package | image-package-2026-11-12-2 |
-      | 50023159    | 아이스크림/빙수   | package | image-package-2026-11-12-2 |
-      | 50014240    | 밀키트            | combo   | image-combo-2026-11-12-2   |
-      | 50000026    | 냉동/간편조리식품 | combo   | image-combo-2026-11-12-2   |
-      | 00000000    | 표에 없는 코드    | package | image-package-2026-11-12-2 |
+      | 50013960    | 라면/면류         | package | image-package-2026-11-13-1 |
+      | 50022619    | 스낵/과자         | package | image-package-2026-11-13-1 |
+      | 50023159    | 아이스크림/빙수   | package | image-package-2026-11-13-1 |
+      | 50014240    | 밀키트            | combo   | image-combo-2026-11-13-1   |
+      | 50000026    | 냉동/간편조리식품 | combo   | image-combo-2026-11-13-1   |
+      | 00000000    | 표에 없는 코드    | package | image-package-2026-11-13-1 |
 
   # TC-AIREG-024(생성 이미지 검사·경고·적용 확인 창)는 2026-11-13 삭제했다. 자동 검사를 없앤 ai ADR 2026-11-12-image-generation-prompt-and-no-check 결정 4.
   #   번호는 다시 쓰지 않는다

@@ -2,7 +2,9 @@
 
 기업이 상품 정보를 입력해 "AI로 만들기"를 누르는 흐름(ROC-300 ADR `docs/adr/2026-11-12-product-image-generation.md`)과
 같은 입력·같은 프롬프트 파일·같은 세부 카테고리별 포장 형태 표를 쓴다. 프롬프트는 서비스 구현(ROC-302)과 함께 쓰려고 `app/prompts/`에 둔다.
-(2026-11-12 프롬프트 교체: 이미 만든 시드 이미지는 그대로 두고, 다시 만들 때부터 새 프롬프트를 쓴다.)
+(2026-11-12 당시 프롬프트 교체: 이미 만든 시드 이미지는 그대로 두고, 다시 만들 때부터 새 프롬프트를 쓴다.)
+(2026-11-13 ROC-322: 이미지 모델을 gpt-image-2.5-flare로, 프롬프트를 사실적 촬영 프롬프트로 바꿨다.
+모델은 서비스와 같은 설정(app/settings.py IMAGE_MODEL)을 쓰고 프롬프트도 같은 파일이라, 시드 이미지도 이 설정으로 다시 만들었다. ai ADR `2026-11-13-image-model-flare-and-realistic-prompt`.)
 
 실행(ai 저장소 루트에서, OPENAI_API_KEY가 환경에 있어야 한다):
     uv run python seed/idea_products/generate_images.py --out <폴더> --keys morakdam-01,wasakdang-01
@@ -39,19 +41,18 @@ from string import Template
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from app import image_prompts
+from app import image_prompts, settings
 from app.image_prompts import PROMPT_VERSIONS, style_of
 from app.prompt_tags import strip_prompt_tags
 
 SEED_FILE = Path(__file__).resolve().parent / "products.json"
 PROMPT_DIR = ROOT / "app" / "prompts"
 BACKGROUND = PROMPT_DIR / "image_draft_background.png"
-IMAGE_MODEL = "gpt-image-2"
+# 이미지 모델은 서비스(ROC-302)와 같은 설정(app/settings.py IMAGE_MODEL, 환경변수 IMAGE_MODEL로 바꿀 수 있다)을 쓴다.
+IMAGE_MODEL = settings.IMAGE_MODEL
 CHECK_MODEL = "gpt-6-luna"
 MAX_ATTEMPTS = 3
-IMAGE_COST_USD = (
-    0.05  # 가격표에 없는 이미지 모델 1장 추정 단가(ADR §2 IMAGE_COST_USD와 같음)
-)
+IMAGE_COST_USD = 0.05  # 가격표에 없는 이미지 모델 1장 추정 단가(ADR §2 IMAGE_COST_USD와 같음). 보수적 추정이고 실측은 약 $0.018(2026-11-13)
 # 생성 프롬프트 버전·템플릿·스타일 표는 서비스(ROC-302)와 같은 값을 쓴다(app/image_prompts.py).
 # 생성 프롬프트(image_draft_*.md)를 바꾸면 거기 PROMPT_VERSIONS의 날짜를, 검수 프롬프트(image_check_system.md)를 바꾸면 아래 날짜를 고친다.
 # -2: 음식을 담은 그릇을 소품으로 판정하던 오탐을 막음(파일럿에서 김말이 접시 3번 오탐)

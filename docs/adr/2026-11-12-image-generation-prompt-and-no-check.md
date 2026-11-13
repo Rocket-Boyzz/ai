@@ -1,6 +1,6 @@
 # 대표 이미지 생성: 새 생성 프롬프트와 세부 카테고리별 포장 형태 표, 자동 검사 제거
 
-- 상태: 확정
+- 상태: 확정 (결정 1의 생성 프롬프트 문구와 버전(`image-*-2026-11-12-2`)은 대체됨 → [2026-11-13-image-model-flare-and-realistic-prompt.md](2026-11-13-image-model-flare-and-realistic-prompt.md). 자리표시자·포장 형태 표(결정 2)·검사 제거(결정 4)는 그대로다)
 - 날짜: 2026-11-12
 - 범위: ai · backend · frontend (작업 결과 모양과 화면 흐름이 바뀐다)
 - 결정한 사람: 조승현
@@ -20,7 +20,7 @@
   - 배경 참고 이미지는 표면·빛에만 쓴다. 소품·손·다른 상품·패키지 밖 글자는 없다.
   - 글자는 상품명(제목)만 쓰고 브랜드·로고·영어·숫자·중량·배지·바코드·마스코트는 넣지 않는다.
 - 자리표시자: `$name`, `$category_name`, `$key_features`, `$keywords`, `$package_form`(둘 다), `$tableware`(`combo`만).
-- 프롬프트 버전(결과 `promptVersion`): `image-package-2026-11-12-2`, `image-combo-2026-11-12-2`. 파일을 바꾸면 `app/image_prompts.py`의 `PROMPT_VERSIONS`를 고친다(날짜와 같은 날 번호).
+- 프롬프트 버전(결과 `promptVersion`): `image-package-2026-11-12-2`, `image-combo-2026-11-12-2`. (대체됨 → 2026-11-13 ADR: `image-package-2026-11-13-1`, `image-combo-2026-11-13-1`) 파일을 바꾸면 `app/image_prompts.py`의 `PROMPT_VERSIONS`를 고친다(날짜와 같은 날 번호).
 - 프롬프트·버전·표는 서비스와 시드 스크립트(`seed/idea_products/generate_images.py`)가 같은 모듈(`app/image_prompts.py`)을 쓴다. 이미 만든 시드 이미지는 그대로 두고, 다시 만들 때부터 새 프롬프트가 적용된다.
 
 ### 2. 세부 카테고리별 포장 형태 표
