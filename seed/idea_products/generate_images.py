@@ -3,6 +3,8 @@
 기업이 상품 정보를 입력해 "AI로 만들기"를 누르는 흐름(ROC-300 ADR `docs/adr/2026-11-12-product-image-generation.md`)과
 같은 입력·같은 프롬프트 파일·같은 세부 카테고리별 포장 형태 표를 쓴다. 프롬프트는 서비스 구현(ROC-302)과 함께 쓰려고 `app/prompts/`에 둔다.
 (2026-11-12 프롬프트 교체: 이미 만든 시드 이미지는 그대로 두고, 다시 만들 때부터 새 프롬프트를 쓴다.)
+(2026-11-13 ROC-322: 이미지 모델을 gpt-image-2.5-flare로, 프롬프트를 사실적 촬영 프롬프트로 바꿨다.
+서비스와 같은 모델·같은 프롬프트라 시드 이미지도 이 설정으로 다시 만든다. ai ADR `2026-11-13-image-model-flare-and-realistic-prompt`.)
 
 실행(ai 저장소 루트에서, OPENAI_API_KEY가 환경에 있어야 한다):
     uv run python seed/idea_products/generate_images.py --out <폴더> --keys morakdam-01,wasakdang-01
@@ -46,7 +48,7 @@ from app.prompt_tags import strip_prompt_tags
 SEED_FILE = Path(__file__).resolve().parent / "products.json"
 PROMPT_DIR = ROOT / "app" / "prompts"
 BACKGROUND = PROMPT_DIR / "image_draft_background.png"
-IMAGE_MODEL = "gpt-image-2"
+IMAGE_MODEL = "gpt-image-2.5-flare"
 CHECK_MODEL = "gpt-6-luna"
 MAX_ATTEMPTS = 3
 IMAGE_COST_USD = (

@@ -22,8 +22,8 @@ BACKGROUND_PATH = PROMPT_DIR / BACKGROUND_NAME
 
 # 프롬프트 파일(image_draft_*.md)을 바꾸면 끝의 번호(같은 날 -1, -2 …)나 날짜를 고친다.
 PROMPT_VERSIONS = {
-    "package": "image-package-2026-11-12-2",
-    "combo": "image-combo-2026-11-12-2",
+    "package": "image-package-2026-11-13-1",
+    "combo": "image-combo-2026-11-13-1",
 }
 TEMPLATES = {
     style: Template(
