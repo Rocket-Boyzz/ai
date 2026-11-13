@@ -1,10 +1,10 @@
 name: Request dev deploy
 
-# develop에 push되면 infra 저장소의 Deploy dev 워크플로에 이 레포의 배포를 요청한다.
+# main에 push되면(develop → main 병합 포함) infra 저장소의 Deploy dev 워크플로에 이 레포의 배포를 요청한다(push된 main 커밋을 배포).
 # 실제 빌드·배포·확인은 infra에서 한다: https://github.com/Rocket-Boyzz/infra/actions/workflows/deploy-dev.yml
 on:
   push:
-    branches: [develop]
+    branches: [main]
     paths-ignore:
       - docs/**
       - '**/*.md'
