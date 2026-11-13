@@ -1,6 +1,6 @@
 # 대표 이미지 생성: 상품 정보로만 카테고리별 스타일 1장 생성, 재시도 2회(입력이 바뀔 때만), 올린 사진은 AI 처리 없이 운영자가 확인, 적용하지 않은 생성 이미지 정리
 
-- 상태: 확정 (§3 기업 하루 상한을 세는 방식은 대체됨 → [2026-11-12-image-generation-daily-limit-counting.md](2026-11-12-image-generation-daily-limit-counting.md) · §2 생성 프롬프트와 자동 검사(`check`)·§6 경고 칸은 대체됨 → [2026-11-12-image-generation-prompt-and-no-check.md](2026-11-12-image-generation-prompt-and-no-check.md))
+- 상태: 확정 (§3 기업 하루 상한을 세는 방식은 대체됨 → [2026-11-12-image-generation-daily-limit-counting.md](2026-11-12-image-generation-daily-limit-counting.md) · §2 생성 프롬프트와 자동 검사(`check`)·§6 경고 칸은 대체됨 → [2026-11-12-image-generation-prompt-and-no-check.md](2026-11-12-image-generation-prompt-and-no-check.md) · 이미지 모델(`gpt-image-2`)과 생성 프롬프트 문구·버전은 다시 대체됨 → [2026-11-13-image-model-flare-and-realistic-prompt.md](2026-11-13-image-model-flare-and-realistic-prompt.md))
 - 날짜: 2026-11-12
 - 범위: ai · backend · frontend (흐름·API 계약)
 - 결정한 사람: 조승현
@@ -61,12 +61,12 @@ FR-020은 "이미지 생성 도구로 대표 이미지 1장을 생성하고, 기
 | 밀키트 | 50014240 | `combo`: 조리된 음식 앞 + 패키지 뒤 왼쪽 |
 | 냉동/간편조리식품 | 50000026 | `combo` |
 
-- 화면 규칙(ROC-156 프롬프트 package-v2.3·combo-v2.3의 규칙을 옮긴다) (대체됨 → 새 ADR) 생성 프롬프트 문구·버전(`image-package-2026-11-12-2`·`image-combo-2026-11-12-2`)과 세부 카테고리별 포장 형태 표는 새 ADR 결정 1·2를 따른다. 아래 항목은 그 프롬프트에도 그대로 들어 있다.
+- 화면 규칙(ROC-156 프롬프트 package-v2.3·combo-v2.3의 규칙을 옮긴다) (대체됨 → 새 ADR) 생성 프롬프트 문구·버전(`image-package-2026-11-12-2`·`image-combo-2026-11-12-2`)과 세부 카테고리별 포장 형태 표는 새 ADR 결정 1·2를 따른다(문구·버전은 이후 [2026-11-13 ADR](2026-11-13-image-model-flare-and-realistic-prompt.md)로 한 번 더 바뀌었다). 아래 항목은 그 프롬프트에도 그대로 들어 있다.
   - 회색 콘크리트 배경, 소품 없음, 정사각 1024×1024
   - 실제 브랜드명·로고·상표 없음(MVP정의서 조건)
   - 패키지 제목 = `name`, 숫자(중량·칼로리 등) 없음
   - 마스코트가 필요하면 다른 캐릭터로 새로 그리고, 원래 없으면 넣지 않는다
-  - 모델은 `gpt-image-2`(ROC-156과 같다)
+  - 모델은 `gpt-image-2`(ROC-156과 같다) (대체됨 → [2026-11-13 ADR](2026-11-13-image-model-flare-and-realistic-prompt.md) 모델은 `gpt-image-2.5-flare`)
 - 결과(`GET /ai/v1/jobs/{jobId}`의 `result`). (대체됨 → 새 ADR) `check`는 없앴다. 결과는 `{ style, promptVersion, image }`다:
   ```json
   {
@@ -85,7 +85,7 @@ FR-020은 "이미지 생성 도구로 대표 이미지 1장을 생성하고, 기
   - 필수 누락: 400 `REQUIRED_FIELD_MISSING`(`details.fields`)
   - 예산 초과: 503 `AI_BUDGET_EXCEEDED`(접수 때)
   - 생성 호출 실패·시간 초과: 작업 `FAILED` + `IMAGE_GENERATION_FAILED`
-- 예산: 생성 비용을 작업 사용량과 월 누적에 더한다((대체됨 → 새 ADR) 검사 호출이 없어 검사 비용은 없다). 가격표에 없는 이미지 모델은 설정 단가(`IMAGE_COST_USD`, 기본 0.05)로 센다. 1회 약 $0.04~0.05다.
+- 예산: 생성 비용을 작업 사용량과 월 누적에 더한다((대체됨 → 새 ADR) 검사 호출이 없어 검사 비용은 없다). 가격표에 없는 이미지 모델은 설정 단가(`IMAGE_COST_USD`, 기본 0.05)로 센다. 1회 약 $0.04~0.05다. (대체됨 → [2026-11-13 ADR](2026-11-13-image-model-flare-and-realistic-prompt.md) 모델 변경 뒤 실측은 1장 약 $0.018~0.025이고 기본값 0.05는 보수적 추정으로 둔다)
 - 추적: LangSmith·로그에 base64를 남기지 않는다(길이·형식만).
 - mock(`LLM_MODE=mock`, QA 환경 전용): 이미지 모델을 부르지 않는다. 스타일별 고정 샘플 WebP(`package`·`combo`)를 돌려준다. 샘플 파일은 저장소에 넣어 둔다.
 

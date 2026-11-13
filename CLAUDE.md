@@ -68,15 +68,15 @@
 - 설정: `BANNED_JUDGE_MODE`(`warn` 기본·`off`, 그 밖의 값은 off로 보고 기동 때 경고 로그), `BANNED_JUDGE_MODEL`(기본 `DEFAULT_LLM_MODEL`), `BANNED_JUDGE_INSIGHT_TIMEOUT_SECONDS`(기본 15)·`BANNED_JUDGE_TREND_TIMEOUT_SECONDS`(기본 25). 프롬프트는 `app/prompts/banned_judge_*.md`이고 측정(`evals/judge/`)과 같은 파일이다. 바꾸면 측정을 다시 돌려 확인한다.
 
 ## 대표 이미지 생성 (ROC-302)
-- `POST /ai/v1/image-drafts`(ai ADR `2026-11-12-product-image-generation`, 프롬프트·검사 제거는 `2026-11-12-image-generation-prompt-and-no-check`). 상품명·카테고리·특징·키워드로 카테고리(중분류 코드) 스타일 1장을 만든다. `package`(라면 50013960·스낵 50022619·아이스크림 50023159와 표에 없는 코드)와 `combo`(밀키트 50014240·냉동/간편조리 50000026). 가격·용량·설명·이미지는 받지 않는다. 그래프는 `app/graphs/image_draft.py`(생성 → WebP 변환)이다. 자동 검사·자동 재생성은 없다(재생성은 BE의 기존 규칙대로 기업이 입력을 바꿔서 한다).
-- 생성 프롬프트는 시드 이미지 생성(ROC-305)과 같은 `app/prompts/image_draft_{package,combo}.md`이고, 버전·템플릿·스타일 표와 세부 카테고리별 포장 형태 표(`PACKAGE_FORMS`, backend V12 depth 3 43개)는 `app/image_prompts.py` 한 곳을 서비스와 시드 스크립트가 같이 쓴다. 자리표시자는 `$name`·`$category_name`·`$key_features`·`$keywords`·`$package_form`·`$tableware`(combo)이고, 포장 형태·접시류는 서버가 `categoryName`으로 표에서 채운다(표에 없으면 기본 문구, 새 입력 칸 없음). 결과 `promptVersion`은 `image-package-2026-11-12-2`·`image-combo-2026-11-12-2`이고 프롬프트 파일을 바꾸면 그 값을 고친다. 결과는 `{ style, promptVersion, image: { mimeType, base64, width, height } }`다.
+- `POST /ai/v1/image-drafts`(ai ADR `2026-11-12-product-image-generation`, 프롬프트·검사 제거는 `2026-11-12-image-generation-prompt-and-no-check`, 모델·사실적 촬영 프롬프트로 교체는 `2026-11-13-image-model-flare-and-realistic-prompt`). 상품명·카테고리·특징·키워드로 카테고리(중분류 코드) 스타일 1장을 만든다. `package`(라면 50013960·스낵 50022619·아이스크림 50023159와 표에 없는 코드)와 `combo`(밀키트 50014240·냉동/간편조리 50000026). 가격·용량·설명·이미지는 받지 않는다. 그래프는 `app/graphs/image_draft.py`(생성 → WebP 변환)이다. 자동 검사·자동 재생성은 없다(재생성은 BE의 기존 규칙대로 기업이 입력을 바꿔서 한다).
+- 생성 프롬프트는 시드 이미지 생성(ROC-305)과 같은 `app/prompts/image_draft_{package,combo}.md`이고, 버전·템플릿·스타일 표와 세부 카테고리별 포장 형태 표(`PACKAGE_FORMS`, backend V12 depth 3 43개)는 `app/image_prompts.py` 한 곳을 서비스와 시드 스크립트가 같이 쓴다. 자리표시자는 `$name`·`$category_name`·`$key_features`·`$keywords`·`$package_form`·`$tableware`(combo)이고, 포장 형태·접시류는 서버가 `categoryName`으로 표에서 채운다(표에 없으면 기본 문구, 새 입력 칸 없음). 결과 `promptVersion`은 `image-package-2026-11-13-1`·`image-combo-2026-11-13-1`이고 프롬프트 파일을 바꾸면 그 값을 고친다. 결과는 `{ style, promptVersion, image: { mimeType, base64, width, height } }`다.
 - 이미지 모델은 OpenAI Images API(`images.edit`)를 직접 부르고 배경 참고 이미지(`app/prompts/image_draft_background.png`(시드 이미지 생성과 같은 파일))를 함께 보낸다. 응답은 WebP(품질 90, 1024×1024)로 바꿔 `result.image.base64`에 담는다.
 - 이미지 생성 실패·시간 초과(`IMAGE_TIMEOUT_SECONDS`)는 작업 `FAILED`(`IMAGE_GENERATION_FAILED`)이고 다시 시도하지 않는다. LLM 상한(`LLM_TIMEOUT_SECONDS`)과 따로다.
 - 보관: 끝난 뒤 `IMAGE_RESULT_TTL_SECONDS`가 지나면 `result`의 이미지를 지우고 `FAILED`(`RESULT_EXPIRED`)로 바꾼다. 작업 조회와 새 작업 접수 때 확인한다(`app/jobs.py`). 작업이 프로세스 메모리에 쌓여 이미지가 메모리를 키우지 않게 하려는 것이다.
-- 비용: 이미지 모델은 LiteLLM 가격표에 없어 1장당 `IMAGE_COST_USD`(기본 0.05)를 작업 사용량·월 예산 누적에 더한다(LLM 호출은 없다). 응답을 못 받은 시간 초과 호출은 잡히지 않을 수 있다.
+- 비용: 이미지 모델은 LiteLLM 가격표에 없어 1장당 `IMAGE_COST_USD`(기본 0.05, 실측 약 $0.018~0.025의 보수적 추정)를 작업 사용량·월 예산 누적에 더한다(LLM 호출은 없다). 응답을 못 받은 시간 초과 호출은 잡히지 않을 수 있다.
 - mock(`LLM_MODE=mock`): 이미지 모델을 부르지 않고 스타일별 고정 샘플(`app/assets/image_sample_{package,combo}.webp`)을 돌려준다. 비용은 더하지 않는다.
 - base64는 로그·LangSmith에 남기지 않는다. 이미지 생성 LangSmith 실행에는 프롬프트와 길이·형식만 남기고, 그래프 상태·결과에 실린 base64는 `app/redaction.py`가 `[이미지 데이터 N자]`로 가린다(로그도 같은 규칙).
-- 설정: `IMAGE_MODEL`(기본 `gpt-image-2`), `IMAGE_TIMEOUT_SECONDS`(180), `IMAGE_RESULT_TTL_SECONDS`(900), `IMAGE_COST_USD`(0.05).
+- 설정: `IMAGE_MODEL`(기본 `gpt-image-2.5-flare`), `IMAGE_TIMEOUT_SECONDS`(180), `IMAGE_RESULT_TTL_SECONDS`(900), `IMAGE_COST_USD`(0.05).
 
 ## 메트릭 (Prometheus)
 - 경로: `GET /metrics`(Prometheus 텍스트 형식). API와 같은 포트(8000)이고 인증은 없다. 내부망에서만 열려 있어야 한다(`app/metrics.py`).
