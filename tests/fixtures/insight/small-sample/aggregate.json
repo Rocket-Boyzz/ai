@@ -1,0 +1,36 @@
+{
+  "productId": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+  "range": {"from": "2026-10-19", "to": "2026-11-01", "unit": "week", "timezone": "Asia/Seoul"},
+  "collection": {"listedAt": "2026-10-19T00:00:00Z", "basis": "로그인한 소비자의 상세 조회·가상 구매"},
+  "core": {"views": 128, "purchases": 19, "uniqueViewers": 100, "uniqueBuyers": 15},
+  "conversionRate": 0.15,
+  "trend": [
+    {"period": "2026-10-19", "views": 78, "purchases": 11, "uniqueViewers": 60, "uniqueBuyers": 9, "conversionRate": 0.15},
+    {"period": "2026-10-26", "views": 50, "purchases": 8, "uniqueViewers": 50, "uniqueBuyers": 8, "conversionRate": 0.16}
+  ],
+  "segments": {
+    "ageGroup": [
+      {"group": "10대", "uniqueViewers": 8, "uniqueBuyers": 1, "rate": 0.125, "smallSample": true},
+      {"group": "20대", "uniqueViewers": 21, "uniqueBuyers": 2, "rate": 0.095, "smallSample": true},
+      {"group": "30대", "uniqueViewers": 41, "uniqueBuyers": 11, "rate": 0.268, "smallSample": false},
+      {"group": "40대", "uniqueViewers": 20, "uniqueBuyers": 1, "rate": 0.05, "smallSample": true},
+      {"group": "50대+", "uniqueViewers": 10, "uniqueBuyers": 0, "rate": 0.0, "smallSample": true}
+    ],
+    "gender": [
+      {"group": "여", "uniqueViewers": 60, "uniqueBuyers": 11, "rate": 0.183, "smallSample": false},
+      {"group": "남", "uniqueViewers": 40, "uniqueBuyers": 4, "rate": 0.1, "smallSample": false}
+    ],
+    "ageGroupGender": [
+      {"group": "10대·여", "uniqueViewers": 5, "uniqueBuyers": 1, "rate": 0.2, "smallSample": true},
+      {"group": "10대·남", "uniqueViewers": 3, "uniqueBuyers": 0, "rate": 0.0, "smallSample": true},
+      {"group": "20대·여", "uniqueViewers": 12, "uniqueBuyers": 1, "rate": 0.083, "smallSample": true},
+      {"group": "20대·남", "uniqueViewers": 9, "uniqueBuyers": 1, "rate": 0.111, "smallSample": true},
+      {"group": "30대·여", "uniqueViewers": 29, "uniqueBuyers": 9, "rate": 0.31, "smallSample": true},
+      {"group": "30대·남", "uniqueViewers": 12, "uniqueBuyers": 2, "rate": 0.167, "smallSample": true},
+      {"group": "40대·여", "uniqueViewers": 9, "uniqueBuyers": 0, "rate": 0.0, "smallSample": true},
+      {"group": "40대·남", "uniqueViewers": 11, "uniqueBuyers": 1, "rate": 0.091, "smallSample": true},
+      {"group": "50대+·여", "uniqueViewers": 5, "uniqueBuyers": 0, "rate": 0.0, "smallSample": true},
+      {"group": "50대+·남", "uniqueViewers": 5, "uniqueBuyers": 0, "rate": 0.0, "smallSample": true}
+    ]
+  }
+}

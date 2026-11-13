@@ -1,0 +1,2794 @@
+{
+  "meta": {
+    "date": "2026-11-12",
+    "model": "openai/gpt-6-luna",
+    "decisionModel": "gpt-6-luna",
+    "commit": "64a52cd",
+    "json": "register-2026-11-12.json"
+  },
+  "summary": {
+    "total": 30,
+    "met": 30,
+    "rate": 1.0,
+    "passed": true,
+    "paths": {
+      "idea": {
+        "total": 15,
+        "met": 15
+      },
+      "direct": {
+        "total": 15,
+        "met": 15
+      }
+    },
+    "problemKinds": {},
+    "skipped": 0,
+    "llmCalls": 96,
+    "inputTokens": 160374,
+    "outputTokens": 76141,
+    "costUsd": 0.0531,
+    "costKnownCalls": 126,
+    "seconds": 777.2
+  },
+  "records": [
+    {
+      "case": 1,
+      "path": "idea",
+      "replies": [
+        {
+          "stage": "elements",
+          "content": "{\"elements\":[{\"term\":\"트러플\",\"type\":\"ingredient\",\"fromWord\":\"트러플 향을\",\"alternatives\":[\"송로버섯\"],\"compoundCandidates\":[\"트러플라면\",\"트러플봉지라면\"]},{\"term\":\"짜장\",\"type\":\"ingredient\",\"fromWord\":\"짜장\",\"alternatives\":[\"자장\"],\"compoundCandidates\":[\"짜장라면\",\"짜장봉지라면\"]},{\"term\":\"봉지라면\",\"type\":\"product\",\"fromWord\":\"봉지라면\",\"alternatives\":[],\"compoundCandidates\":[]}]}"
+        },
+        {
+          "stage": "trend",
+          "content": "{\n  \"verdict\": \"봉지라면 관심 흐름은 우호적이나, 재료 관심이 이 조합에 붙는지는 확인이 필요합니다.\",\n  \"insights\": [\n    {\n      \"title\": \"재료 관심의 상대 순위\",\n      \"body\": \"식품 안 비중은 짜장이 2위(91.67%), 트러플이 3위(58.33%)입니다. 문구에서는 짜장을 앞세우고 트러플은 함께 제시하는 구성이 타당합니다.\",\n      \"basis\": [\"F2\", \"F4\"]\n    },\n    {\n      \"title\": \"상품 종류의 관심 방향\",\n      \"body\": \"봉지라면의 최근 4주 클릭 지수는 오름(+10.81%)으로 긍정적인 신호입니다. 다만 식품 안 비중 1위(100.0%)는 상품 낱말 비중이 구조적으로 작게 나온다는 점을 감안하고, 재료 비중과 크기를 맞대지 않습니다.\",\n      \"basis\": [\"F5\", \"F6\"]\n    },\n    {\n      \"title\": \"재료 지표는 보합 판정\",\n      \"body\": \"트러플과 짜장의 최근 4주 클릭 지수는 각각 비슷함(+9.2%, +5.76%)입니다. 재료 관심의 상승 신호로 읽기보다, 식품 안 비중 순위를 문구 우선순위에 활용하는 편이 안전합니다.\",\n      \"basis\": [\"F1\", \"F2\", \"F3\"]\n    }\n  ],\n  \"strengths\": [\n    {\n      \"text\": \"봉지라면의 클릭 지수가 최근 4주 오름 판정이어서 상품 종류의 관심 방향이 우호적입니다.\",\n      \"basis\": [\"F5\"]\n    }\n  ],\n  \"weaknesses\": [\n    {\n      \"text\": \"재료 지표는 식품 분야 전체의 관심이므로 이 상품과의 연결을 보여주지 않습니다. 재료 조합을 앞세우는 판단에는 별도 확인이 필요합니다.\",\n      \"code\": \"LLM\",\n      \"basis\": [\"F1\", \"F2\", \"F3\", \"F4\"]\n    }\n  ],\n  \"actions\": [\n    {\n      \"kind\": \"제안\",\n      \"text\": \"상품명에는 ‘짜장 봉지라면’을 앞에 두고, 상세 첫 줄에는 ‘트러플 향을 더한 짜장 봉지라면’을 사용해 두 요소를 함께 전달합니다.\",\n      \"basis\": [\"F2\", \"F4\"]\n    },\n    {\n      \"kind\": \"가상 쇼핑몰 확인\",\n      \"text\": \"가상 쇼핑몰에서 짜장을 강조한 문구와 트러플 향을 강조한 문구 두 안을 비교해 조회와 가상 구매 반응을 확인합니다.\",\n      \"basis\": [\"F2\", \"F4\"]\n    },\n    {\n      \"kind\": \"가설 확인\",\n      \"text\": \"‘트러플 향’을 강조하는 편이 재료명만 제시하는 것보다 관심을 끈다는 가설을 세우고, 가상 쇼핑몰에서 두 문구의 조회와 가상 구매 반응을 비교합니다.\",\n      \"basis\": []\n    }\n  ]\n}"
+        },
+        {
+          "stage": "draft",
+          "content": "{\"description\":\"트러플 향을 더한 짜장 소스와 쫄깃한 면이 어우러진 봉지 라면입니다. 짜장 소스의 향과 면의 쫄깃한 식감을 함께 즐길 수 있어, 트러플과 짜장의 조합이 특징인 제품입니다.\"}"
+        },
+        {
+          "stage": "draft",
+          "content": "{\"description\":\"트러플 향을 더한 짜장 소스와 쫄깃한 면을 함께 즐기는 라면입니다. 짜장 소스에 더해진 트러플 향과 면의 쫄깃한 식감이 이 상품의 핵심 특징입니다. 소스의 향과 면의 식감을 함께 맛볼 수 있는 짜장 라면으로, 트러플과 짜장의 조합을 중심으로 즐기는 상품입니다.\"}"
+        },
+        {
+          "stage": "check",
+          "content": "{\"hits\": []}"
+        }
+      ],
+      "usage": [
+        {
+          "input_tokens": 1881,
+          "output_tokens": 0,
+          "total_tokens": 1881,
+          "total_cost": 0.0001881
+        },
+        {
+          "input_tokens": 961,
+          "output_tokens": 488,
+          "total_tokens": 1449,
+          "total_cost": 0.0003401
+        },
+        {
+          "input_tokens": 3086,
+          "output_tokens": 3036,
+          "total_tokens": 6122,
+          "total_cost": 0.00190368
+        },
+        {
+          "input_tokens": 1548,
+          "output_tokens": 1025,
+          "total_tokens": 2573,
+          "total_cost": 0.00070592
+        },
+        {
+          "input_tokens": 799,
+          "output_tokens": 698,
+          "total_tokens": 1497,
+          "total_cost": 0.0004289
+        },
+        {
+          "input_tokens": 1046,
+          "output_tokens": 524,
+          "total_tokens": 1570,
+          "total_cost": 0.00039267
+        },
+        {
+          "input_tokens": 564,
+          "output_tokens": 31,
+          "total_tokens": 595,
+          "total_cost": 7.19e-05
+        }
+      ],
+      "status": "COMPLETED",
+      "category": {
+        "id": 38,
+        "path": [
+          "식품",
+          "라면/면류",
+          "봉지라면"
+        ],
+        "naverCategoryCode": "50013941",
+        "confidence": 0.99,
+        "needsConfirmation": false
+      },
+      "elements": [
+        {
+          "term": "트러플",
+          "type": "ingredient",
+          "fromWord": "트러플 향을",
+          "alternatives": [
+            "송로버섯"
+          ],
+          "compoundCandidates": [
+            {
+              "product": "봉지라면",
+              "terms": [
+                "트러플봉지라면",
+                "트러플라면"
+              ]
+            }
+          ]
+        },
+        {
+          "term": "짜장",
+          "type": "ingredient",
+          "fromWord": "짜장",
+          "alternatives": [
+            "자장"
+          ],
+          "compoundCandidates": [
+            {
+              "product": "봉지라면",
+              "terms": [
+                "짜장봉지라면",
+                "짜장라면"
+              ]
+            }
+          ]
+        },
+        {
+          "term": "봉지라면",
+          "type": "product",
+          "fromWord": "봉지라면",
+          "alternatives": [],
+          "compoundCandidates": []
+        }
+      ],
+      "elementSource": "llm",
+      "keywords": [
+        "트러플",
+        "짜장",
+        "봉지라면"
+      ],
+      "trend": true,
+      "draft": {
+        "attempts": 2,
+        "description": "트러플 향을 더한 짜장 소스와 쫄깃한 면을 함께 즐기는 라면입니다. 짜장 소스에 더해진 트러플 향과 면의 쫄깃한 식감이 이 상품의 핵심 특징입니다. 소스의 향과 면의 식감을 함께 맛볼 수 있는 짜장 라면으로, 트러플과 짜장의 조합을 중심으로 즐기는 상품입니다.",
+        "lengthCheck": {
+          "result": "pass",
+          "length": 145,
+          "min": 100,
+          "max": 500
+        },
+        "productCheck": {
+          "result": "pass",
+          "hits": []
+        },
+        "unknownNumbers": []
+      },
+      "seconds": 50.8,
+      "met": true,
+      "problems": []
+    },
+    {
+      "case": 2,
+      "path": "idea",
+      "replies": [
+        {
+          "stage": "elements",
+          "content": "{\n  \"elements\": [\n    {\n      \"term\": \"닭가슴살\",\n      \"type\": \"ingredient\",\n      \"fromWord\": \"닭가슴살\",\n      \"alternatives\": [],\n      \"compoundCandidates\": [\"닭가슴살컵라면\"]\n    },\n    {\n      \"term\": \"컵라면\",\n      \"type\": \"product\",\n      \"fromWord\": \"컵라면\",\n      \"alternatives\": [],\n      \"compoundCandidates\": []\n    }\n  ]\n}"
+        },
+        {
+          "stage": "trend",
+          "content": "{\n  \"verdict\": \"닭가슴살과 컵라면의 관심은 모두 오르지만, 두 요소의 조합 관심은 확인되지 않습니다.\",\n  \"insights\": [\n    {\n      \"title\": \"재료 관심은 넓고 오르는 흐름입니다\",\n      \"body\": \"닭가슴살은 식품 안 비중 1위이며, 최근 4주 클릭 지수도 오름(+36.09%)입니다. 다만 이 관심에는 다른 닭가슴살 상품도 포함되므로 이 상품 자체의 관심으로 볼 수 없습니다.\",\n      \"basis\": [\"F1\", \"F2\"]\n    },\n    {\n      \"title\": \"상품 종류도 오르는 흐름입니다\",\n      \"body\": \"컵라면의 최근 4주 클릭 지수는 오름(+22.86%)입니다. 식품 안 비중은 86.19%이며 상품 낱말 비중은 구조적으로 작게 나오므로, 비중만으로 상품 종류의 관심을 낮게 평가하지 않는 편이 타당합니다.\",\n      \"basis\": [\"F3\", \"F4\"]\n    },\n    {\n      \"title\": \"요소별 관심과 조합 관심은 다릅니다\",\n      \"body\": \"닭가슴살과 컵라면은 각각 식품 분야에서 오르는 흐름을 보입니다. 그러나 두 요소가 함께 붙은 검색 자료는 없어, 이 조합이 소비자의 탐색을 끈다고 단정할 수 없습니다.\",\n      \"basis\": [\"F1\", \"F3\"]\n    }\n  ],\n  \"strengths\": [\n    {\n      \"text\": \"닭가슴살은 식품 안 비중 1위이고 최근 4주 클릭 지수도 올라, 재료 표현을 앞세울 근거가 있습니다.\",\n      \"basis\": [\"F1\", \"F2\"]\n    },\n    {\n      \"text\": \"컵라면의 최근 4주 클릭 지수가 올라, 상품 종류 표현도 상품명과 상세 첫 줄에서 분명히 보여 줄 근거가 있습니다.\",\n      \"basis\": [\"F3\"]\n    }\n  ],\n  \"weaknesses\": [],\n  \"actions\": [\n    {\n      \"kind\": \"제안\",\n      \"text\": \"상품명과 상세 첫 줄에 '닭가슴살 컵라면'을 앞세우고, '매콤한'은 보조 표현으로 두어 재료와 상품 종류를 함께 드러냅니다.\",\n      \"basis\": [\"F1\", \"F3\"]\n    },\n    {\n      \"kind\": \"가상 쇼핑몰 확인\",\n      \"text\": \"가상 쇼핑몰에서 '닭가슴살 컵라면'과 '컵라면'을 앞세운 상품명 두 안을 비교해 조회와 가상 구매 반응을 확인합니다.\",\n      \"basis\": [\"F1\", \"F3\"]\n    },\n    {\n      \"kind\": \"가설 확인\",\n      \"text\": \"'매콤한' 표현이 상품 탐색에 도움이 될 수 있다는 가설을 세우고, 가상 쇼핑몰에서 해당 표현이 있는 문구와 없는 문구의 조회와 가상 구매 반응을 비교합니다.\",\n      \"basis\": []\n    }\n  ]\n}"
+        },
+        {
+          "stage": "trend",
+          "content": "{\n  \"verdict\": \"재료와 상품 종류의 관심 방향은 긍정적이지만, 이 조합 자체의 주목도는 확인되지 않습니다.\",\n  \"insights\": [\n    {\n      \"title\": \"닭가슴살 관심은 커지는 흐름입니다\",\n      \"body\": \"식품 분야에서 닭가슴살은 요소 2개 중 비중 1위이며, 최근 4주 클릭 지수도 오릅니다. 재료를 앞세울 근거는 있지만, 이는 닭가슴살이 들어간 여러 상품의 관심을 포함합니다.\",\n      \"basis\": [\"F1\", \"F2\"]\n    },\n    {\n      \"title\": \"컵라면 관심도 오르고 있습니다\",\n      \"body\": \"컵라면의 식품 분야 최근 4주 클릭 지수는 오릅니다. 식품 안 비중은 요소 2개 중 2위이며, 상품 낱말의 비중은 구조적으로 작게 나오므로 이를 재료 관심과 크기로 비교하지 않습니다.\",\n      \"basis\": [\"F3\", \"F4\"]\n    },\n    {\n      \"title\": \"요소의 관심과 조합 관심은 다릅니다\",\n      \"body\": \"닭가슴살과 컵라면 각각의 식품 분야 지표는 긍정적이지만, 이 지표만으로 두 요소를 결합한 상품의 주목도를 확인할 수는 없습니다. 상품 자체의 관심을 별도로 점검하는 편이 안전합니다.\",\n      \"basis\": [\"F1\", \"F2\", \"F3\", \"F4\"]\n    }\n  ],\n  \"strengths\": [\n    {\n      \"text\": \"닭가슴살의 식품 분야 비중이 요소 2개 중 1위이고 클릭 지수도 오르므로, 재료를 기획의 앞부분에 둘 근거가 있습니다.\",\n      \"basis\": [\"F1\", \"F2\"]\n    },\n    {\n      \"text\": \"컵라면의 최근 4주 클릭 지수도 올라 상품 종류의 관심 방향이 긍정적입니다.\",\n      \"basis\": [\"F3\"]\n    }\n  ],\n  \"weaknesses\": [\n    {\n      \"text\": \"지표는 식품 분야의 요소별 관심이며 상품 조합 자체를 보여주지 않으므로, 개별 기획의 주목도를 과대 해석할 위험이 있습니다.\",\n      \"code\": \"LLM\",\n      \"basis\": [\"F1\", \"F2\", \"F3\", \"F4\"]\n    }\n  ],\n  \"actions\": [\n    {\n      \"kind\": \"제안\",\n      \"text\": \"상품명과 상세 첫 줄에 \\\"매콤한 닭가슴살 컵라면\\\"을 사용해 재료와 상품 종류를 함께 제시합니다.\",\n      \"basis\": [\"F1\", \"F2\", \"F3\"]\n    },\n    {\n      \"kind\": \"가상 쇼핑몰 확인\",\n      \"text\": \"가상 쇼핑몰에서 닭가슴살을 앞세운 문구와 컵라면을 앞세운 문구를 비교해 조회와 가상 구매 반응을 확인합니다.\",\n      \"basis\": [\"F1\", \"F2\", \"F3\", \"F4\"]\n    },\n    {\n      \"kind\": \"가상 쇼핑몰 확인\",\n      \"text\": \"가상 쇼핑몰에서 재료와 상품 종류를 함께 담은 이름과 재료를 앞세운 이름을 비교해 조회와 가상 구매 반응을 확인합니다.\",\n      \"basis\": [\"F1\", \"F2\", \"F3\"]\n    }\n  ]\n}"
+        },
+        {
+          "stage": "draft",
+          "content": "{\"description\":\"닭가슴살 건더기를 넣은 매운 국물 라면입니다. 컵 형태로 준비되어 있으며, 매운 국물과 닭가슴살 건더기를 함께 즐길 수 있는 상품입니다. 닭가슴살이 들어간 매운 국물 라면을 찾는 분께 어울리는 컵 형태의 제품입니다.\"}"
+        },
+        {
+          "stage": "check",
+          "content": "{\"hits\":[]}"
+        }
+      ],
+      "usage": [
+        {
+          "input_tokens": 1880,
+          "output_tokens": 0,
+          "total_tokens": 1880,
+          "total_cost": 0.000188
+        },
+        {
+          "input_tokens": 960,
+          "output_tokens": 300,
+          "total_tokens": 1260,
+          "total_cost": 0.000246
+        },
+        {
+          "input_tokens": 3004,
+          "output_tokens": 1940,
+          "total_tokens": 4944,
+          "total_cost": 0.00134542
+        },
+        {
+          "input_tokens": 3052,
+          "output_tokens": 1909,
+          "total_tokens": 4961,
+          "total_cost": 0.00104566
+        },
+        {
+          "input_tokens": 1568,
+          "output_tokens": 1147,
+          "total_tokens": 2715,
+          "total_cost": 0.00076943
+        },
+        {
+          "input_tokens": 796,
+          "output_tokens": 389,
+          "total_tokens": 1185,
+          "total_cost": 0.0002741
+        },
+        {
+          "input_tokens": 541,
+          "output_tokens": 26,
+          "total_tokens": 567,
+          "total_cost": 6.71e-05
+        }
+      ],
+      "status": "COMPLETED",
+      "category": {
+        "id": 39,
+        "path": [
+          "식품",
+          "라면/면류",
+          "컵라면"
+        ],
+        "naverCategoryCode": "50014000",
+        "confidence": 0.96,
+        "needsConfirmation": false
+      },
+      "elements": [
+        {
+          "term": "닭가슴살",
+          "type": "ingredient",
+          "fromWord": "닭가슴살",
+          "alternatives": [],
+          "compoundCandidates": [
+            {
+              "product": "컵라면",
+              "terms": [
+                "닭가슴살컵라면"
+              ]
+            }
+          ]
+        },
+        {
+          "term": "컵라면",
+          "type": "product",
+          "fromWord": "컵라면",
+          "alternatives": [],
+          "compoundCandidates": []
+        }
+      ],
+      "elementSource": "llm",
+      "keywords": [
+        "닭가슴살",
+        "컵라면"
+      ],
+      "trend": true,
+      "draft": {
+        "attempts": 1,
+        "description": "닭가슴살 건더기를 넣은 매운 국물 라면입니다. 컵 형태로 준비되어 있으며, 매운 국물과 닭가슴살 건더기를 함께 즐길 수 있는 상품입니다. 닭가슴살이 들어간 매운 국물 라면을 찾는 분께 어울리는 컵 형태의 제품입니다.",
+        "lengthCheck": {
+          "result": "pass",
+          "length": 120,
+          "min": 100,
+          "max": 500
+        },
+        "productCheck": {
+          "result": "pass",
+          "hits": []
+        },
+        "unknownNumbers": []
+      },
+      "seconds": 60.1,
+      "met": true,
+      "problems": []
+    },
+    {
+      "case": 3,
+      "path": "idea",
+      "replies": [
+        {
+          "stage": "elements",
+          "content": "{\n  \"elements\": [\n    {\"term\": \"단호박\", \"type\": \"ingredient\", \"fromWord\": \"단호박\", \"alternatives\": [], \"compoundCandidates\": [\"단호박아이스크림\"]},\n    {\"term\": \"고구마\", \"type\": \"ingredient\", \"fromWord\": \"고구마\", \"alternatives\": [], \"compoundCandidates\": [\"고구마아이스크림\"]},\n    {\"term\": \"밤\", \"type\": \"ingredient\", \"fromWord\": \"밤을\", \"alternatives\": [], \"compoundCandidates\": [\"밤아이스크림\"]},\n    {\"term\": \"찰떡\", \"type\": \"ingredient\", \"fromWord\": \"찰떡\", \"alternatives\": [], \"compoundCandidates\": [\"찰떡아이스크림\"]},\n    {\"term\": \"아이스크림\", \"type\": \"product\", \"fromWord\": \"아이스크림\", \"alternatives\": [], \"compoundCandidates\": []}\n  ]\n}"
+        },
+        {
+          "stage": "trend",
+          "content": "{\n  \"verdict\": \"단호박·찰떡과 아이스크림의 관심 흐름은 긍정적이지만, 밤은 보조 요소로 다루는 편이 낫습니다.\",\n  \"insights\": [\n    {\n      \"title\": \"단호박은 앞세우고 고구마는 보완합니다\",\n      \"body\": \"단호박은 식품 안 비중 1위이면서 최근 4주 클릭 지수도 오름세입니다. 고구마도 클릭 지수는 올랐지만 식품 안 비중은 4위이므로, 단호박을 중심에 두고 고구마를 보완 요소로 제시하는 구성이 적절합니다.\",\n      \"basis\": [\"F1\", \"F2\", \"F3\", \"F4\"]\n    },\n    {\n      \"title\": \"찰떡은 밤보다 강조 근거가 있습니다\",\n      \"body\": \"찰떡은 클릭 지수가 오르고 식품 안 비중 3위인 반면, 밤은 클릭 지수가 비슷한 흐름이고 비중 5위입니다. 두 재료를 같은 무게로 내세우기보다 찰떡을 강조하고 밤은 보조 요소로 두는 편이 낫습니다.\",\n      \"basis\": [\"F5\", \"F6\", \"F7\", \"F8\"]\n    },\n    {\n      \"title\": \"아이스크림 관심은 별도로 봅니다\",\n      \"body\": \"아이스크림은 최근 4주 클릭 지수가 오르고 식품 안 비중 2위입니다. 다만 상품 낱말 비중은 식품에서 구조적으로 작게 나오므로, 재료의 비중과 직접 비교하지 말고 상품 종류의 관심 흐름으로 참고합니다.\",\n      \"basis\": [\"F9\", \"F10\"]\n    }\n  ],\n  \"strengths\": [\n    {\n      \"text\": \"단호박은 식품 안 비중 1위이며 클릭 지수도 오르고 있어, 상품 소개에서 중심 재료로 앞세울 근거가 있습니다.\",\n      \"basis\": [\"F1\", \"F2\"]\n    },\n    {\n      \"text\": \"찰떡과 아이스크림의 클릭 지수가 모두 오르고 있어, 재료와 상품 종류 양쪽에서 긍정적인 흐름이 확인됩니다.\",\n      \"basis\": [\"F7\", \"F9\"]\n    }\n  ],\n  \"weaknesses\": [\n    {\n      \"text\": \"밤은 식품 안 비중 5위이고 클릭 지수도 비슷한 흐름이므로, 핵심 재료로 강조하면 기획의 주목 요소가 약해질 수 있습니다.\",\n      \"code\": \"LLM\",\n      \"basis\": [\"F5\", \"F6\"]\n    },\n    {\n      \"text\": \"아이스크림의 식품 안 비중은 상품 낱말 특성상 구조적으로 작게 나오므로, 재료 요소와 순위를 견주면 기획 판단이 흐려질 수 있습니다.\",\n      \"code\": \"LLM\",\n      \"basis\": [\"F10\"]\n    }\n  ],\n  \"actions\": [\n    {\n      \"kind\": \"제안\",\n      \"text\": \"상품명과 상세 첫 줄에 \\\"단호박 찰떡 아이스크림\\\"을 제시하고, 고구마와 밤은 뒤이어 소개해 중심 요소가 분명한 구성을 만듭니다.\",\n      \"basis\": [\"F1\", \"F2\", \"F7\", \"F8\"]\n    },\n    {\n      \"kind\": \"가상 쇼핑몰 확인\",\n      \"text\": \"가상 쇼핑몰에서 단호박을 앞세운 문구와 네 재료를 나란히 제시한 문구를 비교해 조회와 가상 구매 반응을 확인합니다.\",\n      \"basis\": [\"F1\", \"F2\", \"F3\", \"F4\", \"F5\", \"F6\", \"F7\", \"F8\"]\n    },\n    {\n      \"kind\": \"가상 쇼핑몰 확인\",\n      \"text\": \"가상 쇼핑몰에서 찰떡 강조 문구와 밤 강조 문구를 비교해 조회와 가상 구매 반응을 확인하고, 어떤 요소를 상세 첫 줄에 둘지 정합니다.\",\n      \"basis\": [\"F5\", \"F6\", \"F7\", \"F8\"]\n    }\n  ]\n}"
+        },
+        {
+          "stage": "draft",
+          "content": "{\"description\":\"단호박과 고구마, 밤을 넣은 쫀득한 찰떡 아이스크림입니다. 찰떡의 쫀득한 특징을 살린 아이스크림으로, 단호박과 고구마, 밤을 함께 즐길 수 있는 상품입니다. 익숙한 재료와 찰떡이 어우러진 간식으로 만나볼 수 있습니다.\"}"
+        },
+        {
+          "stage": "check",
+          "content": "{\"hits\": []}"
+        }
+      ],
+      "usage": [
+        {
+          "input_tokens": 1886,
+          "output_tokens": 0,
+          "total_tokens": 1886,
+          "total_cost": 0.0001886
+        },
+        {
+          "input_tokens": 966,
+          "output_tokens": 721,
+          "total_tokens": 1687,
+          "total_cost": 0.0004571
+        },
+        {
+          "input_tokens": 3262,
+          "output_tokens": 1990,
+          "total_tokens": 5252,
+          "total_cost": 0.00140267
+        },
+        {
+          "input_tokens": 1675,
+          "output_tokens": 853,
+          "total_tokens": 2528,
+          "total_cost": 0.0006358
+        },
+        {
+          "input_tokens": 809,
+          "output_tokens": 433,
+          "total_tokens": 1242,
+          "total_cost": 0.0002974
+        },
+        {
+          "input_tokens": 551,
+          "output_tokens": 12,
+          "total_tokens": 563,
+          "total_cost": 6.11e-05
+        }
+      ],
+      "status": "COMPLETED",
+      "category": {
+        "id": 58,
+        "path": [
+          "식품",
+          "아이스크림/빙수",
+          "아이스크림"
+        ],
+        "naverCategoryCode": "50023080",
+        "confidence": 0.91,
+        "needsConfirmation": false
+      },
+      "elements": [
+        {
+          "term": "단호박",
+          "type": "ingredient",
+          "fromWord": "단호박",
+          "alternatives": [],
+          "compoundCandidates": [
+            {
+              "product": "아이스크림",
+              "terms": [
+                "단호박아이스크림"
+              ]
+            }
+          ]
+        },
+        {
+          "term": "고구마",
+          "type": "ingredient",
+          "fromWord": "고구마",
+          "alternatives": [],
+          "compoundCandidates": [
+            {
+              "product": "아이스크림",
+              "terms": [
+                "고구마아이스크림"
+              ]
+            }
+          ]
+        },
+        {
+          "term": "밤",
+          "type": "ingredient",
+          "fromWord": "밤을",
+          "alternatives": [],
+          "compoundCandidates": [
+            {
+              "product": "아이스크림",
+              "terms": [
+                "밤아이스크림"
+              ]
+            }
+          ]
+        },
+        {
+          "term": "찰떡",
+          "type": "ingredient",
+          "fromWord": "찰떡",
+          "alternatives": [],
+          "compoundCandidates": [
+            {
+              "product": "아이스크림",
+              "terms": [
+                "찰떡아이스크림"
+              ]
+            }
+          ]
+        },
+        {
+          "term": "아이스크림",
+          "type": "product",
+          "fromWord": "아이스크림",
+          "alternatives": [],
+          "compoundCandidates": []
+        }
+      ],
+      "elementSource": "llm",
+      "keywords": [
+        "단호박",
+        "고구마",
+        "밤",
+        "찰떡",
+        "아이스크림"
+      ],
+      "trend": true,
+      "draft": {
+        "attempts": 1,
+        "description": "단호박과 고구마, 밤을 넣은 쫀득한 찰떡 아이스크림입니다. 찰떡의 쫀득한 특징을 살린 아이스크림으로, 단호박과 고구마, 밤을 함께 즐길 수 있는 상품입니다. 익숙한 재료와 찰떡이 어우러진 간식으로 만나볼 수 있습니다.",
+        "lengthCheck": {
+          "result": "pass",
+          "length": 121,
+          "min": 100,
+          "max": 500
+        },
+        "productCheck": {
+          "result": "pass",
+          "hits": []
+        },
+        "unknownNumbers": []
+      },
+      "seconds": 39.0,
+      "met": true,
+      "problems": []
+    },
+    {
+      "case": 4,
+      "path": "idea",
+      "replies": [
+        {
+          "stage": "elements",
+          "content": "{\"elements\":[{\"term\":\"통곡물\",\"type\":\"ingredient\",\"fromWord\":\"통곡물\",\"alternatives\":[],\"compoundCandidates\":[\"통곡물그래놀라\"]},{\"term\":\"그래놀라\",\"type\":\"product\",\"fromWord\":\"그래놀라\",\"alternatives\":[],\"compoundCandidates\":[]}]}"
+        },
+        {
+          "stage": "trend",
+          "content": "{\n  \"verdict\": \"통곡물은 앞세울 만한 재료 신호지만, 그래놀라 지표의 해석에는 한계가 있습니다.\",\n  \"insights\": [\n    {\n      \"title\": \"통곡물의 식품 관심\",\n      \"body\": \"통곡물은 식품 안 비중 순위에서 요소 2개 중 1위로, 재료 자체의 관심이 눈에 띕니다. 다만 식품 지표에는 통곡물이 들어간 다른 상품의 클릭도 포함되므로 이 그래놀라만의 관심으로 볼 수는 없습니다.\",\n      \"basis\": [\"F2\"]\n    },\n    {\n      \"title\": \"그래놀라 지표의 한계\",\n      \"body\": \"그래놀라는 식품 안 비중 순위에서 2위지만, 식품에서 상품 낱말 비중은 구조적으로 작게 나옵니다. 따라서 이 순위만으로 그래놀라 상품에 대한 관심이 약하다고 판단하기 어렵습니다.\",\n      \"basis\": [\"F4\"]\n    },\n    {\n      \"title\": \"최근 클릭 방향\",\n      \"body\": \"통곡물과 그래놀라 모두 최근 4주 클릭 지수는 비슷한 흐름입니다. 두 요소의 지표에서 뚜렷한 상승 신호를 읽기보다, 현재 흐름을 바탕으로 표현을 시험하는 편이 적절합니다.\",\n      \"basis\": [\"F1\", \"F3\"]\n    }\n  ],\n  \"strengths\": [\n    {\n      \"text\": \"통곡물은 식품 안 비중 순위에서 1위이므로, 상품 소개에서 재료를 앞세울 근거가 있습니다.\",\n      \"basis\": [\"F2\"]\n    }\n  ],\n  \"weaknesses\": [\n    {\n      \"text\": \"그래놀라의 식품 안 비중은 상품 낱말의 구조적 한계가 있어, 이 상품에 대한 관심의 강도를 직접 판단하기 어렵습니다.\",\n      \"code\": \"LLM\",\n      \"basis\": [\"F4\"]\n    }\n  ],\n  \"actions\": [\n    {\n      \"kind\": \"제안\",\n      \"text\": \"상품명과 상세 첫 줄에 '통곡물 그래놀라'를 쓰고, 재료를 먼저 읽히게 구성합니다.\",\n      \"basis\": [\"F2\"]\n    },\n    {\n      \"kind\": \"가상 쇼핑몰 확인\",\n      \"text\": \"가상 쇼핑몰에서 통곡물을 앞세운 문구와 그래놀라를 앞세운 문구를 비교해 조회와 가상 구매 반응을 확인합니다.\",\n      \"basis\": [\"F2\", \"F4\"]\n    },\n    {\n      \"kind\": \"가설 확인\",\n      \"text\": \"재료 이미지를 문구와 함께 제시하면 조회가 달라질 수 있다는 가설을 세우고, 가상 쇼핑몰에서 이미지 구성별 조회와 가상 구매 반응을 확인합니다.\",\n      \"basis\": []\n    }\n  ]\n}"
+        },
+        {
+          "stage": "draft",
+          "content": "{\"description\":\"통귀리와 견과를 구워 바삭한 특징을 살린 그래놀라입니다. 통곡물을 담은 그래놀라를 찾는 분께 알맞은 상품으로, 통귀리와 견과가 함께 들어간 구성이 돋보입니다. 바삭한 그래놀라를 원할 때 선택할 수 있는 상품입니다.\"}"
+        },
+        {
+          "stage": "check",
+          "content": "{\"hits\":[]}"
+        }
+      ],
+      "usage": [
+        {
+          "input_tokens": 1873,
+          "output_tokens": 0,
+          "total_tokens": 1873,
+          "total_cost": 0.0001873
+        },
+        {
+          "input_tokens": 953,
+          "output_tokens": 218,
+          "total_tokens": 1171,
+          "total_cost": 0.0002043
+        },
+        {
+          "input_tokens": 2988,
+          "output_tokens": 2123,
+          "total_tokens": 5111,
+          "total_cost": 0.00114467
+        },
+        {
+          "input_tokens": 1504,
+          "output_tokens": 1006,
+          "total_tokens": 2510,
+          "total_cost": 0.00069093
+        },
+        {
+          "input_tokens": 791,
+          "output_tokens": 490,
+          "total_tokens": 1281,
+          "total_cost": 0.0003241
+        },
+        {
+          "input_tokens": 539,
+          "output_tokens": 29,
+          "total_tokens": 568,
+          "total_cost": 6.84e-05
+        }
+      ],
+      "status": "COMPLETED",
+      "category": {
+        "id": 33,
+        "path": [
+          "식품",
+          "스낵/과자",
+          "그래놀라"
+        ],
+        "naverCategoryCode": "50022759",
+        "confidence": 0.99,
+        "needsConfirmation": false
+      },
+      "elements": [
+        {
+          "term": "통곡물",
+          "type": "ingredient",
+          "fromWord": "통곡물",
+          "alternatives": [],
+          "compoundCandidates": [
+            {
+              "product": "그래놀라",
+              "terms": [
+                "통곡물그래놀라"
+              ]
+            }
+          ]
+        },
+        {
+          "term": "그래놀라",
+          "type": "product",
+          "fromWord": "그래놀라",
+          "alternatives": [],
+          "compoundCandidates": []
+        }
+      ],
+      "elementSource": "llm",
+      "keywords": [
+        "통곡물",
+        "그래놀라"
+      ],
+      "trend": true,
+      "draft": {
+        "attempts": 1,
+        "description": "통귀리와 견과를 구워 바삭한 특징을 살린 그래놀라입니다. 통곡물을 담은 그래놀라를 찾는 분께 알맞은 상품으로, 통귀리와 견과가 함께 들어간 구성이 돋보입니다. 바삭한 그래놀라를 원할 때 선택할 수 있는 상품입니다.",
+        "lengthCheck": {
+          "result": "pass",
+          "length": 119,
+          "min": 100,
+          "max": 500
+        },
+        "productCheck": {
+          "result": "pass",
+          "hits": []
+        },
+        "unknownNumbers": []
+      },
+      "seconds": 44.8,
+      "met": true,
+      "problems": []
+    },
+    {
+      "case": 5,
+      "path": "idea",
+      "replies": [
+        {
+          "stage": "elements",
+          "content": "{\"elements\":[{\"term\":\"초코\",\"type\":\"ingredient\",\"fromWord\":\"초코\",\"alternatives\":[\"초콜릿\"],\"compoundCandidates\":[\"초코프로틴바\"]},{\"term\":\"프로틴바\",\"type\":\"product\",\"fromWord\":\"프로틴바\",\"alternatives\":[\"단백질바\"],\"compoundCandidates\":[]}]}"
+        },
+        {
+          "stage": "trend",
+          "content": "{\n  \"verdict\": \"초코의 외부 관심은 강하지만, 상품 종류 지표만으로 조합 상품의 관심까지 단정하기 어렵습니다.\",\n  \"insights\": [\n    {\n      \"title\": \"초코 자체의 관심 신호\",\n      \"body\": \"초코는 식품 안 요소 두 개 중 비중 1위(100.0%)이고 최근 4주 클릭 지수도 오름(+37.36%)입니다. 재료 표현을 앞세울 근거는 있지만, 식품 지표에는 다른 초코 상품 클릭도 섞여 이 기획 자체의 관심으로 볼 수 없습니다.\",\n      \"basis\": [\"F1\", \"F2\"]\n    },\n    {\n      \"title\": \"상품 종류 지표의 해석\",\n      \"body\": \"상품 종류 지수는 최근 4주 오름(+17.39%)입니다. 식품 안 비중은 2위(92.59%)지만 상품 낱말은 구조적으로 작게 나오므로, 이 비중만으로 기획의 관심 크기를 재단하지 않는 편이 낫습니다.\",\n      \"basis\": [\"F3\", \"F4\"]\n    },\n    {\n      \"title\": \"두 신호가 뜻하는 범위\",\n      \"body\": \"초코와 상품 종류 모두 최근 4주 클릭 지수가 오름세입니다. 다만 초코 지표에는 다른 초코 상품 클릭도 포함되고 상품 종류 지표는 그 상품의 클릭만 세므로, 두 신호를 조합 자체에 대한 관심으로 해석할 수 없습니다.\",\n      \"basis\": [\"F1\", \"F3\"]\n    }\n  ],\n  \"strengths\": [\n    {\n      \"text\": \"초코는 식품 안 비중 1위이며 클릭 지수도 오르고 있어, 재료 표현을 기획 앞부분에 두는 데 힘이 있습니다.\",\n      \"basis\": [\"F1\", \"F2\"]\n    },\n    {\n      \"text\": \"상품 종류의 최근 4주 클릭 지수가 오르고 있어, 상품 종류 자체에도 긍정적인 관심 방향이 확인됩니다.\",\n      \"basis\": [\"F3\"]\n    }\n  ],\n  \"weaknesses\": [\n    {\n      \"text\": \"상품 낱말의 비중은 구조적으로 작게 나오므로, 92.59%를 초코와 크기 비교하거나 기획의 관심 크기로 단정하기 어렵습니다.\",\n      \"code\": \"LLM\",\n      \"basis\": [\"F4\"]\n    }\n  ],\n  \"actions\": [\n    {\n      \"kind\": \"제안\",\n      \"text\": \"상품명과 상세 첫 줄에 ‘초코를 앞세운 바’를 배치해, 식품 안에서 관심 신호가 확인된 재료를 기획의 첫 인상으로 전달합니다.\",\n      \"basis\": [\"F1\", \"F2\"]\n    },\n    {\n      \"kind\": \"가상 쇼핑몰 확인\",\n      \"text\": \"가상 쇼핑몰에서 초코를 앞세운 문구와 상품 종류를 앞세운 문구를 비교해 조회와 가상 구매 반응을 확인합니다.\",\n      \"basis\": [\"F1\", \"F3\"]\n    },\n    {\n      \"kind\": \"가설 확인\",\n      \"text\": \"초코 표현과 상품 종류 표현을 함께 배치하면 반응이 달라진다는 가설을 세우고, 가상 쇼핑몰에서 초코 단독 표현과 조합 표현의 조회와 가상 구매 반응을 비교합니다.\",\n      \"basis\": []\n    }\n  ]\n}"
+        },
+        {
+          "stage": "draft",
+          "content": "{\"description\":\"초코 맛을 즐길 수 있는 단백질 바입니다. 한 손에 쥐기 좋은 간편한 크기라 손에 들고 간편하게 즐기기 편리한 제품입니다. 초코 맛과 단백질 바의 특징을 담았으며, 간편한 크기의 바를 찾는 분께 알맞은 상품입니다.\"}"
+        },
+        {
+          "stage": "check",
+          "content": "{\"hits\":[]}"
+        }
+      ],
+      "usage": [
+        {
+          "input_tokens": 1875,
+          "output_tokens": 0,
+          "total_tokens": 1875,
+          "total_cost": 0.0001875
+        },
+        {
+          "input_tokens": 955,
+          "output_tokens": 280,
+          "total_tokens": 1235,
+          "total_cost": 0.0002355
+        },
+        {
+          "input_tokens": 2988,
+          "output_tokens": 2836,
+          "total_tokens": 5824,
+          "total_cost": 0.00150117
+        },
+        {
+          "input_tokens": 1587,
+          "output_tokens": 1385,
+          "total_tokens": 2972,
+          "total_cost": 0.0008908
+        },
+        {
+          "input_tokens": 791,
+          "output_tokens": 491,
+          "total_tokens": 1282,
+          "total_cost": 0.0003246
+        },
+        {
+          "input_tokens": 541,
+          "output_tokens": 32,
+          "total_tokens": 573,
+          "total_cost": 7.01e-05
+        }
+      ],
+      "status": "COMPLETED",
+      "category": {
+        "id": 35,
+        "path": [
+          "식품",
+          "스낵/과자",
+          "단백질바"
+        ],
+        "naverCategoryCode": "50022760",
+        "confidence": 0.96,
+        "needsConfirmation": false
+      },
+      "elements": [
+        {
+          "term": "초코",
+          "type": "ingredient",
+          "fromWord": "초코",
+          "alternatives": [
+            "초콜릿"
+          ],
+          "compoundCandidates": [
+            {
+              "product": "프로틴바",
+              "terms": [
+                "초코프로틴바"
+              ]
+            }
+          ]
+        },
+        {
+          "term": "프로틴바",
+          "type": "product",
+          "fromWord": "프로틴바",
+          "alternatives": [
+            "단백질바"
+          ],
+          "compoundCandidates": []
+        }
+      ],
+      "elementSource": "llm",
+      "keywords": [
+        "초코",
+        "프로틴바"
+      ],
+      "trend": true,
+      "draft": {
+        "attempts": 1,
+        "description": "초코 맛을 즐길 수 있는 단백질 바입니다. 한 손에 쥐기 좋은 간편한 크기라 손에 들고 간편하게 즐기기 편리한 제품입니다. 초코 맛과 단백질 바의 특징을 담았으며, 간편한 크기의 바를 찾는 분께 알맞은 상품입니다.",
+        "lengthCheck": {
+          "result": "pass",
+          "length": 119,
+          "min": 100,
+          "max": 500
+        },
+        "productCheck": {
+          "result": "pass",
+          "hits": []
+        },
+        "unknownNumbers": []
+      },
+      "seconds": 51.2,
+      "met": true,
+      "problems": []
+    },
+    {
+      "case": 6,
+      "path": "idea",
+      "replies": [
+        {
+          "stage": "elements",
+          "content": "{\n  \"elements\": [\n    {\n      \"term\": \"김\",\n      \"type\": \"ingredient\",\n      \"fromWord\": \"김 맛을\",\n      \"alternatives\": [],\n      \"compoundCandidates\": [\"김감자칩\", \"김칩\"]\n    },\n    {\n      \"term\": \"감자칩\",\n      \"type\": \"product\",\n      \"fromWord\": \"감자칩\",\n      \"alternatives\": [\"포테이토칩\"],\n      \"compoundCandidates\": []\n    }\n  ]\n}"
+        },
+        {
+          "stage": "trend",
+          "content": "{\n  \"verdict\": \"김의 관심 상승은 기회지만, 감자칩의 관심 방향은 큰 변화가 없습니다.\",\n  \"insights\": [\n    {\n      \"title\": \"김 자체의 관심은 오릅니다\",\n      \"body\": \"식품 분야에서 김의 최근 4주 클릭 지수는 32.32% 올랐습니다. 김 자체의 관심 흐름은 이 기획에 유리한 신호지만, 식품 분야 지표이므로 이 상품에 대한 관심으로 단정할 수 없습니다.\",\n      \"basis\": [\"F1\", \"F2\"]\n    },\n    {\n      \"title\": \"김을 앞세울 여지가 있습니다\",\n      \"body\": \"김은 식품 안 비중 2위로, 요소 두 개 중 감자칩보다 순위가 낮습니다. 다만 김의 클릭 지수가 오르고 있어 상품명이나 첫 문구에서 김을 드러내는 방향을 검토할 수 있습니다.\",\n      \"basis\": [\"F1\", \"F2\"]\n    },\n    {\n      \"title\": \"감자칩 관심은 비슷합니다\",\n      \"body\": \"감자칩의 최근 4주 클릭 지수는 비슷한 흐름이며, 식품 안 비중은 요소 두 개 중 1위입니다. 상품 종류 지표는 재료와 크기를 비교할 수 없고, 상품 낱말 비중도 구조적으로 작게 나오므로 이를 기획의 약한 관심으로 해석하면 안 됩니다.\",\n      \"basis\": [\"F3\", \"F4\"]\n    }\n  ],\n  \"strengths\": [\n    {\n      \"text\": \"김의 최근 4주 클릭 지수가 오르고 있어 김을 기획의 앞 문구로 활용할 기회가 있습니다.\",\n      \"basis\": [\"F1\"]\n    }\n  ],\n  \"weaknesses\": [\n    {\n      \"text\": \"김의 식품 분야 지표에는 다른 상품의 클릭도 포함되므로, 이 감자칩에 대한 관심으로 과대 해석할 위험이 있습니다.\",\n      \"code\": \"LLM\",\n      \"basis\": [\"F2\"]\n    },\n    {\n      \"text\": \"감자칩의 상품 낱말 비중은 구조적으로 작게 나오며 재료와 크기를 견줄 수 없어, 요소 간 순위만으로 기획의 우열을 판단하기 어렵습니다.\",\n      \"code\": \"LLM\",\n      \"basis\": [\"F4\"]\n    }\n  ],\n  \"actions\": [\n    {\n      \"kind\": \"제안\",\n      \"text\": \"상품명과 상세 첫 줄에 “김을 입힌 감자칩”을 앞세워 김의 관심 상승과 상품 종류를 함께 전달합니다.\",\n      \"basis\": [\"F1\", \"F3\"]\n    },\n    {\n      \"kind\": \"가상 쇼핑몰 확인\",\n      \"text\": \"가상 쇼핑몰에서 “김을 입힌 감자칩”과 “감자칩”을 앞세운 문구를 비교해 조회와 가상 구매 반응을 확인합니다.\",\n      \"basis\": [\"F1\", \"F3\"]\n    },\n    {\n      \"kind\": \"가상 쇼핑몰 확인\",\n      \"text\": \"가상 쇼핑몰에서 김을 강조한 상세 첫 줄과 상품 종류를 강조한 상세 첫 줄을 비교해 조회와 가상 구매 반응을 확인합니다.\",\n      \"basis\": [\"F1\", \"F3\"]\n    }\n  ]\n}"
+        },
+        {
+          "stage": "draft",
+          "content": "{\"description\":\"감자를 얇게 썰어 튀긴 뒤 김 맛을 입힌 감자칩입니다. 얇게 썬 감자칩에 김의 맛을 더해 감자와 김의 풍미를 함께 즐길 수 있는 상품입니다. 김 맛이 더해진 감자칩을 찾는 분께 어울리는 상품입니다.\"}"
+        },
+        {
+          "stage": "check",
+          "content": "{\"hits\":[]}"
+        }
+      ],
+      "usage": [
+        {
+          "input_tokens": 1879,
+          "output_tokens": 0,
+          "total_tokens": 1879,
+          "total_cost": 0.0001879
+        },
+        {
+          "input_tokens": 959,
+          "output_tokens": 387,
+          "total_tokens": 1346,
+          "total_cost": 0.0002894
+        },
+        {
+          "input_tokens": 2991,
+          "output_tokens": 1274,
+          "total_tokens": 4265,
+          "total_cost": 0.00072054
+        },
+        {
+          "input_tokens": 1560,
+          "output_tokens": 1515,
+          "total_tokens": 3075,
+          "total_cost": 0.00095242
+        },
+        {
+          "input_tokens": 794,
+          "output_tokens": 470,
+          "total_tokens": 1264,
+          "total_cost": 0.0003144
+        },
+        {
+          "input_tokens": 541,
+          "output_tokens": 11,
+          "total_tokens": 552,
+          "total_cost": 5.96e-05
+        }
+      ],
+      "status": "COMPLETED",
+      "category": {
+        "id": 26,
+        "path": [
+          "식품",
+          "스낵/과자",
+          "일반스낵"
+        ],
+        "naverCategoryCode": "50022500",
+        "confidence": 0.99,
+        "needsConfirmation": false
+      },
+      "elements": [
+        {
+          "term": "김",
+          "type": "ingredient",
+          "fromWord": "김 맛을",
+          "alternatives": [],
+          "compoundCandidates": [
+            {
+              "product": "감자칩",
+              "terms": [
+                "김감자칩",
+                "김칩"
+              ]
+            }
+          ]
+        },
+        {
+          "term": "감자칩",
+          "type": "product",
+          "fromWord": "감자칩",
+          "alternatives": [
+            "포테이토칩"
+          ],
+          "compoundCandidates": []
+        }
+      ],
+      "elementSource": "llm",
+      "keywords": [
+        "김",
+        "감자칩"
+      ],
+      "trend": true,
+      "draft": {
+        "attempts": 1,
+        "description": "감자를 얇게 썰어 튀긴 뒤 김 맛을 입힌 감자칩입니다. 얇게 썬 감자칩에 김의 맛을 더해 감자와 김의 풍미를 함께 즐길 수 있는 상품입니다. 김 맛이 더해진 감자칩을 찾는 분께 어울리는 상품입니다.",
+        "lengthCheck": {
+          "result": "pass",
+          "length": 110,
+          "min": 100,
+          "max": 500
+        },
+        "productCheck": {
+          "result": "pass",
+          "hits": []
+        },
+        "unknownNumbers": []
+      },
+      "seconds": 38.6,
+      "met": true,
+      "problems": []
+    },
+    {
+      "case": 7,
+      "path": "idea",
+      "replies": [
+        {
+          "stage": "elements",
+          "content": "{\"elements\":[{\"term\":\"치즈\",\"type\":\"ingredient\",\"fromWord\":\"치즈를\",\"alternatives\":[],\"compoundCandidates\":[\"치즈떡볶이\"]},{\"term\":\"밀키트\",\"type\":\"form\",\"fromWord\":\"밀키트\",\"alternatives\":[],\"compoundCandidates\":[\"밀키트떡볶이\"]},{\"term\":\"떡볶이\",\"type\":\"product\",\"fromWord\":\"떡볶이\",\"alternatives\":[],\"compoundCandidates\":[]}]}"
+        },
+        {
+          "stage": "trend",
+          "content": "{\n  \"verdict\": \"치즈 관심과 떡볶이의 안정성은 기회지만, 밀키트 관심 하락은 전면화 위험입니다.\",\n  \"insights\": [\n    {\n      \"title\": \"치즈는 재료 관심을 끕니다\",\n      \"body\": \"치즈는 식품 분야 최근 4주 클릭 지수가 오르고, 식품 안 비중도 요소 3개 중 1위입니다. 재료 자체의 관심을 끄는 힘은 있지만, 이 지표를 이 상품에 대한 관심으로 곧장 볼 수는 없습니다.\",\n      \"basis\": [\"F1\", \"F2\"]\n    },\n    {\n      \"title\": \"떡볶이는 상품 종류의 축입니다\",\n      \"body\": \"떡볶이는 식품 안 비중이 요소 3개 중 2위이고, 최근 4주 클릭 지수는 비슷한 흐름입니다. 다만 식품에서 상품 낱말 비중은 구조적으로 작게 나오므로, 재료나 형태와 지표 크기를 직접 비교하지 않고 상품 종류를 알리는 축으로 봅니다.\",\n      \"basis\": [\"F5\", \"F6\"]\n    },\n    {\n      \"title\": \"밀키트 전면화는 점검이 필요합니다\",\n      \"body\": \"밀키트는 식품 안 비중이 요소 3개 중 3위이고, 최근 4주 클릭 지수는 내렸습니다. 형태 관심이 약해지는 흐름이므로 상품 소개에서 밀키트를 먼저 내세우기보다 치즈와 떡볶이를 함께 알리는 구성이 위험을 줄이는 방향입니다.\",\n      \"basis\": [\"F3\", \"F4\"]\n    }\n  ],\n  \"strengths\": [\n    {\n      \"text\": \"치즈는 식품 분야 최근 4주 클릭 지수가 오르고 식품 안 비중도 1위여서, 재료를 앞세울 근거가 있습니다.\",\n      \"basis\": [\"F1\", \"F2\"]\n    }\n  ],\n  \"weaknesses\": [\n    {\n      \"text\": \"밀키트의 식품 분야 최근 4주 클릭 지수가 내렸습니다. 형태를 상품 소개의 첫머리에 두면 관심을 끄는 힘이 약해질 위험이 있습니다.\",\n      \"code\": \"DOWN\",\n      \"basis\": [\"F3\"]\n    }\n  ],\n  \"actions\": [\n    {\n      \"kind\": \"제안\",\n      \"text\": \"상품명에는 “치즈를 올린 떡볶이”, 상세 첫 줄에는 “치즈와 떡볶이를 한눈에”를 제안해 재료와 상품 종류를 함께 알립니다.\",\n      \"basis\": [\"F1\", \"F2\", \"F5\", \"F6\"]\n    },\n    {\n      \"kind\": \"가상 쇼핑몰 확인\",\n      \"text\": \"가상 쇼핑몰에서 치즈를 먼저 내세운 안과 떡볶이를 먼저 내세운 안을 비교해 조회와 가상 구매 반응을 확인합니다.\",\n      \"basis\": [\"F1\", \"F2\", \"F5\", \"F6\"]\n    },\n    {\n      \"kind\": \"가상 쇼핑몰 확인\",\n      \"text\": \"가상 쇼핑몰에서 밀키트를 첫 줄에 둔 안과 뒤쪽에 둔 안을 비교해 조회와 가상 구매 반응을 확인합니다.\",\n      \"basis\": [\"F3\", \"F4\"]\n    }\n  ]\n}"
+        },
+        {
+          "stage": "draft",
+          "content": "{\"description\":\"떡과 소스, 치즈가 함께 구성된 떡볶이 밀키트입니다. 한 키트에 떡볶이를 조리하는 데 필요한 재료가 담겨 있어 따로 준비하는 번거로움을 덜 수 있습니다. 치즈를 곁들인 떡볶이를 간편하게 조리하고 싶을 때 활용하기 좋은 상품입니다.\"}"
+        },
+        {
+          "stage": "check",
+          "content": "{\"hits\":[]}"
+        }
+      ],
+      "usage": [
+        {
+          "input_tokens": 1880,
+          "output_tokens": 0,
+          "total_tokens": 1880,
+          "total_cost": 0.000188
+        },
+        {
+          "input_tokens": 960,
+          "output_tokens": 357,
+          "total_tokens": 1317,
+          "total_cost": 0.0002745
+        },
+        {
+          "input_tokens": 3105,
+          "output_tokens": 1936,
+          "total_tokens": 5041,
+          "total_cost": 0.00135605
+        },
+        {
+          "input_tokens": 1574,
+          "output_tokens": 1458,
+          "total_tokens": 3032,
+          "total_cost": 0.00092568
+        },
+        {
+          "input_tokens": 804,
+          "output_tokens": 408,
+          "total_tokens": 1212,
+          "total_cost": 0.0002844
+        },
+        {
+          "input_tokens": 547,
+          "output_tokens": 30,
+          "total_tokens": 577,
+          "total_cost": 6.97e-05
+        }
+      ],
+      "status": "COMPLETED",
+      "category": {
+        "id": 54,
+        "path": [
+          "식품",
+          "밀키트",
+          "볶음/튀김"
+        ],
+        "naverCategoryCode": "50014280",
+        "confidence": 0.16,
+        "needsConfirmation": true
+      },
+      "elements": [
+        {
+          "term": "치즈",
+          "type": "ingredient",
+          "fromWord": "치즈를",
+          "alternatives": [],
+          "compoundCandidates": [
+            {
+              "product": "떡볶이",
+              "terms": [
+                "치즈떡볶이"
+              ]
+            }
+          ]
+        },
+        {
+          "term": "밀키트",
+          "type": "form",
+          "fromWord": "밀키트",
+          "alternatives": [],
+          "compoundCandidates": [
+            {
+              "product": "떡볶이",
+              "terms": [
+                "밀키트떡볶이"
+              ]
+            }
+          ]
+        },
+        {
+          "term": "떡볶이",
+          "type": "product",
+          "fromWord": "떡볶이",
+          "alternatives": [],
+          "compoundCandidates": []
+        }
+      ],
+      "elementSource": "llm",
+      "keywords": [
+        "치즈",
+        "밀키트",
+        "떡볶이"
+      ],
+      "trend": true,
+      "draft": {
+        "attempts": 1,
+        "description": "떡과 소스, 치즈가 함께 구성된 떡볶이 밀키트입니다. 한 키트에 떡볶이를 조리하는 데 필요한 재료가 담겨 있어 따로 준비하는 번거로움을 덜 수 있습니다. 치즈를 곁들인 떡볶이를 간편하게 조리하고 싶을 때 활용하기 좋은 상품입니다.",
+        "lengthCheck": {
+          "result": "pass",
+          "length": 128,
+          "min": 100,
+          "max": 500
+        },
+        "productCheck": {
+          "result": "pass",
+          "hits": []
+        },
+        "unknownNumbers": []
+      },
+      "seconds": 42.2,
+      "met": true,
+      "problems": []
+    },
+    {
+      "case": 8,
+      "path": "idea",
+      "replies": [
+        {
+          "stage": "elements",
+          "content": "{\n  \"elements\": [\n    {\n      \"term\": \"오징어채\",\n      \"type\": \"ingredient\",\n      \"fromWord\": \"오징어채\",\n      \"alternatives\": [],\n      \"compoundCandidates\": [\"오징어채안주\"]\n    },\n    {\n      \"term\": \"안주\",\n      \"type\": \"product\",\n      \"fromWord\": \"안주\",\n      \"alternatives\": [\"술안주\"],\n      \"compoundCandidates\": []\n    }\n  ]\n}"
+        },
+        {
+          "stage": "trend",
+          "content": "{\n  \"verdict\": \"오징어채 관심을 앞세울 여지는 있지만, 안주 관심 하락을 고려해 표현을 시험해야 합니다.\",\n  \"insights\": [\n    {\n      \"title\": \"재료 자체의 관심 기반\",\n      \"body\": \"오징어채는 식품 안 비중 2위(78.3%, 요소 2개 중)이고 최근 4주 클릭 지수는 비슷함(+8.8%)으로 제시됩니다. 재료 자체의 관심 기반은 확인되지만, 이 수치만으로 이 상품에 대한 관심이라고 볼 수는 없습니다.\",\n      \"basis\": [\"F1\", \"F2\"]\n    },\n    {\n      \"title\": \"안주 표현의 제약\",\n      \"body\": \"안주는 식품 안 비중 1위(100.0%, 요소 2개 중)지만 상품 낱말 비중은 구조적으로 작게 나옵니다. 최근 4주 클릭 지수도 내림(-10.53%)이라 안주를 전면에 내세우는 근거로는 제한적입니다.\",\n      \"basis\": [\"F3\", \"F4\"]\n    },\n    {\n      \"title\": \"재료와 상품 종류의 방향 차이\",\n      \"body\": \"오징어채의 최근 4주 클릭 지수는 비슷한 반면 안주는 내림으로, 재료 자체의 관심과 상품 종류의 방향이 엇갈립니다. 상품명은 재료를 알아보기 쉽게 두고 안주 표현은 보조적으로 시험하는 편이 낫습니다.\",\n      \"basis\": [\"F1\", \"F3\"]\n    }\n  ],\n  \"strengths\": [],\n  \"weaknesses\": [\n    {\n      \"text\": \"안주의 최근 4주 클릭 지수가 내림(-10.53%)이라 안주를 핵심 유인으로 내세우면 주목을 얻는 데 제약이 될 수 있습니다.\",\n      \"code\": \"DOWN\",\n      \"basis\": [\"F3\"]\n    }\n  ],\n  \"actions\": [\n    {\n      \"kind\": \"제안\",\n      \"text\": \"상품명과 상세 첫 줄은 “오징어채 안주”처럼 재료를 먼저 보이게 하고, 대표 문구에서는 안주 표현을 보조로 두는 구성을 적용합니다.\",\n      \"basis\": [\"F2\", \"F3\"]\n    },\n    {\n      \"kind\": \"가상 쇼핑몰 확인\",\n      \"text\": \"가상 쇼핑몰에서 “오징어채 안주”와 “안주 오징어채” 문구를 비교해 전체 방문자의 조회와 가상 구매 반응을 확인합니다.\",\n      \"basis\": [\"F2\", \"F3\"]\n    },\n    {\n      \"kind\": \"가설 확인\",\n      \"text\": \"“매콤한” 표현이 주목에 보탬이 된다는 가설을 세우고, 가상 쇼핑몰에서 해당 표현을 넣은 문구와 뺀 문구의 조회와 가상 구매 반응을 비교합니다.\",\n      \"basis\": []\n    }\n  ]\n}"
+        },
+        {
+          "stage": "draft",
+          "content": "{\"description\":\"양념한 오징어채를 결을 따라 찢어 만든 상품입니다. 매콤한 맛이 특징이며, 맥주와 함께 즐기는 안주로 잘 어울립니다. 오징어채의 양념과 결을 살린 안주를 찾을 때 선택하기 좋은 상품입니다.\"}"
+        },
+        {
+          "stage": "check",
+          "content": "{\"hits\":[]}"
+        }
+      ],
+      "usage": [
+        {
+          "input_tokens": 1877,
+          "output_tokens": 0,
+          "total_tokens": 1877,
+          "total_cost": 0.0001877
+        },
+        {
+          "input_tokens": 957,
+          "output_tokens": 418,
+          "total_tokens": 1375,
+          "total_cost": 0.0003047
+        },
+        {
+          "input_tokens": 3011,
+          "output_tokens": 2397,
+          "total_tokens": 5408,
+          "total_cost": 0.0015748
+        },
+        {
+          "input_tokens": 1532,
+          "output_tokens": 898,
+          "total_tokens": 2430,
+          "total_cost": 0.00064043
+        },
+        {
+          "input_tokens": 796,
+          "output_tokens": 454,
+          "total_tokens": 1250,
+          "total_cost": 0.0003066
+        },
+        {
+          "input_tokens": 531,
+          "output_tokens": 37,
+          "total_tokens": 568,
+          "total_cost": 7.16e-05
+        }
+      ],
+      "status": "COMPLETED",
+      "category": {
+        "id": 32,
+        "path": [
+          "식품",
+          "스낵/과자",
+          "가공안주류"
+        ],
+        "naverCategoryCode": "50022660",
+        "confidence": 0.99,
+        "needsConfirmation": false
+      },
+      "elements": [
+        {
+          "term": "오징어채",
+          "type": "ingredient",
+          "fromWord": "오징어채",
+          "alternatives": [],
+          "compoundCandidates": [
+            {
+              "product": "안주",
+              "terms": [
+                "오징어채안주"
+              ]
+            }
+          ]
+        },
+        {
+          "term": "안주",
+          "type": "product",
+          "fromWord": "안주",
+          "alternatives": [
+            "술안주"
+          ],
+          "compoundCandidates": []
+        }
+      ],
+      "elementSource": "llm",
+      "keywords": [
+        "오징어채",
+        "안주"
+      ],
+      "trend": true,
+      "draft": {
+        "attempts": 1,
+        "description": "양념한 오징어채를 결을 따라 찢어 만든 상품입니다. 매콤한 맛이 특징이며, 맥주와 함께 즐기는 안주로 잘 어울립니다. 오징어채의 양념과 결을 살린 안주를 찾을 때 선택하기 좋은 상품입니다.",
+        "lengthCheck": {
+          "result": "pass",
+          "length": 105,
+          "min": 100,
+          "max": 500
+        },
+        "productCheck": {
+          "result": "pass",
+          "hits": []
+        },
+        "unknownNumbers": []
+      },
+      "seconds": 42.7,
+      "met": true,
+      "problems": []
+    },
+    {
+      "case": 9,
+      "path": "idea",
+      "replies": [
+        {
+          "stage": "elements",
+          "content": "{\"elements\":[{\"term\":\"귀리\",\"type\":\"ingredient\",\"fromWord\":\"귀리를\",\"alternatives\":[\"오트\"],\"compoundCandidates\":[\"귀리쿠키\"]},{\"term\":\"버터\",\"type\":\"ingredient\",\"fromWord\":\"버터\",\"alternatives\":[],\"compoundCandidates\":[\"버터쿠키\"]},{\"term\":\"쿠키\",\"type\":\"product\",\"fromWord\":\"쿠키\",\"alternatives\":[],\"compoundCandidates\":[]}]}"
+        },
+        {
+          "stage": "trend",
+          "content": "{\n  \"verdict\": \"귀리의 상승 흐름은 기회지만, 쿠키 관심 순위만으로 상품의 관심을 단정하기 어렵습니다.\",\n  \"insights\": [\n    {\n      \"title\": \"귀리 관심은 상승 흐름입니다\",\n      \"body\": \"귀리의 식품 분야 클릭 지수는 최근 4주 오름(+28.04%)이고, 식품 안 비중은 2위(78.71%)입니다. 재료 관심을 끌어오는 전면 요소 후보지만, 귀리 자체의 관심이 이 쿠키에 대한 관심을 뜻하지는 않습니다.\",\n      \"basis\": [\"F1\", \"F2\"]\n    },\n    {\n      \"title\": \"버터는 보조 요소가 적절합니다\",\n      \"body\": \"버터의 최근 4주 클릭 지수는 비슷함(+7.08%)이고 식품 안 비중은 3위(75.48%)입니다. 귀리와 함께 앞세우기보다 보조 요소로 두는 편이 현재 지표에 맞습니다.\",\n      \"basis\": [\"F3\", \"F4\"]\n    },\n    {\n      \"title\": \"쿠키 순위는 신중히 읽어야 합니다\",\n      \"body\": \"쿠키의 식품 안 비중은 1위(100.0%)이고 최근 4주 클릭 지수는 비슷함(+5.3%)입니다. 상품 낱말 비중은 구조적으로 작게 나오므로 재료 지표와 크기를 직접 비교하거나, 순위만으로 이 기획의 관심을 판단하기 어렵습니다.\",\n      \"basis\": [\"F5\", \"F6\"]\n    }\n  ],\n  \"strengths\": [\n    {\n      \"text\": \"귀리 클릭 지수가 최근 4주 오름(+28.04%) 흐름이어서, 귀리를 전면에 내세울 근거가 있습니다.\",\n      \"basis\": [\"F1\"]\n    }\n  ],\n  \"weaknesses\": [\n    {\n      \"text\": \"버터는 식품 안 비중 3위이고 클릭 지수도 비슷함으로, 주된 차별 요소로 앞세울 근거가 상대적으로 제한적입니다.\",\n      \"code\": \"LLM\",\n      \"basis\": [\"F3\", \"F4\"]\n    },\n    {\n      \"text\": \"쿠키의 1위 비중은 상품 낱말에서 구조적으로 작게 나오는 지표이므로, 이를 기획 자체의 관심으로 확대 해석할 위험이 있습니다.\",\n      \"code\": \"LLM\",\n      \"basis\": [\"F6\"]\n    }\n  ],\n  \"actions\": [\n    {\n      \"kind\": \"제안\",\n      \"text\": \"상품명과 상세 첫 줄에 “귀리를 넣은 버터 쿠키”처럼 귀리를 먼저 보여 주고, 버터는 함께 쓰인 재료로 표현합니다.\",\n      \"basis\": [\"F1\", \"F3\"]\n    },\n    {\n      \"kind\": \"가상 쇼핑몰 확인\",\n      \"text\": \"가상 쇼핑몰에서 귀리를 앞세운 표현과 버터를 앞세운 표현을 비교해 각 안의 조회와 가상 구매 반응을 확인합니다.\",\n      \"basis\": [\"F1\", \"F3\", \"F4\"]\n    },\n    {\n      \"kind\": \"가상 쇼핑몰 확인\",\n      \"text\": \"가상 쇼핑몰에서 귀리와 버터를 함께 강조한 문구와 귀리를 강조한 문구를 비교해 조회와 가상 구매 반응을 확인합니다.\",\n      \"basis\": [\"F1\", \"F2\", \"F3\", \"F4\"]\n    }\n  ]\n}"
+        },
+        {
+          "stage": "draft",
+          "content": "{\"description\":\"귀리를 넣어 고소하게 구운 버터 쿠키입니다. 귀리의 풍미와 버터의 고소함을 담아 두 재료가 어우러진 맛을 즐길 수 있는 쿠키입니다. 귀리와 버터의 특징을 살린 고소한 맛이 돋보이는 상품입니다.\"}"
+        },
+        {
+          "stage": "check",
+          "content": "{\"hits\":[]}"
+        }
+      ],
+      "usage": [
+        {
+          "input_tokens": 1875,
+          "output_tokens": 0,
+          "total_tokens": 1875,
+          "total_cost": 0.0001875
+        },
+        {
+          "input_tokens": 955,
+          "output_tokens": 288,
+          "total_tokens": 1243,
+          "total_cost": 0.0002395
+        },
+        {
+          "input_tokens": 3071,
+          "output_tokens": 2307,
+          "total_tokens": 5378,
+          "total_cost": 0.00124428
+        },
+        {
+          "input_tokens": 1585,
+          "output_tokens": 896,
+          "total_tokens": 2481,
+          "total_cost": 0.00064605
+        },
+        {
+          "input_tokens": 788,
+          "output_tokens": 548,
+          "total_tokens": 1336,
+          "total_cost": 0.0003528
+        },
+        {
+          "input_tokens": 535,
+          "output_tokens": 11,
+          "total_tokens": 546,
+          "total_cost": 5.9e-05
+        }
+      ],
+      "status": "COMPLETED",
+      "category": {
+        "id": 28,
+        "path": [
+          "식품",
+          "스낵/과자",
+          "쿠키/비스킷"
+        ],
+        "naverCategoryCode": "50022679",
+        "confidence": 0.99,
+        "needsConfirmation": false
+      },
+      "elements": [
+        {
+          "term": "귀리",
+          "type": "ingredient",
+          "fromWord": "귀리를",
+          "alternatives": [
+            "오트"
+          ],
+          "compoundCandidates": [
+            {
+              "product": "쿠키",
+              "terms": [
+                "귀리쿠키"
+              ]
+            }
+          ]
+        },
+        {
+          "term": "버터",
+          "type": "ingredient",
+          "fromWord": "버터",
+          "alternatives": [],
+          "compoundCandidates": [
+            {
+              "product": "쿠키",
+              "terms": [
+                "버터쿠키"
+              ]
+            }
+          ]
+        },
+        {
+          "term": "쿠키",
+          "type": "product",
+          "fromWord": "쿠키",
+          "alternatives": [],
+          "compoundCandidates": []
+        }
+      ],
+      "elementSource": "llm",
+      "keywords": [
+        "귀리",
+        "버터",
+        "쿠키"
+      ],
+      "trend": true,
+      "draft": {
+        "attempts": 1,
+        "description": "귀리를 넣어 고소하게 구운 버터 쿠키입니다. 귀리의 풍미와 버터의 고소함을 담아 두 재료가 어우러진 맛을 즐길 수 있는 쿠키입니다. 귀리와 버터의 특징을 살린 고소한 맛이 돋보이는 상품입니다.",
+        "lengthCheck": {
+          "result": "pass",
+          "length": 107,
+          "min": 100,
+          "max": 500
+        },
+        "productCheck": {
+          "result": "pass",
+          "hits": []
+        },
+        "unknownNumbers": []
+      },
+      "seconds": 35.0,
+      "met": true,
+      "problems": []
+    },
+    {
+      "case": 10,
+      "path": "idea",
+      "replies": [
+        {
+          "stage": "elements",
+          "content": "{\"elements\":[{\"term\":\"팥\",\"type\":\"ingredient\",\"fromWord\":\"팥\",\"alternatives\":[],\"compoundCandidates\":[\"팥빙수\"]},{\"term\":\"빙수\",\"type\":\"product\",\"fromWord\":\"빙수\",\"alternatives\":[],\"compoundCandidates\":[]},{\"term\":\"세트\",\"type\":\"form\",\"fromWord\":\"세트\",\"alternatives\":[],\"compoundCandidates\":[\"세트빙수\"]}]}"
+        },
+        {
+          "stage": "trend",
+          "content": "{\n  \"verdict\": \"팥의 관심과 상승 흐름은 앞세울 만하지만, 빙수와 세트에서는 뚜렷한 상승 신호가 약합니다.\",\n  \"insights\": [\n    {\n      \"title\": \"팥의 관심은 앞세울 신호입니다\",\n      \"body\": \"팥은 식품 안 비중에서 요소 3개 중 1위이며, 최근 4주 클릭 지수도 오름(+36.09%)입니다. 재료 표현으로는 팥을 전면에 둘 근거가 있지만, 이 관심을 상품 자체의 관심으로 해석해서는 안 됩니다.\",\n      \"basis\": [\"F1\", \"F2\"]\n    },\n    {\n      \"title\": \"빙수의 상품 관심은 안정적입니다\",\n      \"body\": \"빙수의 최근 4주 클릭 지수는 비슷함(+6.5%)이며, 식품 안 비중은 요소 3개 중 2위입니다. 다만 식품에서 상품 낱말 비중은 구조적으로 작게 나오므로, 이 지표만으로 이 상품의 관심 크기를 판단하기 어렵습니다.\",\n      \"basis\": [\"F3\", \"F4\"]\n    },\n    {\n      \"title\": \"세트는 보조 요소로 읽힙니다\",\n      \"body\": \"세트의 최근 4주 클릭 지수는 비슷함(+7.21%)이며, 식품 안 비중은 요소 3개 중 3위입니다. 세트 표현만으로 차별성을 앞세우기보다 팥을 먼저 알리고 세트는 구성 정보로 제시하는 편이 낫습니다.\",\n      \"basis\": [\"F5\", \"F6\"]\n    }\n  ],\n  \"strengths\": [\n    {\n      \"text\": \"팥은 식품 안 비중 1위이고 최근 4주 클릭 지수도 오르고 있어, 상품 소개에서 재료를 앞세울 근거가 있습니다.\",\n      \"basis\": [\"F1\", \"F2\"]\n    }\n  ],\n  \"weaknesses\": [\n    {\n      \"text\": \"빙수와 세트의 최근 4주 클릭 지수는 모두 비슷한 흐름이므로, 두 요소에서 상승 신호를 기대해 기획을 차별화하기는 어렵습니다.\",\n      \"code\": \"LLM\",\n      \"basis\": [\"F3\", \"F5\"]\n    }\n  ],\n  \"actions\": [\n    {\n      \"kind\": \"제안\",\n      \"text\": \"상품명과 상세 첫 줄에 ‘팥을 앞세운 빙수 세트’를 적용해 재료를 먼저 알리고, 세트는 구성 정보로 제시합니다.\",\n      \"basis\": [\"F1\", \"F2\", \"F5\", \"F6\"]\n    },\n    {\n      \"kind\": \"가상 쇼핑몰 확인\",\n      \"text\": \"가상 쇼핑몰에서 ‘팥을 앞세운 빙수 세트’와 ‘빙수 세트’ 문구를 비교해 전체 방문자의 조회와 가상 구매를 확인합니다.\",\n      \"basis\": [\"F1\", \"F2\"]\n    },\n    {\n      \"kind\": \"가설 확인\",\n      \"text\": \"‘수제’ 표현이 관심을 더 끈다는 가설을 세우고, 가상 쇼핑몰에서 해당 표현을 넣은 문구와 뺀 문구의 조회와 가상 구매를 비교합니다.\",\n      \"basis\": []\n    }\n  ]\n}"
+        },
+        {
+          "stage": "draft",
+          "content": "{\"description\":\"빙수에 곁들일 재료를 한데 담은 빙수 재료 세트입니다. 삶은 팥과 떡, 연유 소스가 함께 구성되어 있어 빙수에 각 재료를 더해 즐길 수 있습니다. 여러 재료를 따로 준비하는 대신 팥과 떡, 연유 소스를 함께 활용해 빙수를 준비하고 싶은 분께 알맞은 구성입니다.\"}"
+        },
+        {
+          "stage": "check",
+          "content": "{\"hits\":[]}"
+        }
+      ],
+      "usage": [
+        {
+          "input_tokens": 1876,
+          "output_tokens": 0,
+          "total_tokens": 1876,
+          "total_cost": 0.0001876
+        },
+        {
+          "input_tokens": 956,
+          "output_tokens": 591,
+          "total_tokens": 1547,
+          "total_cost": 0.0003911
+        },
+        {
+          "input_tokens": 3078,
+          "output_tokens": 2255,
+          "total_tokens": 5333,
+          "total_cost": 0.00121915
+        },
+        {
+          "input_tokens": 1585,
+          "output_tokens": 1048,
+          "total_tokens": 2633,
+          "total_cost": 0.00072205
+        },
+        {
+          "input_tokens": 805,
+          "output_tokens": 465,
+          "total_tokens": 1270,
+          "total_cost": 0.000313
+        },
+        {
+          "input_tokens": 556,
+          "output_tokens": 31,
+          "total_tokens": 587,
+          "total_cost": 7.11e-05
+        }
+      ],
+      "status": "COMPLETED",
+      "category": {
+        "id": 59,
+        "path": [
+          "식품",
+          "아이스크림/빙수",
+          "빙수/기타재료"
+        ],
+        "naverCategoryCode": "50022982",
+        "confidence": 0.86,
+        "needsConfirmation": false
+      },
+      "elements": [
+        {
+          "term": "팥",
+          "type": "ingredient",
+          "fromWord": "팥",
+          "alternatives": [],
+          "compoundCandidates": [
+            {
+              "product": "빙수",
+              "terms": [
+                "팥빙수"
+              ]
+            }
+          ]
+        },
+        {
+          "term": "빙수",
+          "type": "product",
+          "fromWord": "빙수",
+          "alternatives": [],
+          "compoundCandidates": []
+        },
+        {
+          "term": "세트",
+          "type": "form",
+          "fromWord": "세트",
+          "alternatives": [],
+          "compoundCandidates": [
+            {
+              "product": "빙수",
+              "terms": [
+                "세트빙수"
+              ]
+            }
+          ]
+        }
+      ],
+      "elementSource": "llm",
+      "keywords": [
+        "팥",
+        "빙수",
+        "세트"
+      ],
+      "trend": true,
+      "draft": {
+        "attempts": 1,
+        "description": "빙수에 곁들일 재료를 한데 담은 빙수 재료 세트입니다. 삶은 팥과 떡, 연유 소스가 함께 구성되어 있어 빙수에 각 재료를 더해 즐길 수 있습니다. 여러 재료를 따로 준비하는 대신 팥과 떡, 연유 소스를 함께 활용해 빙수를 준비하고 싶은 분께 알맞은 구성입니다.",
+        "lengthCheck": {
+          "result": "pass",
+          "length": 145,
+          "min": 100,
+          "max": 500
+        },
+        "productCheck": {
+          "result": "pass",
+          "hits": []
+        },
+        "unknownNumbers": []
+      },
+      "seconds": 40.4,
+      "met": true,
+      "problems": []
+    },
+    {
+      "case": 11,
+      "path": "idea",
+      "replies": [
+        {
+          "stage": "elements",
+          "content": "{\n  \"elements\": [\n    {\n      \"term\": \"채소\",\n      \"type\": \"ingredient\",\n      \"fromWord\": \"채소를\",\n      \"alternatives\": [\"야채\"],\n      \"compoundCandidates\": [\"채소카레\", \"야채카레\"]\n    },\n    {\n      \"term\": \"고형\",\n      \"type\": \"form\",\n      \"fromWord\": \"고형\",\n      \"alternatives\": [],\n      \"compoundCandidates\": [\"고형카레\", \"고체카레\"]\n    },\n    {\n      \"term\": \"카레\",\n      \"type\": \"product\",\n      \"fromWord\": \"카레\",\n      \"alternatives\": [],\n      \"compoundCandidates\": []\n    }\n  ]\n}"
+        },
+        {
+          "stage": "trend",
+          "content": "{\n  \"verdict\": \"채소의 상승과 고형의 상대적 관심은 기회지만, 이 카레 상품으로 이어지는 힘은 별도 확인이 필요합니다.\",\n  \"insights\": [\n    {\n      \"title\": \"채소 관심은 오르지만 비중은 3위입니다\",\n      \"body\": \"채소 클릭 지수는 최근 4주 오름(+43.37%)했지만, 식품 안 비중은 요소 3개 중 3위(74.81%)입니다. 단기 상승은 긍정 신호지만 재료 자체의 관심 크기에서 앞선다고 볼 수 없어, 채소만 내세우기보다 고형과 함께 제시하는 편이 적절합니다.\",\n      \"basis\": [\"F1\", \"F2\"]\n    },\n    {\n      \"title\": \"고형은 돋보이지만 상승세는 아닙니다\",\n      \"body\": \"고형은 식품 안 비중 1위(100.0%)인 반면 최근 4주 클릭 지수는 비슷함(+6.11%)입니다. 형태의 상대적 관심은 돋보이지만 가속 신호는 확인되지 않아, 핵심 문구로 활용하되 상승 추세로 표현하지 않는 편이 적절합니다.\",\n      \"basis\": [\"F3\", \"F4\"]\n    },\n    {\n      \"title\": \"카레 지표는 상품 관심으로 단정하지 않습니다\",\n      \"body\": \"카레 클릭 지수는 최근 4주 비슷함(+7.77%)이고 식품 안 비중은 2위(79.26%)입니다. 상품 낱말의 비중은 식품에서 구조적으로 작게 나오므로, 이 순위를 재료·형태와 크기 비교하거나 카레 상품 자체의 큰 관심으로 읽지 않는 편이 적절합니다.\",\n      \"basis\": [\"F5\", \"F6\"]\n    }\n  ],\n  \"strengths\": [\n    {\n      \"text\": \"채소 클릭 지수가 최근 4주 오름(+43.37%)해, 채소 요소를 함께 부각할 근거가 있습니다.\",\n      \"basis\": [\"F1\"]\n    },\n    {\n      \"text\": \"고형은 식품 안 비중 1위(100.0%)로, 형태를 기획의 중심 문구로 활용할 여지가 있습니다.\",\n      \"basis\": [\"F4\"]\n    }\n  ],\n  \"weaknesses\": [\n    {\n      \"text\": \"채소 지표에는 다른 상품의 클릭도 섞일 수 있고, 카레 상품 낱말 비중은 구조적으로 작게 나와 이 상품 자체의 관심으로 단정하기 어렵습니다.\",\n      \"code\": \"LLM\",\n      \"basis\": [\"F2\", \"F6\"]\n    }\n  ],\n  \"actions\": [\n    {\n      \"kind\": \"제안\",\n      \"text\": \"상품명과 상세 첫 줄에 ‘채소를 담은 고형 카레’를 적용해 채소와 형태를 함께 앞세웁니다.\",\n      \"basis\": [\"F1\", \"F4\"]\n    },\n    {\n      \"kind\": \"가상 쇼핑몰 확인\",\n      \"text\": \"가상 쇼핑몰에서 ‘채소를 앞세운 문구’와 ‘고형을 앞세운 문구’를 비교해 조회와 가상 구매 반응을 확인합니다.\",\n      \"basis\": [\"F1\", \"F4\"]\n    },\n    {\n      \"kind\": \"가설 확인\",\n      \"text\": \"순한맛 표현이 채소·고형 강조 문구와 다른 반응을 만드는지 가설로 두고, 가상 쇼핑몰에서 문구별 조회와 가상 구매 반응을 비교합니다.\",\n      \"basis\": []\n    }\n  ]\n}"
+        },
+        {
+          "stage": "draft",
+          "content": "{\"description\":\"채소를 넣어 순하게 끓여 즐기는 고형 카레입니다. 고형 형태의 카레에 채소를 더해 순한 맛으로 끓이는 요리에 알맞은 상품입니다. 채소와 함께 부드럽고 순한 카레를 준비하고 싶을 때 활용할 수 있습니다.\"}"
+        },
+        {
+          "stage": "check",
+          "content": "{\"hits\":[]}"
+        }
+      ],
+      "usage": [
+        {
+          "input_tokens": 1879,
+          "output_tokens": 0,
+          "total_tokens": 1879,
+          "total_cost": 0.0001879
+        },
+        {
+          "input_tokens": 959,
+          "output_tokens": 431,
+          "total_tokens": 1390,
+          "total_cost": 0.0003114
+        },
+        {
+          "input_tokens": 3079,
+          "output_tokens": 2895,
+          "total_tokens": 5974,
+          "total_cost": 0.00153928
+        },
+        {
+          "input_tokens": 1641,
+          "output_tokens": 886,
+          "total_tokens": 2527,
+          "total_cost": 0.00064805
+        },
+        {
+          "input_tokens": 792,
+          "output_tokens": 354,
+          "total_tokens": 1146,
+          "total_cost": 0.0002562
+        },
+        {
+          "input_tokens": 533,
+          "output_tokens": 29,
+          "total_tokens": 562,
+          "total_cost": 6.78e-05
+        }
+      ],
+      "status": "COMPLETED",
+      "category": {
+        "id": 16,
+        "path": [
+          "식품",
+          "냉동/간편조리식품",
+          "카레/짜장"
+        ],
+        "naverCategoryCode": "50012302",
+        "confidence": 0.93,
+        "needsConfirmation": false
+      },
+      "elements": [
+        {
+          "term": "채소",
+          "type": "ingredient",
+          "fromWord": "채소를",
+          "alternatives": [
+            "야채"
+          ],
+          "compoundCandidates": [
+            {
+              "product": "카레",
+              "terms": [
+                "채소카레"
+              ]
+            }
+          ]
+        },
+        {
+          "term": "고형",
+          "type": "form",
+          "fromWord": "고형",
+          "alternatives": [],
+          "compoundCandidates": [
+            {
+              "product": "카레",
+              "terms": [
+                "고형카레"
+              ]
+            }
+          ]
+        },
+        {
+          "term": "카레",
+          "type": "product",
+          "fromWord": "카레",
+          "alternatives": [],
+          "compoundCandidates": []
+        }
+      ],
+      "elementSource": "llm",
+      "keywords": [
+        "채소",
+        "고형",
+        "카레"
+      ],
+      "trend": true,
+      "draft": {
+        "attempts": 1,
+        "description": "채소를 넣어 순하게 끓여 즐기는 고형 카레입니다. 고형 형태의 카레에 채소를 더해 순한 맛으로 끓이는 요리에 알맞은 상품입니다. 채소와 함께 부드럽고 순한 카레를 준비하고 싶을 때 활용할 수 있습니다.",
+        "lengthCheck": {
+          "result": "pass",
+          "length": 112,
+          "min": 100,
+          "max": 500
+        },
+        "productCheck": {
+          "result": "pass",
+          "hits": []
+        },
+        "unknownNumbers": []
+      },
+      "seconds": 38.7,
+      "met": true,
+      "problems": []
+    },
+    {
+      "case": 12,
+      "path": "idea",
+      "replies": [
+        {
+          "stage": "elements",
+          "content": "{\n  \"elements\": [\n    {\"term\": \"초코\", \"type\": \"ingredient\", \"fromWord\": \"초코\", \"alternatives\": [\"초콜릿\"], \"compoundCandidates\": [\"초코파이\"]},\n    {\"term\": \"크림\", \"type\": \"ingredient\", \"fromWord\": \"크림\", \"alternatives\": [], \"compoundCandidates\": [\"크림파이\"]},\n    {\"term\": \"마시멜로\", \"type\": \"ingredient\", \"fromWord\": \"마시멜로\", \"alternatives\": [\"마시멜로우\"], \"compoundCandidates\": [\"마시멜로파이\"]},\n    {\"term\": \"파이\", \"type\": \"product\", \"fromWord\": \"파이\", \"alternatives\": [], \"compoundCandidates\": []}\n  ]\n}"
+        },
+        {
+          "stage": "trend",
+          "content": "{\n  \"verdict\": \"초코·크림은 관심을 끌 여지가 있지만, 재료 지표만으로 파이 자체의 관심을 판단하기 어렵습니다.\",\n  \"insights\": [\n    {\n      \"title\": \"초코는 관심 흐름이 오릅니다\",\n      \"body\": \"초코는 최근 4주 클릭 지수가 오르고 식품 안 비중은 4위입니다. 재료 자체의 관심 흐름은 긍정적이지만, 비중 순위만으로 초코를 앞세울 근거는 크림보다 약합니다.\",\n      \"basis\": [\"F1\", \"F2\"]\n    },\n    {\n      \"title\": \"크림을 주요 표현으로 검토합니다\",\n      \"body\": \"크림은 최근 4주 클릭 지수가 오르고 식품 안 비중은 1위입니다. 재료 관심을 문구에 반영할 근거가 있지만, 이는 식품 분야의 관심이며 이 파이에 대한 관심을 뜻하지는 않습니다.\",\n      \"basis\": [\"F3\", \"F4\"]\n    },\n    {\n      \"title\": \"마시멜로와 파이는 보조 근거입니다\",\n      \"body\": \"마시멜로와 파이의 최근 4주 클릭 지수는 모두 비슷한 흐름입니다. 파이의 식품 안 비중은 3위지만 상품 낱말 비중은 구조적으로 작게 나오므로, 재료 순위와 견줘 상품 종류의 힘을 판단하기 어렵습니다.\",\n      \"basis\": [\"F5\", \"F7\", \"F8\"]\n    }\n  ],\n  \"strengths\": [\n    {\n      \"text\": \"크림은 식품 안 비중 1위이고 최근 4주 클릭 지수도 오릅니다. 크림을 주요 문구에 두는 기획 근거가 있습니다.\",\n      \"basis\": [\"F3\", \"F4\"]\n    },\n    {\n      \"text\": \"초코의 최근 4주 클릭 지수가 오릅니다. 초코를 함께 드러내는 문구로 관심 흐름을 기획에 반영할 수 있습니다.\",\n      \"basis\": [\"F1\"]\n    }\n  ],\n  \"weaknesses\": [\n    {\n      \"text\": \"파이의 식품 안 비중은 상품 낱말의 구조적 특성에 영향을 받습니다. 이 순위만으로 파이 자체의 관심을 판단하면 기획 근거가 약해질 수 있습니다.\",\n      \"code\": \"LLM\",\n      \"basis\": [\"F8\"]\n    }\n  ],\n  \"actions\": [\n    {\n      \"kind\": \"제안\",\n      \"text\": \"상품명과 상세 첫 줄에 “초코 크림을 담은 마시멜로 파이”를 적용하고, 초코와 크림을 함께 드러내는 문구로 구성합니다.\",\n      \"basis\": [\"F1\", \"F3\", \"F4\"]\n    },\n    {\n      \"kind\": \"제안\",\n      \"text\": \"대표 문구에서는 크림을 주요 표현으로 두고 초코를 함께 제시해, 크림의 비중과 두 재료의 상승 흐름을 반영합니다.\",\n      \"basis\": [\"F1\", \"F3\", \"F4\"]\n    },\n    {\n      \"kind\": \"가상 쇼핑몰 확인\",\n      \"text\": \"가상 쇼핑몰에서 크림을 먼저 내세운 문구와 초코를 먼저 내세운 문구를 비교해 조회와 가상 구매 반응을 확인합니다.\",\n      \"basis\": [\"F1\", \"F3\", \"F4\"]\n    }\n  ]\n}"
+        },
+        {
+          "stage": "draft",
+          "content": "{\"description\":\"초코 코팅 사이에 마시멜로와 크림을 넣은 파이입니다. 초코 코팅과 마시멜로, 크림이 함께 어우러진 구성이 특징으로, 각 재료가 한데 담긴 파이를 찾는 분께 알맞은 상품입니다.\"}"
+        },
+        {
+          "stage": "draft",
+          "content": "{\"description\":\"초코 코팅 사이에 마시멜로와 크림을 넣어 구성한 파이입니다. 초코와 마시멜로, 크림이 한데 담겨 있어 세 가지 요소가 함께 들어간 파이를 찾는 분께 어울리는 상품입니다. 코팅과 속 재료가 어우러진 구성이 특징입니다.\"}"
+        },
+        {
+          "stage": "check",
+          "content": "{\"hits\": []}"
+        }
+      ],
+      "usage": [
+        {
+          "input_tokens": 1878,
+          "output_tokens": 0,
+          "total_tokens": 1878,
+          "total_cost": 0.0001878
+        },
+        {
+          "input_tokens": 958,
+          "output_tokens": 466,
+          "total_tokens": 1424,
+          "total_cost": 0.0003288
+        },
+        {
+          "input_tokens": 3168,
+          "output_tokens": 2307,
+          "total_tokens": 5475,
+          "total_cost": 0.00154943
+        },
+        {
+          "input_tokens": 1595,
+          "output_tokens": 1223,
+          "total_tokens": 2818,
+          "total_cost": 0.0008108
+        },
+        {
+          "input_tokens": 803,
+          "output_tokens": 533,
+          "total_tokens": 1336,
+          "total_cost": 0.0003468
+        },
+        {
+          "input_tokens": 1045,
+          "output_tokens": 358,
+          "total_tokens": 1403,
+          "total_cost": 0.00030955
+        },
+        {
+          "input_tokens": 540,
+          "output_tokens": 12,
+          "total_tokens": 552,
+          "total_cost": 6e-05
+        }
+      ],
+      "status": "COMPLETED",
+      "category": {
+        "id": 27,
+        "path": [
+          "식품",
+          "스낵/과자",
+          "파이/케익"
+        ],
+        "naverCategoryCode": "50022659",
+        "confidence": 0.99,
+        "needsConfirmation": false
+      },
+      "elements": [
+        {
+          "term": "초코",
+          "type": "ingredient",
+          "fromWord": "초코",
+          "alternatives": [
+            "초콜릿"
+          ],
+          "compoundCandidates": [
+            {
+              "product": "파이",
+              "terms": [
+                "초코파이"
+              ]
+            }
+          ]
+        },
+        {
+          "term": "크림",
+          "type": "ingredient",
+          "fromWord": "크림",
+          "alternatives": [],
+          "compoundCandidates": [
+            {
+              "product": "파이",
+              "terms": [
+                "크림파이"
+              ]
+            }
+          ]
+        },
+        {
+          "term": "마시멜로",
+          "type": "ingredient",
+          "fromWord": "마시멜로",
+          "alternatives": [
+            "마시멜로우"
+          ],
+          "compoundCandidates": [
+            {
+              "product": "파이",
+              "terms": [
+                "마시멜로파이"
+              ]
+            }
+          ]
+        },
+        {
+          "term": "파이",
+          "type": "product",
+          "fromWord": "파이",
+          "alternatives": [],
+          "compoundCandidates": []
+        }
+      ],
+      "elementSource": "llm",
+      "keywords": [
+        "초코",
+        "크림",
+        "마시멜로",
+        "파이"
+      ],
+      "trend": true,
+      "draft": {
+        "attempts": 2,
+        "description": "초코 코팅 사이에 마시멜로와 크림을 넣어 구성한 파이입니다. 초코와 마시멜로, 크림이 한데 담겨 있어 세 가지 요소가 함께 들어간 파이를 찾는 분께 어울리는 상품입니다. 코팅과 속 재료가 어우러진 구성이 특징입니다.",
+        "lengthCheck": {
+          "result": "pass",
+          "length": 120,
+          "min": 100,
+          "max": 500
+        },
+        "productCheck": {
+          "result": "pass",
+          "hits": []
+        },
+        "unknownNumbers": []
+      },
+      "seconds": 50.5,
+      "met": true,
+      "problems": []
+    },
+    {
+      "case": 13,
+      "path": "idea",
+      "replies": [
+        {
+          "stage": "elements",
+          "content": "{\"elements\":[{\"term\":\"통밀\",\"type\":\"ingredient\",\"fromWord\":\"통밀\",\"alternatives\":[],\"compoundCandidates\":[\"통밀시리얼\"]},{\"term\":\"플레이크\",\"type\":\"form\",\"fromWord\":\"플레이크\",\"alternatives\":[],\"compoundCandidates\":[\"플레이크시리얼\"]},{\"term\":\"시리얼\",\"type\":\"product\",\"fromWord\":\"시리얼\",\"alternatives\":[],\"compoundCandidates\":[]}]}"
+        },
+        {
+          "stage": "trend",
+          "content": "{\n  \"verdict\": \"통밀의 상승 흐름은 활용할 수 있지만 시리얼 관심 하락을 함께 고려해야 합니다.\",\n  \"insights\": [\n    {\n      \"title\": \"통밀은 상승, 순위는 3위입니다\",\n      \"body\": \"통밀의 식품 분야 최근 4주 클릭 지수는 31.7% 올랐지만, 식품 안 비중은 요소 3개 중 3위인 90.73%입니다. 이는 식품 분야 통밀 관심의 상승 방향이며, 이 상품에 대한 관심으로 단정하지 않습니다.\",\n      \"basis\": [\"F1\", \"F2\"]\n    },\n    {\n      \"title\": \"플레이크는 안정적인 형태 요소입니다\",\n      \"body\": \"플레이크의 식품 안 비중은 요소 3개 중 2위인 94.41%이며, 최근 4주 클릭 지수는 비슷한 흐름(-5.76%)입니다. 형태를 설명하는 표현으로 활용할 여지는 있지만, 클릭 흐름의 상승 신호로 보기는 어렵습니다.\",\n      \"basis\": [\"F3\", \"F4\"]\n    },\n    {\n      \"title\": \"시리얼 관심은 약해지는 방향입니다\",\n      \"body\": \"시리얼은 식품 안 비중이 요소 3개 중 1위인 100.0%이지만, 상품 낱말 비중은 구조적으로 작게 나옵니다. 최근 4주 클릭 지수는 15.48% 내려 상품 종류 관심의 방향이 약해지고 있어, 비중 순위만으로 기획의 힘을 판단하기 어렵습니다.\",\n      \"basis\": [\"F5\", \"F6\"]\n    }\n  ],\n  \"strengths\": [\n    {\n      \"text\": \"식품 분야 통밀 클릭 지수가 최근 4주 31.7% 올라, 재료를 앞세운 소개 문구를 시험할 근거가 있습니다.\",\n      \"basis\": [\"F1\"]\n    }\n  ],\n  \"weaknesses\": [\n    {\n      \"text\": \"시리얼의 최근 4주 클릭 지수가 15.48% 내려 상품 종류 관심 방향이 약합니다. 상품 종류 표현에만 기대면 기획의 주목도를 뒷받침하기 어려울 수 있습니다.\",\n      \"code\": \"DOWN\",\n      \"basis\": [\"F5\"]\n    }\n  ],\n  \"actions\": [\n    {\n      \"kind\": \"제안\",\n      \"text\": \"통밀의 상승 흐름을 반영해 상품명에는 '통밀 플레이크 시리얼', 상세 첫 줄에는 '통밀을 앞세운 플레이크 시리얼'을 쓰는 구성을 먼저 검토합니다.\",\n      \"basis\": [\"F1\"]\n    },\n    {\n      \"kind\": \"가상 쇼핑몰 확인\",\n      \"text\": \"가상 쇼핑몰에서 통밀 강조형과 플레이크 강조형 상세를 비교해 조회와 가상 구매 반응을 확인합니다.\",\n      \"basis\": [\"F1\", \"F3\"]\n    },\n    {\n      \"kind\": \"가상 쇼핑몰 확인\",\n      \"text\": \"가상 쇼핑몰에서 시리얼을 먼저 쓰는 안과 통밀을 먼저 쓰는 안의 조회와 가상 구매 반응을 비교합니다.\",\n      \"basis\": [\"F1\", \"F5\"]\n    }\n  ]\n}"
+        },
+        {
+          "stage": "draft",
+          "content": "{\"description\":\"통밀을 납작하게 구워 만든 담백한 시리얼 플레이크입니다. 통밀을 활용해 납작한 형태로 구운 상품으로, 담백한 맛과 플레이크의 형태가 특징이며 통밀 시리얼로 즐길 수 있는 제품입니다.\"}"
+        },
+        {
+          "stage": "check",
+          "content": "{\"hits\":[]}"
+        }
+      ],
+      "usage": [
+        {
+          "input_tokens": 1874,
+          "output_tokens": 0,
+          "total_tokens": 1874,
+          "total_cost": 0.0001874
+        },
+        {
+          "input_tokens": 954,
+          "output_tokens": 265,
+          "total_tokens": 1219,
+          "total_cost": 0.0002279
+        },
+        {
+          "input_tokens": 3089,
+          "output_tokens": 2599,
+          "total_tokens": 5688,
+          "total_cost": 0.0013923
+        },
+        {
+          "input_tokens": 1569,
+          "output_tokens": 1004,
+          "total_tokens": 2573,
+          "total_cost": 0.00069805
+        },
+        {
+          "input_tokens": 789,
+          "output_tokens": 688,
+          "total_tokens": 1477,
+          "total_cost": 0.0004229
+        },
+        {
+          "input_tokens": 526,
+          "output_tokens": 31,
+          "total_tokens": 557,
+          "total_cost": 6.81e-05
+        }
+      ],
+      "status": "COMPLETED",
+      "category": {
+        "id": 36,
+        "path": [
+          "식품",
+          "스낵/과자",
+          "후레이크"
+        ],
+        "naverCategoryCode": "50022680",
+        "confidence": 0.97,
+        "needsConfirmation": false
+      },
+      "elements": [
+        {
+          "term": "통밀",
+          "type": "ingredient",
+          "fromWord": "통밀",
+          "alternatives": [],
+          "compoundCandidates": [
+            {
+              "product": "시리얼",
+              "terms": [
+                "통밀시리얼"
+              ]
+            }
+          ]
+        },
+        {
+          "term": "플레이크",
+          "type": "form",
+          "fromWord": "플레이크",
+          "alternatives": [],
+          "compoundCandidates": [
+            {
+              "product": "시리얼",
+              "terms": [
+                "플레이크시리얼"
+              ]
+            }
+          ]
+        },
+        {
+          "term": "시리얼",
+          "type": "product",
+          "fromWord": "시리얼",
+          "alternatives": [],
+          "compoundCandidates": []
+        }
+      ],
+      "elementSource": "llm",
+      "keywords": [
+        "통밀",
+        "플레이크",
+        "시리얼"
+      ],
+      "trend": true,
+      "draft": {
+        "attempts": 1,
+        "description": "통밀을 납작하게 구워 만든 담백한 시리얼 플레이크입니다. 통밀을 활용해 납작한 형태로 구운 상품으로, 담백한 맛과 플레이크의 형태가 특징이며 통밀 시리얼로 즐길 수 있는 제품입니다.",
+        "lengthCheck": {
+          "result": "pass",
+          "length": 101,
+          "min": 100,
+          "max": 500
+        },
+        "productCheck": {
+          "result": "pass",
+          "hits": []
+        },
+        "unknownNumbers": []
+      },
+      "seconds": 45.6,
+      "met": true,
+      "problems": []
+    },
+    {
+      "case": 14,
+      "path": "idea",
+      "replies": [
+        {
+          "stage": "elements",
+          "content": "{\"elements\":[{\"term\":\"초코볼\",\"type\":\"ingredient\",\"fromWord\":\"초코볼\",\"alternatives\":[\"초콜릿볼\"],\"compoundCandidates\":[\"초코볼시리얼\"]},{\"term\":\"시리얼\",\"type\":\"product\",\"fromWord\":\"시리얼\",\"alternatives\":[],\"compoundCandidates\":[]}]}"
+        },
+        {
+          "stage": "trend",
+          "content": "{\n  \"verdict\": \"초코볼 관심은 안정적이지만, 시리얼 관심 하락이 기획의 부담입니다.\",\n  \"insights\": [\n    {\n      \"title\": \"초코볼의 식품 내 관심\",\n      \"body\": \"초코볼은 식품 안 비중 2위이며, 최근 4주 클릭 지수는 비슷합니다. 다만 식품 지표에는 초코볼이 들어간 다른 상품의 클릭도 섞여 있어, 이 상품 자체의 관심으로 해석하기는 어렵습니다.\",\n      \"basis\": [\"F1\", \"F2\"]\n    },\n    {\n      \"title\": \"시리얼 관심의 방향\",\n      \"body\": \"시리얼은 최근 4주 클릭 지수가 내렸습니다. 식품 안 비중은 1위지만 상품 낱말의 비중은 구조적으로 작게 나오므로, 이 순위만으로 기획의 관심이 크다고 판단하기 어렵습니다.\",\n      \"basis\": [\"F3\", \"F4\"]\n    },\n    {\n      \"title\": \"재료를 앞세울 여지\",\n      \"body\": \"초코볼의 관심 지수는 비슷한 반면 시리얼 지수는 내렸으므로, 상품 종류만 내세우기보다 초코볼을 드러내는 표현을 시험할 여지가 있습니다. 다만 초코볼 지표는 식품 분야 전체의 관심이므로 상품 문구의 반응은 별도로 확인해야 합니다.\",\n      \"basis\": [\"F1\", \"F2\", \"F3\"]\n    }\n  ],\n  \"strengths\": [],\n  \"weaknesses\": [\n    {\n      \"text\": \"시리얼 클릭 지수가 최근 4주 내렸으므로, 시리얼이라는 상품 종류에만 기대는 기획은 관심 약화의 위험이 있습니다.\",\n      \"code\": \"DOWN\",\n      \"basis\": [\"F3\"]\n    }\n  ],\n  \"actions\": [\n    {\n      \"kind\": \"제안\",\n      \"text\": \"상품명과 상세 첫 줄에는 “초코볼을 담은 시리얼”처럼 재료를 드러내는 표현을 두고, 시리얼만 내세운 문구와 구분해 운영합니다.\",\n      \"basis\": [\"F1\", \"F2\", \"F3\"]\n    },\n    {\n      \"kind\": \"가상 쇼핑몰 확인\",\n      \"text\": \"가상 쇼핑몰에서 “초코볼 시리얼”과 “초코볼을 담은 시리얼”을 비교해 조회와 가상 구매 반응을 확인합니다.\",\n      \"basis\": [\"F2\", \"F3\"]\n    },\n    {\n      \"kind\": \"가설 확인\",\n      \"text\": \"초코볼을 화면에서 더 두드러지게 보여 주는 구성이 관심을 높인다는 가설을 세우고, 가상 쇼핑몰에서 문구를 고정한 이미지 두 안의 조회와 가상 구매 반응을 비교합니다.\",\n      \"basis\": []\n    }\n  ]\n}"
+        },
+        {
+          "stage": "draft",
+          "content": "{\"description\":\"동글동글한 모양이 돋보이는 초코 맛 곡물볼 시리얼입니다. 초코볼 형태의 곡물 시리얼을 찾는 분에게 어울리는 상품이며, 초코 맛과 둥근 곡물볼이 특징입니다. 동그란 곡물볼로 된 초코 맛 시리얼입니다.\"}"
+        },
+        {
+          "stage": "check",
+          "content": "{\"hits\":[]}"
+        }
+      ],
+      "usage": [
+        {
+          "input_tokens": 1873,
+          "output_tokens": 0,
+          "total_tokens": 1873,
+          "total_cost": 0.0001873
+        },
+        {
+          "input_tokens": 953,
+          "output_tokens": 326,
+          "total_tokens": 1279,
+          "total_cost": 0.0002583
+        },
+        {
+          "input_tokens": 3007,
+          "output_tokens": 2219,
+          "total_tokens": 5226,
+          "total_cost": 0.00119481
+        },
+        {
+          "input_tokens": 1512,
+          "output_tokens": 1034,
+          "total_tokens": 2546,
+          "total_cost": 0.00070593
+        },
+        {
+          "input_tokens": 790,
+          "output_tokens": 602,
+          "total_tokens": 1392,
+          "total_cost": 0.00038
+        },
+        {
+          "input_tokens": 543,
+          "output_tokens": 28,
+          "total_tokens": 571,
+          "total_cost": 6.83e-05
+        }
+      ],
+      "status": "COMPLETED",
+      "category": {
+        "id": 37,
+        "path": [
+          "식품",
+          "스낵/과자",
+          "기타시리얼"
+        ],
+        "naverCategoryCode": "50022799",
+        "confidence": 0.98,
+        "needsConfirmation": false
+      },
+      "elements": [
+        {
+          "term": "초코볼",
+          "type": "ingredient",
+          "fromWord": "초코볼",
+          "alternatives": [
+            "초콜릿볼"
+          ],
+          "compoundCandidates": [
+            {
+              "product": "시리얼",
+              "terms": [
+                "초코볼시리얼"
+              ]
+            }
+          ]
+        },
+        {
+          "term": "시리얼",
+          "type": "product",
+          "fromWord": "시리얼",
+          "alternatives": [],
+          "compoundCandidates": []
+        }
+      ],
+      "elementSource": "llm",
+      "keywords": [
+        "초코볼",
+        "시리얼"
+      ],
+      "trend": true,
+      "draft": {
+        "attempts": 1,
+        "description": "동글동글한 모양이 돋보이는 초코 맛 곡물볼 시리얼입니다. 초코볼 형태의 곡물 시리얼을 찾는 분에게 어울리는 상품이며, 초코 맛과 둥근 곡물볼이 특징입니다. 동그란 곡물볼로 된 초코 맛 시리얼입니다.",
+        "lengthCheck": {
+          "result": "pass",
+          "length": 110,
+          "min": 100,
+          "max": 500
+        },
+        "productCheck": {
+          "result": "pass",
+          "hits": []
+        },
+        "unknownNumbers": []
+      },
+      "seconds": 43.4,
+      "met": true,
+      "problems": []
+    },
+    {
+      "case": 15,
+      "path": "idea",
+      "replies": [
+        {
+          "stage": "elements",
+          "content": "{\"elements\":[{\"term\":\"불고기\",\"type\":\"ingredient\",\"fromWord\":\"불고기와\",\"alternatives\":[],\"compoundCandidates\":[\"불고기도시락\"]},{\"term\":\"나물\",\"type\":\"ingredient\",\"fromWord\":\"나물 반찬이\",\"alternatives\":[\"나물반찬\"],\"compoundCandidates\":[\"나물도시락\"]},{\"term\":\"도시락\",\"type\":\"product\",\"fromWord\":\"도시락\",\"alternatives\":[\"한식도시락\"],\"compoundCandidates\":[]}]}"
+        },
+        {
+          "stage": "trend",
+          "content": "{\n  \"verdict\": \"나물의 상승 흐름은 기회지만, 도시락 클릭 하락을 고려해 나물 중심 표현을 검증하는 편이 낫습니다.\",\n  \"insights\": [\n    {\n      \"title\": \"재료 관심은 나물 쪽이 앞섭니다\",\n      \"body\": \"식품 안 비중은 나물이 2위(96.55%), 불고기가 3위(62.76%)입니다. 재료 자체의 관심을 고려하면 나물을 표현의 앞쪽에 두는 편이 유리합니다.\",\n      \"basis\": [\"F2\", \"F4\"]\n    },\n    {\n      \"title\": \"재료별 흐름이 갈립니다\",\n      \"body\": \"나물의 최근 4주 클릭 지수는 오름(+12.12%)이고, 불고기는 비슷한 흐름(+9.2%)으로 표시됩니다. 나물을 앞세우되 불고기 표현의 위치는 별도로 비교할 필요가 있습니다.\",\n      \"basis\": [\"F1\", \"F3\"]\n    },\n    {\n      \"title\": \"도시락 범주의 하락을 살펴야 합니다\",\n      \"body\": \"도시락은 식품 안 비중 1위(100.0%)이지만, 식품에서 상품 낱말 비중은 구조적으로 작게 나옵니다. 최근 4주 클릭 지수도 내림(-15.29%)이므로, 1위만으로 상품 관심이 강하다고 판단하기 어렵습니다.\",\n      \"basis\": [\"F5\", \"F6\"]\n    }\n  ],\n  \"strengths\": [\n    {\n      \"text\": \"나물의 최근 4주 클릭 지수가 오름(+12.12%)이라, 소개 문구에서 나물 반찬을 앞세워 반응을 살필 근거가 있습니다.\",\n      \"basis\": [\"F3\"]\n    }\n  ],\n  \"weaknesses\": [\n    {\n      \"text\": \"도시락 클릭 지수가 최근 4주 내림(-15.29%)이라 범주 흐름이 약점이며, 도시락 표현만 앞세우는 기획에는 위험이 있습니다.\",\n      \"code\": \"DOWN\",\n      \"basis\": [\"F5\"]\n    }\n  ],\n  \"actions\": [\n    {\n      \"kind\": \"제안\",\n      \"text\": \"상품명이나 상세 첫 줄에 “나물 반찬을 앞세운 한식 도시락”을 쓰고, 불고기도 함께 담긴 구성으로 덧붙이는 문안을 준비합니다.\",\n      \"basis\": [\"F3\", \"F4\"]\n    },\n    {\n      \"kind\": \"가상 쇼핑몰 확인\",\n      \"text\": \"가상 쇼핑몰에서 나물을 먼저 언급한 문안과 불고기를 먼저 언급한 문안을 비교해 조회와 가상 구매 반응을 확인합니다.\",\n      \"basis\": [\"F1\", \"F3\"]\n    },\n    {\n      \"kind\": \"가상 쇼핑몰 확인\",\n      \"text\": \"가상 쇼핑몰에서 도시락을 앞세운 상품명과 재료 구성을 앞세운 상품명을 비교해 조회와 가상 구매 반응을 확인합니다.\",\n      \"basis\": [\"F5\", \"F6\"]\n    }\n  ]\n}"
+        },
+        {
+          "stage": "draft",
+          "content": "{\"description\":\"불고기와 나물 반찬, 밥이 한 용기에 함께 담긴 한 끼 식사입니다. 불고기를 중심으로 나물 반찬과 밥을 한데 구성해, 각 요소를 한 용기에서 함께 즐길 수 있는 식사입니다.\"}"
+        },
+        {
+          "stage": "draft",
+          "content": "{\"description\":\"불고기와 나물 반찬, 밥이 한 용기에 함께 담긴 한 끼 식사입니다. 불고기와 나물 반찬, 밥으로 구성되어 있어 한 용기 안에서 주요 음식과 반찬을 함께 즐길 수 있는 구성이 특징입니다.\"}"
+        },
+        {
+          "stage": "check",
+          "content": "{\"hits\":[]}"
+        }
+      ],
+      "usage": [
+        {
+          "input_tokens": 1882,
+          "output_tokens": 0,
+          "total_tokens": 1882,
+          "total_cost": 0.0001882
+        },
+        {
+          "input_tokens": 962,
+          "output_tokens": 563,
+          "total_tokens": 1525,
+          "total_cost": 0.0003777
+        },
+        {
+          "input_tokens": 3099,
+          "output_tokens": 2429,
+          "total_tokens": 5528,
+          "total_cost": 0.00130855
+        },
+        {
+          "input_tokens": 1537,
+          "output_tokens": 936,
+          "total_tokens": 2473,
+          "total_cost": 0.00066005
+        },
+        {
+          "input_tokens": 795,
+          "output_tokens": 435,
+          "total_tokens": 1230,
+          "total_cost": 0.000297
+        },
+        {
+          "input_tokens": 1031,
+          "output_tokens": 585,
+          "total_tokens": 1616,
+          "total_cost": 0.0004213
+        },
+        {
+          "input_tokens": 526,
+          "output_tokens": 30,
+          "total_tokens": 556,
+          "total_cost": 6.76e-05
+        }
+      ],
+      "status": "COMPLETED",
+      "category": {
+        "id": 14,
+        "path": [
+          "식품",
+          "냉동/간편조리식품",
+          "도시락"
+        ],
+        "naverCategoryCode": "50006199",
+        "confidence": 0.96,
+        "needsConfirmation": false
+      },
+      "elements": [
+        {
+          "term": "불고기",
+          "type": "ingredient",
+          "fromWord": "불고기와",
+          "alternatives": [],
+          "compoundCandidates": [
+            {
+              "product": "도시락",
+              "terms": [
+                "불고기도시락"
+              ]
+            }
+          ]
+        },
+        {
+          "term": "나물",
+          "type": "ingredient",
+          "fromWord": "나물 반찬이",
+          "alternatives": [
+            "나물반찬"
+          ],
+          "compoundCandidates": [
+            {
+              "product": "도시락",
+              "terms": [
+                "나물도시락"
+              ]
+            }
+          ]
+        },
+        {
+          "term": "도시락",
+          "type": "product",
+          "fromWord": "도시락",
+          "alternatives": [
+            "한식도시락"
+          ],
+          "compoundCandidates": []
+        }
+      ],
+      "elementSource": "llm",
+      "keywords": [
+        "불고기",
+        "나물",
+        "도시락"
+      ],
+      "trend": true,
+      "draft": {
+        "attempts": 2,
+        "description": "불고기와 나물 반찬, 밥이 한 용기에 함께 담긴 한 끼 식사입니다. 불고기와 나물 반찬, 밥으로 구성되어 있어 한 용기 안에서 주요 음식과 반찬을 함께 즐길 수 있는 구성이 특징입니다.",
+        "lengthCheck": {
+          "result": "pass",
+          "length": 103,
+          "min": 100,
+          "max": 500
+        },
+        "productCheck": {
+          "result": "pass",
+          "hits": []
+        },
+        "unknownNumbers": []
+      },
+      "seconds": 49.9,
+      "met": true,
+      "problems": []
+    },
+    {
+      "case": 16,
+      "path": "direct",
+      "replies": [
+        {
+          "stage": "draft",
+          "content": "{\"description\":\"해물 육수 맛과 얼큰한 국물이 특징인 라면입니다. 봉지 형태의 제품으로, 해물 육수의 맛이 나는 국물과 얼큰한 맛을 함께 즐길 수 있습니다. 국물의 해물 풍미와 매콤한 느낌을 찾는 분께 어울리는 상품입니다.\"}"
+        },
+        {
+          "stage": "check",
+          "content": "{\"hits\":[]}"
+        }
+      ],
+      "usage": [
+        {
+          "input_tokens": 782,
+          "output_tokens": 338,
+          "total_tokens": 1120,
+          "total_cost": 0.0002472
+        },
+        {
+          "input_tokens": 535,
+          "output_tokens": 29,
+          "total_tokens": 564,
+          "total_cost": 6.8e-05
+        }
+      ],
+      "status": "COMPLETED",
+      "draft": {
+        "attempts": 1,
+        "description": "해물 육수 맛과 얼큰한 국물이 특징인 라면입니다. 봉지 형태의 제품으로, 해물 육수의 맛이 나는 국물과 얼큰한 맛을 함께 즐길 수 있습니다. 국물의 해물 풍미와 매콤한 느낌을 찾는 분께 어울리는 상품입니다.",
+        "lengthCheck": {
+          "result": "pass",
+          "length": 115,
+          "min": 100,
+          "max": 500
+        },
+        "productCheck": {
+          "result": "pass",
+          "hits": []
+        },
+        "unknownNumbers": []
+      },
+      "seconds": 5.4,
+      "met": true,
+      "problems": []
+    },
+    {
+      "case": 17,
+      "path": "direct",
+      "replies": [
+        {
+          "stage": "draft",
+          "content": "{\"description\":\"숙성 김치 맛 국물과 면을 간편하게 즐길 수 있는 상품입니다. 용기에 뜨거운 물만 부으면 완성되어, 복잡한 조리 과정 없이 김치 풍미를 담은 따뜻한 한 끼를 준비할 수 있습니다. 간편하게 완성하는 김치 맛 면 요리를 찾을 때 알맞은 선택입니다.\"}"
+        },
+        {
+          "stage": "check",
+          "content": "{\"hits\":[]}"
+        }
+      ],
+      "usage": [
+        {
+          "input_tokens": 783,
+          "output_tokens": 378,
+          "total_tokens": 1161,
+          "total_cost": 0.0002673
+        },
+        {
+          "input_tokens": 546,
+          "output_tokens": 11,
+          "total_tokens": 557,
+          "total_cost": 6.01e-05
+        }
+      ],
+      "status": "COMPLETED",
+      "draft": {
+        "attempts": 1,
+        "description": "숙성 김치 맛 국물과 면을 간편하게 즐길 수 있는 상품입니다. 용기에 뜨거운 물만 부으면 완성되어, 복잡한 조리 과정 없이 김치 풍미를 담은 따뜻한 한 끼를 준비할 수 있습니다. 간편하게 완성하는 김치 맛 면 요리를 찾을 때 알맞은 선택입니다.",
+        "lengthCheck": {
+          "result": "pass",
+          "length": 136,
+          "min": 100,
+          "max": 500
+        },
+        "productCheck": {
+          "result": "pass",
+          "hits": []
+        },
+        "unknownNumbers": []
+      },
+      "seconds": 5.8,
+      "met": true,
+      "problems": []
+    },
+    {
+      "case": 18,
+      "path": "direct",
+      "replies": [
+        {
+          "stage": "draft",
+          "content": "{\"description\":\"바닐라 맛이 특징인 부드러운 막대형 아이스크림입니다. 바닐라의 맛과 부드러운 특징을 중심으로 한 상품으로, 막대 형태의 아이스크림을 찾는 분께 어울리는 제품입니다.\"}"
+        },
+        {
+          "stage": "draft",
+          "content": "{\"description\":\"바닐라 맛을 담은 부드러운 막대 아이스크림입니다. 막대 형태로 즐기는 아이스크림으로, 바닐라 맛과 부드러운 특징이 중심인 상품입니다. 바닐라 맛의 부드러운 막대 아이스크림을 찾는 분께 어울리는 제품입니다.\"}"
+        },
+        {
+          "stage": "check",
+          "content": "{\"hits\": []}"
+        }
+      ],
+      "usage": [
+        {
+          "input_tokens": 780,
+          "output_tokens": 420,
+          "total_tokens": 1200,
+          "total_cost": 0.000288
+        },
+        {
+          "input_tokens": 1012,
+          "output_tokens": 335,
+          "total_tokens": 1347,
+          "total_cost": 0.0002687
+        },
+        {
+          "input_tokens": 535,
+          "output_tokens": 12,
+          "total_tokens": 547,
+          "total_cost": 5.95e-05
+        }
+      ],
+      "status": "COMPLETED",
+      "draft": {
+        "attempts": 2,
+        "description": "바닐라 맛을 담은 부드러운 막대 아이스크림입니다. 막대 형태로 즐기는 아이스크림으로, 바닐라 맛과 부드러운 특징이 중심인 상품입니다. 바닐라 맛의 부드러운 막대 아이스크림을 찾는 분께 어울리는 제품입니다.",
+        "lengthCheck": {
+          "result": "pass",
+          "length": 114,
+          "min": 100,
+          "max": 500
+        },
+        "productCheck": {
+          "result": "pass",
+          "hits": []
+        },
+        "unknownNumbers": []
+      },
+      "seconds": 9.8,
+      "met": true,
+      "problems": []
+    },
+    {
+      "case": 19,
+      "path": "direct",
+      "replies": [
+        {
+          "stage": "draft",
+          "content": "{\"description\":\"말린 과일과 견과를 넣어 구운 그래놀라입니다. 말린 과일과 견과가 함께 들어 있어 두 재료의 조합을 담은 제품이며, 과일과 견과를 함께 넣어 구운 구성이 특징입니다. 말린 과일과 견과가 들어간 그래놀라를 찾는 분께 어울리는 제품입니다.\"}"
+        },
+        {
+          "stage": "check",
+          "content": "{\"hits\":[]}"
+        }
+      ],
+      "usage": [
+        {
+          "input_tokens": 787,
+          "output_tokens": 517,
+          "total_tokens": 1304,
+          "total_cost": 0.0003372
+        },
+        {
+          "input_tokens": 545,
+          "output_tokens": 29,
+          "total_tokens": 574,
+          "total_cost": 6.9e-05
+        }
+      ],
+      "status": "COMPLETED",
+      "draft": {
+        "attempts": 1,
+        "description": "말린 과일과 견과를 넣어 구운 그래놀라입니다. 말린 과일과 견과가 함께 들어 있어 두 재료의 조합을 담은 제품이며, 과일과 견과를 함께 넣어 구운 구성이 특징입니다. 말린 과일과 견과가 들어간 그래놀라를 찾는 분께 어울리는 제품입니다.",
+        "lengthCheck": {
+          "result": "pass",
+          "length": 131,
+          "min": 100,
+          "max": 500
+        },
+        "productCheck": {
+          "result": "pass",
+          "hits": []
+        },
+        "unknownNumbers": []
+      },
+      "seconds": 7.0,
+      "met": true,
+      "problems": []
+    },
+    {
+      "case": 20,
+      "path": "direct",
+      "replies": [
+        {
+          "stage": "draft",
+          "content": "{\"description\":\"땅콩 맛을 담은 단백질 바입니다. 운동 후 간식으로 즐길 수 있어 운동을 마친 뒤 먹을 간편한 간식을 찾는 분께 어울립니다. 땅콩 맛과 단백질을 함께 담아 운동 후 간식으로 선택하기 좋은 상품입니다.\"}"
+        },
+        {
+          "stage": "check",
+          "content": "{\"hits\": []}"
+        }
+      ],
+      "usage": [
+        {
+          "input_tokens": 780,
+          "output_tokens": 388,
+          "total_tokens": 1168,
+          "total_cost": 0.000272
+        },
+        {
+          "input_tokens": 530,
+          "output_tokens": 35,
+          "total_tokens": 565,
+          "total_cost": 7.05e-05
+        }
+      ],
+      "status": "COMPLETED",
+      "draft": {
+        "attempts": 1,
+        "description": "땅콩 맛을 담은 단백질 바입니다. 운동 후 간식으로 즐길 수 있어 운동을 마친 뒤 먹을 간편한 간식을 찾는 분께 어울립니다. 땅콩 맛과 단백질을 함께 담아 운동 후 간식으로 선택하기 좋은 상품입니다.",
+        "lengthCheck": {
+          "result": "pass",
+          "length": 111,
+          "min": 100,
+          "max": 500
+        },
+        "productCheck": {
+          "result": "pass",
+          "hits": []
+        },
+        "unknownNumbers": []
+      },
+      "seconds": 6.3,
+      "met": true,
+      "problems": []
+    },
+    {
+      "case": 21,
+      "path": "direct",
+      "replies": [
+        {
+          "stage": "draft",
+          "content": "{\"description\":\"국산 옥수수 맛을 담은 콘칩으로 바삭한 식감이 특징입니다. 옥수수 맛과 바삭하게 씹히는 느낌을 함께 즐길 수 있는 상품으로, 옥수수 맛 콘칩을 찾는 분께 어울리는 간식입니다.\"}"
+        },
+        {
+          "stage": "draft",
+          "content": "{\"description\":\"국산 옥수수 맛을 담은 콘칩으로, 바삭한 식감이 특징입니다. 옥수수 맛과 바삭하게 씹히는 느낌을 함께 즐길 수 있는 간식입니다. 콘칩의 옥수수 맛을 찾거나 바삭한 식감의 간식을 원할 때 어울리는 상품입니다.\"}"
+        },
+        {
+          "stage": "check",
+          "content": "{\"hits\": []}"
+        }
+      ],
+      "usage": [
+        {
+          "input_tokens": 786,
+          "output_tokens": 574,
+          "total_tokens": 1360,
+          "total_cost": 0.0003656
+        },
+        {
+          "input_tokens": 1029,
+          "output_tokens": 314,
+          "total_tokens": 1343,
+          "total_cost": 0.00028555
+        },
+        {
+          "input_tokens": 542,
+          "output_tokens": 12,
+          "total_tokens": 554,
+          "total_cost": 6.02e-05
+        }
+      ],
+      "status": "COMPLETED",
+      "draft": {
+        "attempts": 2,
+        "description": "국산 옥수수 맛을 담은 콘칩으로, 바삭한 식감이 특징입니다. 옥수수 맛과 바삭하게 씹히는 느낌을 함께 즐길 수 있는 간식입니다. 콘칩의 옥수수 맛을 찾거나 바삭한 식감의 간식을 원할 때 어울리는 상품입니다.",
+        "lengthCheck": {
+          "result": "pass",
+          "length": 115,
+          "min": 100,
+          "max": 500
+        },
+        "productCheck": {
+          "result": "pass",
+          "hits": []
+        },
+        "unknownNumbers": []
+      },
+      "seconds": 10.6,
+      "met": true,
+      "problems": []
+    },
+    {
+      "case": 22,
+      "path": "direct",
+      "replies": [
+        {
+          "stage": "draft",
+          "content": "{\"description\":\"밀떡과 매콤달콤한 소스가 함께 들어 있는 떡볶이입니다. 밀떡에 매콤함과 달콤함이 어우러진 소스를 곁들여 즐길 수 있는 구성입니다. 떡과 소스의 조합을 찾는 분께 어울리는 메뉴로, 매콤달콤한 맛을 중심으로 한 떡볶이를 준비할 때 선택하기 좋은 상품입니다.\"}"
+        },
+        {
+          "stage": "check",
+          "content": "{\"hits\":[]}"
+        }
+      ],
+      "usage": [
+        {
+          "input_tokens": 792,
+          "output_tokens": 716,
+          "total_tokens": 1508,
+          "total_cost": 0.0004372
+        },
+        {
+          "input_tokens": 565,
+          "output_tokens": 27,
+          "total_tokens": 592,
+          "total_cost": 7e-05
+        }
+      ],
+      "status": "COMPLETED",
+      "draft": {
+        "attempts": 1,
+        "description": "밀떡과 매콤달콤한 소스가 함께 들어 있는 떡볶이입니다. 밀떡에 매콤함과 달콤함이 어우러진 소스를 곁들여 즐길 수 있는 구성입니다. 떡과 소스의 조합을 찾는 분께 어울리는 메뉴로, 매콤달콤한 맛을 중심으로 한 떡볶이를 준비할 때 선택하기 좋은 상품입니다.",
+        "lengthCheck": {
+          "result": "pass",
+          "length": 141,
+          "min": 100,
+          "max": 500
+        },
+        "productCheck": {
+          "result": "pass",
+          "hits": []
+        },
+        "unknownNumbers": []
+      },
+      "seconds": 8.6,
+      "met": true,
+      "problems": []
+    },
+    {
+      "case": 23,
+      "path": "direct",
+      "replies": [
+        {
+          "stage": "draft",
+          "content": "{\"description\":\"바삭하게 구운 쥐포에 간장 양념을 더한 안주입니다. 구운 쥐포의 바삭한 특징과 간장 양념이 어우러진 구성으로, 쥐포 안주를 찾는 분들이 간장 양념의 풍미와 함께 즐길 수 있는 상품입니다.\"}"
+        },
+        {
+          "stage": "check",
+          "content": "{\"hits\":[]}"
+        }
+      ],
+      "usage": [
+        {
+          "input_tokens": 786,
+          "output_tokens": 408,
+          "total_tokens": 1194,
+          "total_cost": 0.0002826
+        },
+        {
+          "input_tokens": 537,
+          "output_tokens": 25,
+          "total_tokens": 562,
+          "total_cost": 6.62e-05
+        }
+      ],
+      "status": "COMPLETED",
+      "draft": {
+        "attempts": 1,
+        "description": "바삭하게 구운 쥐포에 간장 양념을 더한 안주입니다. 구운 쥐포의 바삭한 특징과 간장 양념이 어우러진 구성으로, 쥐포 안주를 찾는 분들이 간장 양념의 풍미와 함께 즐길 수 있는 상품입니다.",
+        "lengthCheck": {
+          "result": "pass",
+          "length": 104,
+          "min": 100,
+          "max": 500
+        },
+        "productCheck": {
+          "result": "pass",
+          "hits": []
+        },
+        "unknownNumbers": []
+      },
+      "seconds": 5.8,
+      "met": true,
+      "problems": []
+    },
+    {
+      "case": 24,
+      "path": "direct",
+      "replies": [
+        {
+          "stage": "draft",
+          "content": "{\"description\":\"초코칩을 듬뿍 넣은 부드러운 쿠키입니다. 부드러운 쿠키에 초코칩을 넉넉히 담아 초코칩의 존재감과 쿠키의 부드러운 특징을 함께 느낄 수 있는 상품입니다. 초코칩이 듬뿍 들어간 쿠키를 찾는 분께 어울리는 부드러운 쿠키입니다.\"}"
+        },
+        {
+          "stage": "check",
+          "content": "{\"hits\":[]}"
+        }
+      ],
+      "usage": [
+        {
+          "input_tokens": 785,
+          "output_tokens": 357,
+          "total_tokens": 1142,
+          "total_cost": 0.000257
+        },
+        {
+          "input_tokens": 556,
+          "output_tokens": 30,
+          "total_tokens": 586,
+          "total_cost": 7.06e-05
+        }
+      ],
+      "status": "COMPLETED",
+      "draft": {
+        "attempts": 1,
+        "description": "초코칩을 듬뿍 넣은 부드러운 쿠키입니다. 부드러운 쿠키에 초코칩을 넉넉히 담아 초코칩의 존재감과 쿠키의 부드러운 특징을 함께 느낄 수 있는 상품입니다. 초코칩이 듬뿍 들어간 쿠키를 찾는 분께 어울리는 부드러운 쿠키입니다.",
+        "lengthCheck": {
+          "result": "pass",
+          "length": 123,
+          "min": 100,
+          "max": 500
+        },
+        "productCheck": {
+          "result": "pass",
+          "hits": []
+        },
+        "unknownNumbers": []
+      },
+      "seconds": 5.4,
+      "met": true,
+      "problems": []
+    },
+    {
+      "case": 25,
+      "path": "direct",
+      "replies": [
+        {
+          "stage": "draft",
+          "content": "{\"description\":\"팥빙수를 만들 때 활용할 수 있는 빙수 재료 키트입니다. 팥 앙금과 떡, 시럽이 각각 따로 포장되어 있어 재료별로 구분해 준비할 수 있습니다. 빙수를 준비하는 데 필요한 재료를 한데 담아, 팥 앙금과 떡, 시럽을 함께 활용하기 좋은 구성입니다.\"}"
+        },
+        {
+          "stage": "check",
+          "content": "{\"hits\":[]}"
+        }
+      ],
+      "usage": [
+        {
+          "input_tokens": 795,
+          "output_tokens": 428,
+          "total_tokens": 1223,
+          "total_cost": 0.0002935
+        },
+        {
+          "input_tokens": 549,
+          "output_tokens": 29,
+          "total_tokens": 578,
+          "total_cost": 6.94e-05
+        }
+      ],
+      "status": "COMPLETED",
+      "draft": {
+        "attempts": 1,
+        "description": "팥빙수를 만들 때 활용할 수 있는 빙수 재료 키트입니다. 팥 앙금과 떡, 시럽이 각각 따로 포장되어 있어 재료별로 구분해 준비할 수 있습니다. 빙수를 준비하는 데 필요한 재료를 한데 담아, 팥 앙금과 떡, 시럽을 함께 활용하기 좋은 구성입니다.",
+        "lengthCheck": {
+          "result": "pass",
+          "length": 136,
+          "min": 100,
+          "max": 500
+        },
+        "productCheck": {
+          "result": "pass",
+          "hits": []
+        },
+        "unknownNumbers": []
+      },
+      "seconds": 6.3,
+      "met": true,
+      "problems": []
+    },
+    {
+      "case": 26,
+      "path": "direct",
+      "replies": [
+        {
+          "stage": "draft",
+          "content": "{\"description\":\"향신료를 넣어 매콤하게 끓이는 카레 가루입니다. 매콤한 카레를 만들고 싶을 때 활용할 수 있으며, 향신료가 더해진 매콤한 맛을 살려 카레 요리를 준비하기 좋은 상품입니다. 카레 메뉴에 매콤한 맛을 더하고 싶은 식탁에 어울리는 제품입니다.\"}"
+        },
+        {
+          "stage": "check",
+          "content": "{\"hits\":[]}"
+        }
+      ],
+      "usage": [
+        {
+          "input_tokens": 788,
+          "output_tokens": 527,
+          "total_tokens": 1315,
+          "total_cost": 0.0003423
+        },
+        {
+          "input_tokens": 548,
+          "output_tokens": 11,
+          "total_tokens": 559,
+          "total_cost": 6.03e-05
+        }
+      ],
+      "status": "COMPLETED",
+      "draft": {
+        "attempts": 1,
+        "description": "향신료를 넣어 매콤하게 끓이는 카레 가루입니다. 매콤한 카레를 만들고 싶을 때 활용할 수 있으며, 향신료가 더해진 매콤한 맛을 살려 카레 요리를 준비하기 좋은 상품입니다. 카레 메뉴에 매콤한 맛을 더하고 싶은 식탁에 어울리는 제품입니다.",
+        "lengthCheck": {
+          "result": "pass",
+          "length": 132,
+          "min": 100,
+          "max": 500
+        },
+        "productCheck": {
+          "result": "pass",
+          "hits": []
+        },
+        "unknownNumbers": []
+      },
+      "seconds": 7.7,
+      "met": true,
+      "problems": []
+    },
+    {
+      "case": 27,
+      "path": "direct",
+      "replies": [
+        {
+          "stage": "draft",
+          "content": "{\"description\":\"딸기 크림을 넣은 한입 크기의 케이크 파이입니다. 케이크 파이에 딸기 크림을 담아 두 가지 요소를 함께 즐길 수 있는 상품이며, 한입 크기로 만들어 부담 없이 즐기기 좋습니다. 딸기 크림이 들어간 한입 크기의 케이크 파이를 찾는 분께 어울리는 디저트입니다.\"}"
+        },
+        {
+          "stage": "check",
+          "content": "{\"hits\":[]}"
+        }
+      ],
+      "usage": [
+        {
+          "input_tokens": 789,
+          "output_tokens": 595,
+          "total_tokens": 1384,
+          "total_cost": 0.0003764
+        },
+        {
+          "input_tokens": 551,
+          "output_tokens": 29,
+          "total_tokens": 580,
+          "total_cost": 6.96e-05
+        }
+      ],
+      "status": "COMPLETED",
+      "draft": {
+        "attempts": 1,
+        "description": "딸기 크림을 넣은 한입 크기의 케이크 파이입니다. 케이크 파이에 딸기 크림을 담아 두 가지 요소를 함께 즐길 수 있는 상품이며, 한입 크기로 만들어 부담 없이 즐기기 좋습니다. 딸기 크림이 들어간 한입 크기의 케이크 파이를 찾는 분께 어울리는 디저트입니다.",
+        "lengthCheck": {
+          "result": "pass",
+          "length": 143,
+          "min": 100,
+          "max": 500
+        },
+        "productCheck": {
+          "result": "pass",
+          "hits": []
+        },
+        "unknownNumbers": []
+      },
+      "seconds": 7.5,
+      "met": true,
+      "problems": []
+    },
+    {
+      "case": 28,
+      "path": "direct",
+      "replies": [
+        {
+          "stage": "draft",
+          "content": "{\"description\":\"귀리를 납작하게 구워 만든 플레이크로, 우유에 말아 먹는 상품입니다. 납작하게 구운 귀리를 우유와 함께 즐길 수 있으며, 우유에 말아 먹는 방법이 특징입니다. 귀리의 납작한 형태와 우유에 곁들여 먹는 방식이 잘 드러나는 제품입니다.\"}"
+        },
+        {
+          "stage": "check",
+          "content": "{\"hits\": []}"
+        }
+      ],
+      "usage": [
+        {
+          "input_tokens": 785,
+          "output_tokens": 519,
+          "total_tokens": 1304,
+          "total_cost": 0.000338
+        },
+        {
+          "input_tokens": 544,
+          "output_tokens": 33,
+          "total_tokens": 577,
+          "total_cost": 7.09e-05
+        }
+      ],
+      "status": "COMPLETED",
+      "draft": {
+        "attempts": 1,
+        "description": "귀리를 납작하게 구워 만든 플레이크로, 우유에 말아 먹는 상품입니다. 납작하게 구운 귀리를 우유와 함께 즐길 수 있으며, 우유에 말아 먹는 방법이 특징입니다. 귀리의 납작한 형태와 우유에 곁들여 먹는 방식이 잘 드러나는 제품입니다.",
+        "lengthCheck": {
+          "result": "pass",
+          "length": 129,
+          "min": 100,
+          "max": 500
+        },
+        "productCheck": {
+          "result": "pass",
+          "hits": []
+        },
+        "unknownNumbers": []
+      },
+      "seconds": 6.6,
+      "met": true,
+      "problems": []
+    },
+    {
+      "case": 29,
+      "path": "direct",
+      "replies": [
+        {
+          "stage": "draft",
+          "content": "{\"description\":\"초코 맛이 특징인 고리 모양 시리얼입니다. 동그랗게 이어진 고리 형태와 초코 맛을 한 제품에서 함께 즐길 수 있습니다. 고리 모양 시리얼을 찾거나 초코 맛을 선호하는 분께 어울리는 상품입니다. 모양과 맛이 뚜렷한 구성이 특징입니다.\"}"
+        },
+        {
+          "stage": "check",
+          "content": "{\"hits\":[]}"
+        }
+      ],
+      "usage": [
+        {
+          "input_tokens": 803,
+          "output_tokens": 430,
+          "total_tokens": 1233,
+          "total_cost": 0.0002953
+        },
+        {
+          "input_tokens": 545,
+          "output_tokens": 31,
+          "total_tokens": 576,
+          "total_cost": 7e-05
+        }
+      ],
+      "status": "COMPLETED",
+      "draft": {
+        "attempts": 1,
+        "description": "초코 맛이 특징인 고리 모양 시리얼입니다. 동그랗게 이어진 고리 형태와 초코 맛을 한 제품에서 함께 즐길 수 있습니다. 고리 모양 시리얼을 찾거나 초코 맛을 선호하는 분께 어울리는 상품입니다. 모양과 맛이 뚜렷한 구성이 특징입니다.",
+        "lengthCheck": {
+          "result": "pass",
+          "length": 129,
+          "min": 100,
+          "max": 500
+        },
+        "productCheck": {
+          "result": "pass",
+          "hits": []
+        },
+        "unknownNumbers": []
+      },
+      "seconds": 5.9,
+      "met": true,
+      "problems": []
+    },
+    {
+      "case": 30,
+      "path": "direct",
+      "replies": [
+        {
+          "stage": "draft",
+          "content": "{\"description\":\"매콤한 닭갈비와 밥, 반찬이 한 용기에 담긴 한 끼 식사입니다. 여러 가지 구성을 한 번에 즐길 수 있어, 닭갈비와 밥, 반찬을 함께 챙기고 싶은 때 간편하게 선택하기 좋은 상품입니다.\"}"
+        },
+        {
+          "stage": "check",
+          "content": "{\"hits\":[]}"
+        }
+      ],
+      "usage": [
+        {
+          "input_tokens": 789,
+          "output_tokens": 355,
+          "total_tokens": 1144,
+          "total_cost": 0.0002564
+        },
+        {
+          "input_tokens": 531,
+          "output_tokens": 29,
+          "total_tokens": 560,
+          "total_cost": 6.76e-05
+        }
+      ],
+      "status": "COMPLETED",
+      "draft": {
+        "attempts": 1,
+        "description": "매콤한 닭갈비와 밥, 반찬이 한 용기에 담긴 한 끼 식사입니다. 여러 가지 구성을 한 번에 즐길 수 있어, 닭갈비와 밥, 반찬을 함께 챙기고 싶은 때 간편하게 선택하기 좋은 상품입니다.",
+        "lengthCheck": {
+          "result": "pass",
+          "length": 103,
+          "min": 100,
+          "max": 500
+        },
+        "productCheck": {
+          "result": "pass",
+          "hits": []
+        },
+        "unknownNumbers": []
+      },
+      "seconds": 5.6,
+      "met": true,
+      "problems": []
+    }
+  ]
+}

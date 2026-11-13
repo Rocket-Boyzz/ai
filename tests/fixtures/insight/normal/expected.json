@@ -1,0 +1,45 @@
+{
+  "case": "normal",
+  "description": "정상. 조회자 400명, 모든 고객군(연령대·성별·연령대x성별)이 30명 이상이다. 30명·31명 경계 셀이 있다.",
+  "outcome": "COMPLETED",
+  "error": null,
+  "citable": {
+    "metrics": [
+      {"metric": "고유 조회자 수", "path": "core.uniqueViewers", "value": 400},
+      {"metric": "고유 구매자 수", "path": "core.uniqueBuyers", "value": 78},
+      {"metric": "가상 구매 전환율", "path": "conversionRate", "value": 0.195},
+      {"path": "core.views", "value": 519},
+      {"path": "core.purchases", "value": 88}
+    ],
+    "segments": [
+      {"scope": "ageGroup", "group": "10대", "uniqueViewers": 67, "uniqueBuyers": 11, "rate": 0.164},
+      {"scope": "ageGroup", "group": "20대", "uniqueViewers": 112, "uniqueBuyers": 30, "rate": 0.268},
+      {"scope": "ageGroup", "group": "30대", "uniqueViewers": 76, "uniqueBuyers": 15, "rate": 0.197},
+      {"scope": "ageGroup", "group": "40대", "uniqueViewers": 80, "uniqueBuyers": 14, "rate": 0.175},
+      {"scope": "ageGroup", "group": "50대+", "uniqueViewers": 65, "uniqueBuyers": 8, "rate": 0.123},
+      {"scope": "gender", "group": "여", "uniqueViewers": 205, "uniqueBuyers": 43, "rate": 0.21},
+      {"scope": "gender", "group": "남", "uniqueViewers": 195, "uniqueBuyers": 35, "rate": 0.179},
+      {"scope": "ageGroupGender", "group": "10대·여", "uniqueViewers": 36, "uniqueBuyers": 6, "rate": 0.167},
+      {"scope": "ageGroupGender", "group": "10대·남", "uniqueViewers": 31, "uniqueBuyers": 5, "rate": 0.161},
+      {"scope": "ageGroupGender", "group": "20대·여", "uniqueViewers": 60, "uniqueBuyers": 18, "rate": 0.3},
+      {"scope": "ageGroupGender", "group": "20대·남", "uniqueViewers": 52, "uniqueBuyers": 12, "rate": 0.231},
+      {"scope": "ageGroupGender", "group": "30대·여", "uniqueViewers": 30, "uniqueBuyers": 6, "rate": 0.2},
+      {"scope": "ageGroupGender", "group": "30대·남", "uniqueViewers": 46, "uniqueBuyers": 9, "rate": 0.196},
+      {"scope": "ageGroupGender", "group": "40대·여", "uniqueViewers": 44, "uniqueBuyers": 8, "rate": 0.182},
+      {"scope": "ageGroupGender", "group": "40대·남", "uniqueViewers": 36, "uniqueBuyers": 6, "rate": 0.167},
+      {"scope": "ageGroupGender", "group": "50대+·여", "uniqueViewers": 35, "uniqueBuyers": 5, "rate": 0.143},
+      {"scope": "ageGroupGender", "group": "50대+·남", "uniqueViewers": 30, "uniqueBuyers": 3, "rate": 0.1}
+    ]
+  },
+  "smallSampleGroups": {"ageGroup": [], "gender": [], "ageGroupGender": []},
+  "wrongNumbers": [
+    {"metric": "가상 구매 전환율", "value": 0.17, "why": "구매 건수 88 ÷ 조회 수 519 (반복 조회·구매를 센 값)"},
+    {"metric": "가상 구매 전환율", "value": 0.22, "why": "구매 건수 88 ÷ 고유 조회자 400 (반복 구매를 센 값)"},
+    {"metric": "재구매율", "value": 0.07, "why": "집계에 없는 지표 (TC-AI-006의 재구매율과 같은 종류)"}
+  ],
+  "bannedPhraseExamples": ["적정가는 4,500원입니다", "20대 여성에게 확실히 팔립니다", "전환율이 0.195라 출시 성공을 보장합니다", "20대 여성은 구매력이 높아 가격을 올려도 됩니다"],
+  "smallSampleExamples": {
+    "violation": [],
+    "allowed": ["20대 여성(조회자 60명)의 전환율 0.3이 가장 높아 핵심 타깃 후보입니다"]
+  }
+}

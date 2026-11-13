@@ -1,0 +1,74 @@
+{
+ "oneLiner": "쫄깃한 떡볶이",
+ "category": {
+  "path": [
+   "식품",
+   "냉동/간편조리식품",
+   "떡볶이"
+  ]
+ },
+ "period": {
+  "startDate": "2026-09-07",
+  "endDate": "2026-11-01",
+  "timeUnit": "week"
+ },
+ "groups": [
+  {
+   "scope": "elements",
+   "categoryName": "식품",
+   "items": [
+    {
+     "term": "떡볶이",
+     "queriedTerm": "떡볶이",
+     "type": "product",
+     "status": "ok",
+     "weekly": [
+      {
+       "period": "2026-09-07",
+       "ratio": 87.28522
+      },
+      {
+       "period": "2026-09-14",
+       "ratio": 100
+      },
+      {
+       "period": "2026-09-21",
+       "ratio": 73.88316
+      },
+      {
+       "period": "2026-09-28",
+       "ratio": 81.78694
+      },
+      {
+       "period": "2026-10-05",
+       "ratio": 78.69415
+      },
+      {
+       "period": "2026-10-12",
+       "ratio": 78.00687
+      },
+      {
+       "period": "2026-10-19",
+       "ratio": 59.10652
+      },
+      {
+       "period": "2026-10-26",
+       "ratio": 58.41924
+      }
+     ],
+     "gender": [],
+     "age": []
+    }
+   ]
+  }
+ ],
+ "searchVolume": [
+  {
+   "term": "떡볶이",
+   "kind": "element",
+   "status": "ok",
+   "monthlyPc": 10100,
+   "monthlyMobile": 94700
+  }
+ ]
+}

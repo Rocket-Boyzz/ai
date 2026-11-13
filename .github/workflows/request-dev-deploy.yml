@@ -1,0 +1,28 @@
+name: Request dev deploy
+
+# main에 push되면(develop → main 병합 포함) infra 저장소의 Deploy dev 워크플로에 이 레포의 배포를 요청한다(push된 main 커밋을 배포).
+# 실제 빌드·배포·확인은 infra에서 한다: https://github.com/Rocket-Boyzz/infra/actions/workflows/deploy-dev.yml
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - docs/**
+      - '**/*.md'
+
+permissions: {}
+
+jobs:
+  dispatch:
+    if: github.repository_owner == 'Rocket-Boyzz'
+    # ci.yml과 같이 레포 변수 CI_RUNS_ON으로 실행할 곳을 고른다(비우면 ubuntu-latest).
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+    timeout-minutes: 5
+    steps:
+      - name: Request dev deploy
+        env:
+          GH_TOKEN: ${{ secrets.INFRA_DISPATCH_TOKEN }}
+          SHA: ${{ github.sha }}
+        run: |
+          gh api repos/Rocket-Boyzz/infra/dispatches \
+            -f event_type=deploy-dev \
+            -f "client_payload[ai_ref]=$SHA"
