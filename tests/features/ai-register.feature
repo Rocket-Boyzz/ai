@@ -1,6 +1,6 @@
 Feature: AI 상품 등록 도우미
   기업이 상품 등록을 시작할 때 AI가 돕는다. 1차 분석(한 줄 소개 → 카테고리·요소·외부 트렌드)과
-  2차 설명 초안(기업 입력 → 소비자용 설명 초안과 브랜드·부적절 내용 검사), 대표 이미지 생성(상품 정보 → 카테고리 스타일 이미지 1장과 경고 검사)으로 나뉜다.
+  2차 설명 초안(기업 입력 → 소비자용 설명 초안과 브랜드·부적절 내용 검사), 대표 이미지 생성(상품 정보 → 카테고리 스타일 이미지 1장)으로 나뉜다.
   AI는 기업이 입력한 사실(가격·용량 등)을 바꾸지 않고, 검사에 걸린 초안을 다시 만들지 않는다.
   근거: ADR-013(202 + 작업 조회), ADR-014(금지어 초안 재생성 없음), ADR-017(입력 보호), ADR-072(대표 이미지 생성), AI 서버 API 명세서 §5,
   ai 저장소 ADR 2026-11-05 상품 설명 초안 생성(ROC-89), 2026-11-12 대표 이미지 생성(ROC-300)
@@ -371,20 +371,22 @@ Feature: AI 상품 등록 도우미
   # ── 대표 이미지 생성 (POST /api/v1/product-image-generations · POST /ai/v1/image-drafts, ROC-304) ──
   # 근거: 공통 ADR-072(Confluence "ADR 2026-11-12 대표 이미지는 상품 정보로만 1장 생성…", 상태 제안),
   #   ai 저장소 ADR docs/adr/2026-11-12-product-image-generation.md(ROC-300, 상태 확정). 아래 값·오류 코드는 모두 이 두 ADR에서 가져왔다
+  #   생성 프롬프트·자동 검사는 ai ADR docs/adr/2026-11-12-image-generation-prompt-and-no-check.md(ROC-302, 확정)가 위 ADR §2 프롬프트·check, §6 경고 칸을 대체한다.
+  #   생성 이미지 비전 검사와 화면 경고·적용 확인 창은 없다. 기업이 이미지를 직접 보고 적용하고 운영자 심사가 마지막으로 본다
   # 메모: 2026-11-12 기준 ai(ROC-302)·backend(ROC-303)·frontend(ROC-306) origin/develop에 구현이 없다. 구현에서 이름·문구가 정해지면 원본부터 고친다
   # 메모: 이름 규칙. 생성 그룹(generationGroupId)은 G1·G2, 생성 이미지는 N1·N2, 기업이 올린 이미지는 I1이다
   # 메모: @API·@E2E 시나리오는 두지 않았다. api-tests/test_ai_register.py가 이 파일의 @API 시나리오를 모두 실행해, 연결 코드 없이 넣으면 실패한다.
   #   구현 뒤 mock 샘플(TC-AIREG-036)로 생성 → 적용 흐름을 @API·@E2E로 더한다
 
   # 설계 기법: 정상 흐름
-  # 기준: AI 서버는 202로 접수하고, 작업 조회 결과에 style·promptVersion·image(WebP 1024×1024 base64)·check를 담는다(ai ADR 결정 2)
+  # 기준: AI 서버는 202로 접수하고, 작업 조회 결과에 style·promptVersion·image(WebP 1024×1024 base64)를 담는다(ai ADR 결정 2, 검사 제거 ADR 결정 4)
   @TC-AIREG-021 @P2 @FR-020 @AI @todo
   Scenario: 대표 이미지 생성 요청은 바로 접수하고 작업 조회로 WebP 이미지 1장을 돌려준다
     Given 필수 입력이 모두 있는 대표 이미지 생성 요청이 있고
     When 대표 이미지 생성을 요청하면
     Then 응답 상태 코드는 202이다
     And 작업 종류는 image_draft다
-    And 작업이 끝나면 결과에 style·promptVersion·image·check가 있다
+    And 작업이 끝나면 결과에 style·promptVersion·image가 있고 check는 없다
     And 결과 이미지는 image/webp 형식의 1024×1024 1장이다
 
   # 설계 기법: 동등 분할 (필수 4칸 중 하나씩 빈 경우)
@@ -415,7 +417,7 @@ Feature: AI 상품 등록 도우미
     And 이미지 생성 모델에 넘긴 지시문에 3900과 500g이 없다
 
   # 설계 기법: 동등 분할 (package 중분류 / combo 중분류 / 표에 없는 코드)
-  # 기준: 중분류 네이버 코드로 스타일을 정하고 표에 없는 코드는 package다. 프롬프트 버전은 image-package-2026-11-12-2·image-combo-2026-11-12-2(ai ADR 결정 2, ROC-302 보완: 시드 이미지 생성(ROC-305)과 같은 프롬프트·버전 값)
+  # 기준: 중분류 네이버 코드로 스타일을 정하고 표에 없는 코드는 package다. 프롬프트 버전은 image-package-2026-11-12-2·image-combo-2026-11-12-2(검사 제거 ADR 결정 1, ai app/image_prompts.py)
   # 메모: Jira ROC-304의 "A안·C안"은 처음 검토한 세 구도(패키지만·음식만·음식+패키지) 순서로 보고
   #   A안 = package(패키지만), C안 = combo(조리된 음식 앞 + 패키지 뒤)로 썼다. 맞는지 확인 필요
   # 메모: 표에 없는 코드 00000000은 예시 값이다
@@ -435,33 +437,8 @@ Feature: AI 상품 등록 도우미
       | 50000026    | 냉동/간편조리식품 | combo   | image-combo-2026-11-12-2   |
       | 00000000    | 표에 없는 코드    | package | image-package-2026-11-12-2 |
 
-  # 설계 기법: 동등 분할 (검사 이유 4종) + 상태 변화 (warn → 다시 만들지 않음)
-  # 기준: 비전 검사 result는 pass·warn·unchecked, reasons는 brand_trace·extra_text·title_mismatch·props다.
-  #   검사는 경고만 하고 warn이어도 다시 만들거나 결과를 막지 않는다(ai ADR 결정 2 check, ADR-072 결정 5)
-  @TC-AIREG-024 @P1 @FR-020 @AIR-004 @AI @todo
-  Scenario Outline: 생성 이미지가 검사에 걸려도 다시 만들지 않고 경고와 이유를 붙여 끝낸다
-    Given 이미지 검사 LLM이 생성 이미지에서 <이유>를 찾고
-    When 대표 이미지 생성을 요청하면
-    Then 대표 이미지 생성 작업 상태는 COMPLETED다
-    And 결과의 이미지 검사는 warn이고 이유는 <이유>다
-    And 이미지 생성 시도는 1번이다
-
-    Examples:
-      | 이유           |
-      | brand_trace    |
-      | extra_text     |
-      | title_mismatch |
-      | props          |
-
-  # 설계 기법: 예외 흐름 (검사 불가)
-  # 기준: 검사 호출이 실패하면 unchecked이고 작업은 실패시키지 않는다(ai ADR 결정 2 check). 설명 초안(TC-AIREG-014, 검사 불가 → FAILED)과 다르게 정했다
-  @TC-AIREG-024 @P1 @FR-020 @AIR-004 @AI @todo
-  Scenario: 이미지 검사 호출이 실패하면 작업을 실패시키지 않고 검사 안 됨으로 끝낸다
-    Given 이미지 검사 LLM 호출이 실패하고
-    When 대표 이미지 생성을 요청하면
-    Then 대표 이미지 생성 작업 상태는 COMPLETED다
-    And 결과의 이미지 검사는 unchecked다
-    And 작업 결과에 이미지가 있다
+  # TC-AIREG-024(생성 이미지 검사·경고·적용 확인 창)는 2026-11-13 삭제했다. 자동 검사를 없앤 ai ADR 2026-11-12-image-generation-prompt-and-no-check 결정 4.
+  #   번호는 다시 쓰지 않는다
 
   # 설계 기법: 예외 흐름 (생성 호출 실패)
   # 기준: 생성 호출 실패는 작업 FAILED + IMAGE_GENERATION_FAILED(ai ADR 결정 2 오류)
@@ -541,17 +518,17 @@ Feature: AI 상품 등록 도우미
     When 대표 이미지 생성을 요청하면
     Then 응답 상태 코드는 202이다
 
-  # 기준: 생성·검사 비용을 작업 사용량과 월 누적에 더한다. 가격표에 없는 이미지 모델은 설정 단가 IMAGE_COST_USD(기본 0.05달러)로 센다(ai ADR 결정 2 예산)
+  # 기준: 생성 비용(이미지 1장 단가)만 작업 사용량과 월 누적에 더한다(검사 제거 ADR 결정 4). 가격표에 없는 이미지 모델은 설정 단가 IMAGE_COST_USD(기본 0.05달러)로 센다(ai ADR 결정 2 예산)
   @TC-AIREG-029 @P2 @FR-020 @NFR-009 @AI @todo
-  Scenario: 대표 이미지 생성 1번의 비용은 이미지 단가와 검사 LLM 비용으로 기록한다
+  Scenario: 대표 이미지 생성 1번의 비용은 이미지 단가로 기록한다
     Given 이미지 생성 단가가 0.05달러로 설정돼 있고
     When 대표 이미지 생성을 요청하면
-    Then 그 작업의 비용 기록에 이미지 생성 비용 0.05달러와 이미지 검사 LLM 호출의 비용이 있다
-    And 이번 달 누적 AI 비용은 두 비용의 합만큼 늘어난다
+    Then 그 작업의 비용 기록에 이미지 생성 비용 0.05달러만 있다
+    And 이번 달 누적 AI 비용은 0.05달러만큼 늘어난다
 
   # 설계 기법: 동등 분할 (스타일별 샘플)
-  # 기준: LLM_MODE=mock(QA 환경 전용)에서는 이미지 모델과 검사 LLM을 부르지 않고 스타일별 고정 샘플 WebP(package·combo)와
-  #   check { result: pass, reasons: [] }를 돌려준다. 샘플 파일은 ai 저장소에 둔다(ai ADR 결정 2 mock)
+  # 기준: LLM_MODE=mock(QA 환경 전용)에서는 이미지 모델을 부르지 않고 스타일별 고정 샘플 WebP(package·combo)를 돌려준다.
+  #   샘플 파일은 ai 저장소에 둔다(ai ADR 결정 2 mock, 검사 제거 ADR 결정 4)
   # 메모: 샘플 파일 경로는 ai(ROC-302) 구현 뒤 기준에 단다. qa Test env(LLM_MODE=mock)에서 생성 → 적용을 @API·@E2E로 확인할 때 이 샘플을 쓴다
   @TC-AIREG-036 @P2 @FR-020 @AI @todo
   Scenario Outline: mock 모드에서는 스타일별 고정 샘플 이미지를 돌려준다
@@ -560,8 +537,7 @@ Feature: AI 상품 등록 도우미
     When 대표 이미지 생성을 요청하면
     Then 작업이 끝나면 결과 스타일은 <스타일>이고
     And 결과 이미지는 <스타일> 샘플 파일과 같다
-    And 결과의 이미지 검사는 pass이고 이유는 없다
-    And 이미지 생성 모델과 이미지 검사 LLM 호출은 0번이다
+    And 이미지 생성 모델 호출은 0번이다
 
     Examples:
       | 중분류 코드 | 스타일  |
