@@ -175,6 +175,7 @@ def test_service_and_seed_script_share_prompts_versions_and_styles() -> None:
     spec.loader.exec_module(seed)
 
     assert seed.PROMPT_VERSIONS is image_prompts.PROMPT_VERSIONS
+    assert seed.IMAGE_MODEL == settings.IMAGE_MODEL  # 이미지 모델도 서비스 설정 한 곳
     assert (
         seed.image_prompts is image_prompts
     )  # 프롬프트 채우기·포장 형태 표도 같은 모듈
@@ -387,13 +388,26 @@ def test_company_input_is_data_inside_input_tag_without_facts(world) -> None:
         assert text not in prompt
 
 
-def test_prompt_names_the_title_and_forbids_brand_numbers_and_props(world) -> None:
-    run()
+@pytest.mark.parametrize(
+    ("code", "category_name"),
+    [("50013960", "봉지라면"), ("50014240", "찌개/국")],
+    ids=["package", "combo"],
+)
+def test_prompt_names_the_title_and_forbids_brand_numbers_and_props(
+    world, code, category_name
+) -> None:
+    run({**REQUEST, "midCategoryCode": code, "categoryName": category_name})
 
     prompt = world.image_calls[0]["prompt"]
     assert "Product name (Korean): 트러플 짜장라면" in prompt
-    assert "Product type: 봉지라면" in prompt
-    for rule in ("no brand or company name", "nothing else written", "no props"):
+    assert f"Product type: {category_name}" in prompt
+    # package·combo 프롬프트에 공통으로 있는 규칙만 본다.
+    for rule in (
+        "the only text is the product name in korean",
+        "no brand or company name",
+        "numbers",
+        "no props",
+    ):
         assert rule in prompt.lower()
     assert "No characters or mascots" in prompt
 
