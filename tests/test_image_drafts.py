@@ -78,7 +78,7 @@ def test_accepted_body_and_full_result_match_contract(world) -> None:
     result = job["result"]
     assert set(result) == {"style", "promptVersion", "image"}
     assert result["style"] == "package"
-    assert result["promptVersion"] == "image-package-2026-11-13-1"
+    assert result["promptVersion"] == "image-package-2026-11-13-2"
     assert {k: v for k, v in result["image"].items() if k != "base64"} == {
         "mimeType": "image/webp",
         "width": 1024,
@@ -93,12 +93,12 @@ def test_accepted_body_and_full_result_match_contract(world) -> None:
 @pytest.mark.parametrize(
     ("code", "style", "version"),
     [
-        ("50013960", "package", "image-package-2026-11-13-1"),
-        ("50022619", "package", "image-package-2026-11-13-1"),
-        ("50023159", "package", "image-package-2026-11-13-1"),
+        ("50013960", "package", "image-package-2026-11-13-2"),
+        ("50022619", "package", "image-package-2026-11-13-2"),
+        ("50023159", "package", "image-package-2026-11-13-2"),
         ("50014240", "combo", "image-combo-2026-11-13-1"),
         ("50000026", "combo", "image-combo-2026-11-13-1"),
-        ("00000000", "package", "image-package-2026-11-13-1"),
+        ("00000000", "package", "image-package-2026-11-13-2"),
         (" 50014240 ", "combo", "image-combo-2026-11-13-1"),
     ],
 )
@@ -121,9 +121,10 @@ def test_combo_and_package_use_different_prompts(world) -> None:
 
     package, combo = (call["prompt"] for call in world.image_calls)
     assert (
-        "Usual package form for this product type: a single-serving ramen pouch"
+        "Package form: a flat, wide instant-noodle bag, clearly wider than it is tall"
         in package
     )
+    assert "Usual package form" not in package
     assert "Tableware" not in package and "The dish (main subject)" not in package
     assert "Usual package form: a rectangular meal-kit box" in combo
     assert "Tableware:" in combo
@@ -146,9 +147,7 @@ def test_prompt_files_load_with_the_expected_placeholders() -> None:
         )
         assert "$" not in prompt and "Product name (Korean): N1" in prompt, style
         form_line = (
-            "Usual package form for this product type: P1"
-            if style == "package"
-            else "Usual package form: P1"
+            "Package form: P1" if style == "package" else "Usual package form: P1"
         )
         assert form_line in prompt, style
         assert ("Tableware: T1" in prompt) == (style == "combo"), style
@@ -158,7 +157,7 @@ def test_prompt_files_load_with_the_expected_placeholders() -> None:
 
 def test_prompt_versions_show_the_style() -> None:
     assert image_prompts.PROMPT_VERSIONS == {
-        "package": "image-package-2026-11-13-1",
+        "package": "image-package-2026-11-13-2",
         "combo": "image-combo-2026-11-13-1",
     }
 
@@ -274,8 +273,16 @@ def test_combo_categories_all_have_tableware(code) -> None:
     ("name", "package_form", "tableware"),
     [
         ("컵라면", "a paper cup with a peel-off lid", None),
-        ("봉지라면", "a single-serving ramen pouch", None),
-        ("일반스낵", "a pillow-shaped foil snack bag", None),
+        (
+            "봉지라면",
+            image_prompts.PACKAGE_FORMS["봉지라면"].package_form,
+            None,
+        ),
+        (
+            "일반스낵",
+            image_prompts.PACKAGE_FORMS["일반스낵"].package_form,
+            None,
+        ),
         ("쿠키/비스킷", "a rectangular paper box", None),
         (
             "찌개/국",
@@ -290,6 +297,132 @@ def test_package_form_examples(name, package_form, tableware) -> None:
 
     assert serving.package_form == package_form
     assert serving.tableware == (tableware or image_prompts.DEFAULT_TABLEWARE)
+
+
+# ---------- 낱말 규칙으로 포장 형태 고르기(아이스크림) ----------
+
+PINT = "a round pint tub with a lid"
+
+
+def ice_cream_form(name: str, features: str = "", keywords=()) -> str:
+    return image_prompts.serving_of("아이스크림", name, features, keywords).package_form
+
+
+def test_ice_cream_bar_name_picks_the_stick_wrapper() -> None:
+    form = ice_cream_form("흑당 밀크티 아이스크림바", "막대형", ["흑당"])
+
+    assert form.startswith("a single stick ice cream bar")
+
+
+def test_monaka_wins_over_rice_cake_in_the_name() -> None:
+    form = ice_cream_form("흑임자 떡 품은 모나카", "쫀득한 떡", ["모나카", "떡"])
+
+    assert form.startswith("a single monaka ice cream")
+
+
+def test_mochi_name_picks_the_small_box() -> None:
+    form = ice_cream_form("두바이 피스타치오 젤라또 모찌")
+
+    assert form.startswith("a small paper box holding a few individually wrapped")
+
+
+@pytest.mark.parametrize("name", ["바질 젤라또", "바삭 쿠키 아이스크림", "바나나 우유"])
+def test_bar_rule_does_not_match_words_that_only_start_with_ba(name) -> None:
+    assert ice_cream_form(name, "크리미한 맛", ["바닐라"]) == PINT
+
+
+def test_features_are_read_when_the_name_has_no_rule_word() -> None:
+    form = ice_cream_form("딸기 크림", "한 번에 먹기 좋은 컵 용기")
+
+    assert form.startswith("a small single-serve paper cup")
+
+
+def test_keywords_are_read_when_the_name_has_no_rule_word() -> None:
+    form = ice_cream_form("딸기 크림", "", ["컵"])
+
+    assert form.startswith("a small single-serve paper cup")
+
+
+def test_name_rule_wins_over_a_features_rule() -> None:
+    form = ice_cream_form("딸기 모나카", "컵 용기에 담긴 막대형", ["스틱"])
+
+    assert form.startswith("a single monaka ice cream")
+
+
+def test_no_matching_rule_keeps_the_table_value() -> None:
+    assert ice_cream_form("딸기 크림", "부드러운 맛", ["딸기"]) == PINT
+    assert (
+        ice_cream_form("딸기 크림")
+        == image_prompts.serving_of("아이스크림").package_form
+    )
+
+
+def test_rules_only_apply_to_the_categories_that_have_them() -> None:
+    # 쿠키/비스킷에는 규칙이 없어 이름에 '모나카'가 있어도 표 값 그대로다.
+    form = image_prompts.serving_of("쿠키/비스킷", "모나카 쿠키").package_form
+
+    assert form == "a rectangular paper box"
+
+
+def test_prompt_uses_the_rule_form_and_the_ramen_and_snack_wording(world) -> None:
+    run(
+        {
+            **REQUEST,
+            "name": "흑당 아이스크림바",
+            "categoryName": "아이스크림",
+            "midCategoryCode": "50023159",
+        }
+    )
+    run(
+        {
+            **REQUEST,
+            "name": "감자칩",
+            "categoryName": "일반스낵",
+            "midCategoryCode": "50022619",
+        }
+    )
+    run(REQUEST)
+
+    bar, snack, ramen = (call["prompt"] for call in world.image_calls)
+    assert "Package form: a single stick ice cream bar" in bar
+    assert "pint tub" not in bar
+    assert (
+        "Package form: an inflated pillow-shaped foil snack bag, taller than it is wide"
+        in snack
+    )
+    assert "Package form: a flat, wide instant-noodle bag" in ramen
+    assert (
+        "If the product name or key features clearly call for a different form" in bar
+    )
+
+
+def test_prompt_tags_are_removed_before_the_rules_match(world) -> None:
+    # 기업 입력 안의 태그가 낱말 사이를 끊어 규칙을 피하거나, 태그 이름이 규칙에 걸리지 않는다.
+    run(
+        {
+            **REQUEST,
+            "name": "딸기 모<입력>나</입력>카",
+            "categoryName": "아이스크림",
+            "midCategoryCode": "50023159",
+            "keyFeatures": "<입력>부드러운 맛</입력>",
+            "keywords": ["딸기"],
+        }
+    )
+    run(
+        {
+            **REQUEST,
+            "name": "딸기 크림",
+            "categoryName": "아이스크림",
+            "midCategoryCode": "50023159",
+            "keyFeatures": "컵<집계></집계> 용기",
+            "keywords": [],
+        }
+    )
+
+    monaka, cup = (call["prompt"] for call in world.image_calls)
+    assert "Package form: a single monaka ice cream" in monaka
+    assert "Product name (Korean): 딸기 모나카" in monaka
+    assert "Package form: a small single-serve paper cup" in cup
 
 
 def test_unknown_category_uses_default_package_form_and_tableware() -> None:
@@ -308,10 +441,7 @@ def test_prompt_is_filled_from_the_category_name_table(world) -> None:
     run({**REQUEST, "categoryName": "낯선 분류", "midCategoryCode": "50014240"})
 
     cup, stew, unknown = (call["prompt"] for call in world.image_calls)
-    assert (
-        "Usual package form for this product type: a paper cup with a peel-off lid"
-        in cup
-    )
+    assert "Package form: a paper cup with a peel-off lid" in cup
     assert "Usual package form: a rectangular meal-kit box" in stew
     assert "Tableware: a wide shallow hot-pot (jeongol pot)" in stew
     assert "Product type: 찌개/국" in stew
