@@ -75,6 +75,7 @@ FR-020은 "이미지 생성 도구로 대표 이미지 1장을 생성하고, 기
     "image": { "mimeType": "image/webp", "base64": "...", "width": 1024, "height": 1024 }
   }
   ```
+  - `promptVersion`은 예시 값이다. 현재는 `image-package-2026-11-13-1`·`image-combo-2026-11-13-1`이다([2026-11-13 ADR](2026-11-13-image-model-flare-and-realistic-prompt.md)).
   - 이미지는 WebP(품질 90)로 바꿔 보낸다. PNG(1.5~2MB)를 base64로 보내면 작업 응답이 너무 커진다.
   - (대체됨 → 새 ADR) `check`(비전 LLM 판정 `pass`·`warn`·`unchecked`, 이유 `brand_trace`·`extra_text`·`title_mismatch`·`props`·`dish_mismatch`)는 없앴다. 생성 이미지는 자동으로 검사하지 않고, 기업이 직접 보고 적용하며 운영자 심사가 마지막으로 거른다.
 - 시간 상한: 이미지 생성 호출은 `IMAGE_TIMEOUT_SECONDS`(기본 180초)를 넘으면 작업을 `FAILED`(`IMAGE_GENERATION_FAILED`)로 끝낸다. LLM 호출 상한(`LLM_TIMEOUT_SECONDS`, 60초)과 따로 둔다. 이미지 생성은 30~90초가 걸린다.
