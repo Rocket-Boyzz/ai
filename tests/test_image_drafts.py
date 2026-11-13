@@ -331,6 +331,40 @@ def test_bar_rule_does_not_match_words_that_only_start_with_ba(name) -> None:
     assert ice_cream_form(name, "크리미한 맛", ["바닐라"]) == PINT
 
 
+@pytest.mark.parametrize(
+    ("name", "features", "expected_start"),
+    [
+        ("쿠키 앤 크림 샌드", "", "a single ice cream sandwich"),
+        ("초코콘", "", "a single ice cream cone"),
+        ("딸기 크림", "바삭한 콘으로 감싼", "a single ice cream cone"),
+        ("요거트 쭈쭈", "", "a single squeeze-tube"),
+        ("소다 하드", "", "a single stick ice cream bar"),
+        ("딸기 크림", "막대형", "a single stick ice cream bar"),
+        ("딸기 크림", "한입 스틱", "a single stick ice cream bar"),
+        ("바나나바", "", "a single stick ice cream bar"),
+        ("딸기 크림", "컵에 담긴 한입", "a small single-serve paper cup"),
+        ("딸기 크림", "컵 용기", "a small single-serve paper cup"),
+        ("우유 파인트", "", "a round pint tub"),
+    ],
+)
+def test_each_rule_word_picks_its_form(name, features, expected_start) -> None:
+    assert ice_cream_form(name, features).startswith(expected_start)
+
+
+@pytest.mark.parametrize(
+    ("name", "features"),
+    [
+        ("딸기 크림", "플라스틱 용기에 담긴 부드러운 맛"),
+        ("딸기 크림", "막대한 양"),
+        ("스콘 아이스크림", ""),
+        ("하드코어 초코", ""),
+        ("딸기 크림", "바로 먹는 부드러운 맛"),
+    ],
+)
+def test_rule_words_inside_other_words_do_not_match(name, features) -> None:
+    assert ice_cream_form(name, features) == PINT
+
+
 def test_features_are_read_when_the_name_has_no_rule_word() -> None:
     form = ice_cream_form("딸기 크림", "한 번에 먹기 좋은 컵 용기")
 

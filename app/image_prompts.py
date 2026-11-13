@@ -129,8 +129,10 @@ PACKAGE_FORMS: dict[str, Serving] = {
 }
 
 
-# 낱말 끝에 오는 '바'·'콘'·'컵'만 잡고 바질·바삭·바나나 같은 낱말은 넘긴다.
+# 낱말 끝에 오는 '바'·'하드'만 잡고 바질·바삭·바나나·하드코어 같은 낱말은 넘긴다. '바'는 '바로'(부사)에 걸리지 않게 조사를 붙이지 않는다.
 WORD_END = r"(?![가-힣])"
+# '콘'·'컵'은 특징 문장에서 조사가 붙어 나온다("컵에 담긴", "콘으로"). 흔한 조사 하나까지 낱말 끝으로 본다.
+WORD_END_WITH_PARTICLE = r"(?:에|으로|은|이|을|과|형)?(?![가-힣])"
 
 # 세부 카테고리 이름 → [(정규식, 포장 형태)]. 위에서부터 먼저 맞는 것을 쓴다. 아이스크림처럼 한 카테고리 안에
 # 포장 형태가 여럿인 곳만 둔다(표의 한 값으로는 아이스크림바·모나카도 파인트 통으로 나왔다). 맞는 규칙이 없으면 PACKAGE_FORMS 값이다.
@@ -150,7 +152,7 @@ FORM_RULES: dict[str, list[tuple[str, str]]] = {
             "a single ice cream sandwich in a flat rectangular sealed film wrapper",
         ),
         (
-            rf"콘{WORD_END}",
+            rf"(?<!스)콘{WORD_END_WITH_PARTICLE}",  # 스콘은 콘 아이스크림이 아니다
             "a single ice cream cone in a tall conical paper sleeve with a round top lid",
         ),
         (
@@ -158,12 +160,13 @@ FORM_RULES: dict[str, list[tuple[str, str]]] = {
             "a single squeeze-tube ice cream in a soft plastic tube with a twist cap",
         ),
         (
-            rf"아이스바|막대|스틱|하드{WORD_END}|바{WORD_END}",
+            # 막대한(많은)·플라스틱은 막대 포장이 아니다
+            rf"아이스바|막대(?!한|하)|(?<!플라)스틱|하드{WORD_END}|바{WORD_END}",
             "a single stick ice cream bar in a long, flat, rectangular sealed film wrapper with crimped ends; the bar shape and the wooden stick end show through the slim wrapper",
         ),
         (r"파인트", "a round pint tub with a lid"),
         (
-            rf"컵{WORD_END}|컵 용기",
+            rf"컵{WORD_END_WITH_PARTICLE}",
             "a small single-serve paper cup with a flat peel-off lid",
         ),
     ],
