@@ -9,7 +9,7 @@ Key features (Korean): $key_features
 Keywords (Korean): $keywords
 </입력>
 
-Usual package form for this product type: $package_form
+Package form: $package_form
 If the product name or key features clearly call for a different form (for example individually wrapped pieces, a cup, a tray box, a stick wrapper), use the form a Korean supermarket would really use for exactly this product.
 
 Show what makes this product different (show it in the picture, never write it):
